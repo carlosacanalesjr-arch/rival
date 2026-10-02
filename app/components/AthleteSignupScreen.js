@@ -26,6 +26,10 @@ export default function AthleteSignupScreen() {
   });
   const [sport, setSport] = useState("");
   const [skillLevel, setSkillLevel] = useState("");
+  // Optional — only used by the Cardio Converter to pick male/female ratios (see
+  // supabase/sql/002_profiles_sex.sql). Left unset, the converter shows both M/F columns
+  // instead of guessing. Not in REQUIRED_FIELDS below on purpose.
+  const [sex, setSex] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -53,6 +57,7 @@ export default function AthleteSignupScreen() {
         homeGym: form.homeGym.trim() || null,
         primarySport: sport,
         skillLevel,
+        sex: sex ? sex.toLowerCase() : null,
       });
       router.push(`/verify-email?email=${encodeURIComponent(form.email.trim())}`);
     } catch (err) {
@@ -142,6 +147,10 @@ export default function AthleteSignupScreen() {
 
           <Field label="Skill level">
             <ChipGroup options={SKILL_LEVELS} value={skillLevel} onChange={setSkillLevel} />
+          </Field>
+
+          <Field label="Sex (optional)">
+            <ChipGroup options={["Male", "Female"]} value={sex} onChange={setSex} />
           </Field>
 
           <Field label="Home gym (optional)">

@@ -9,6 +9,8 @@ import { ExerciseContentProvider } from "@/app/lib/ExerciseContentContext";
 import { EventsProvider } from "@/app/lib/EventsContext";
 import { DealsProvider } from "@/app/lib/DealsContext";
 import { ThemeProvider } from "@/app/lib/ThemeContext";
+import { CardioConversionsProvider } from "@/app/lib/CardioConversionsContext";
+import { CardioLogProvider } from "@/app/lib/CardioLogContext";
 import "./globals.css";
 
 // Applies a saved explicit light/dark choice to <html> before first paint. Without this, a
@@ -62,13 +64,17 @@ export default function RootLayout({ children }) {
             <ChallengesProvider>
               <FoundationProvider>
                 <ProgramsProvider>
-                  <MediaProvider>
-                    <ExerciseContentProvider>
-                      <EventsProvider>
-                        <DealsProvider>{children}</DealsProvider>
-                      </EventsProvider>
-                    </ExerciseContentProvider>
-                  </MediaProvider>
+                  <CardioConversionsProvider>
+                    <CardioLogProvider>
+                      <MediaProvider>
+                        <ExerciseContentProvider>
+                          <EventsProvider>
+                            <DealsProvider>{children}</DealsProvider>
+                          </EventsProvider>
+                        </ExerciseContentProvider>
+                      </MediaProvider>
+                    </CardioLogProvider>
+                  </CardioConversionsProvider>
                 </ProgramsProvider>
               </FoundationProvider>
             </ChallengesProvider>

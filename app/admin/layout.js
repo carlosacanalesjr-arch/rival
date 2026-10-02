@@ -47,6 +47,12 @@ export default function AdminLayout({ children }) {
           >
             Reports
           </Link>
+          <Link
+            href="/admin/cardio"
+            className={`text-xs font-semibold ${pathname === "/admin/cardio" ? "text-foreground" : "text-muted hover:text-foreground"}`}
+          >
+            Cardio
+          </Link>
           <Link href="/" className="text-xs font-semibold text-muted hover:text-foreground">
             Back to app
           </Link>
