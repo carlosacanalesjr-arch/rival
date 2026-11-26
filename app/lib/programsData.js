@@ -15,6 +15,16 @@ export const directLevelUpCategories = ["HYROX", "DEKA"];
 // you repeat at your own pace rather than on a fixed schedule.
 export const freeChoiceLevelUpCategories = ["Public Safety Prep"];
 
+// Categories still being programmed. They stay listed on the Browse tab (so athletes know
+// they're on the way) but can't be opened, enrolled in, or trained — remove a category from
+// this list to launch it.
+export const comingSoonCategories = ["HYROX", "Strength & Conditioning", "DEKA", "Public Safety Prep"];
+
+export function isComingSoon(programOrCategory) {
+  const category = typeof programOrCategory === "string" ? programOrCategory : programOrCategory?.category;
+  return comingSoonCategories.includes(category);
+}
+
 // Generic placeholder day/exercise scaffolding, reused across not-yet-programmed weeks so
 // the image/video slots in the app have exercises to attach to before real programming is
 // written. Names are generic stand-ins, not real CPAT/PT-test content. Every week below

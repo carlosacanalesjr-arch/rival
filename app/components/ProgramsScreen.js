@@ -11,6 +11,7 @@ import {
   getCardStatus,
   getEnrollmentStatus,
   getCompletionAction,
+  isComingSoon,
 } from "@/app/lib/programsData";
 import { LEVEL_STYLES, LevelSelector, FocusSelector } from "@/app/components/LevelFocusSelectors";
 import ImageSlot from "@/app/components/ImageSlot";
@@ -276,6 +277,11 @@ function CategoryDropdown({
   allPrograms,
   onCompletionAction,
 }) {
+  // Coming-soon categories still show their header (so athletes see what's on the way) but
+  // don't expand — there's nothing enrollable inside yet.
+  const comingSoon = isComingSoon(category);
+  const handleToggle = comingSoon ? () => {} : onToggle;
+
   return (
     // No overflow-hidden here — it would clip the LevelSelector / FocusSelector popovers
     // inside each ProgramCard whenever they extend past this section's bottom edge. The
@@ -286,16 +292,19 @@ function CategoryDropdown({
           touches it — the background image stays put regardless of isOpen. */}
       <div
         role="button"
-        tabIndex={0}
-        onClick={onToggle}
+        tabIndex={comingSoon ? -1 : 0}
+        onClick={handleToggle}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            onToggle();
+            handleToggle();
           }
         }}
-        aria-expanded={isOpen}
-        className="relative flex min-h-24 cursor-pointer flex-col justify-end overflow-hidden rounded-t-2xl"
+        aria-expanded={comingSoon ? undefined : isOpen}
+        aria-disabled={comingSoon || undefined}
+        className={`relative flex min-h-24 flex-col justify-end overflow-hidden ${
+          comingSoon ? "rounded-2xl" : "cursor-pointer rounded-t-2xl"
+        }`}
       >
         <div className="absolute inset-0">
           <ImageSlot
@@ -314,24 +323,32 @@ function CategoryDropdown({
           <div className="min-w-0">
             <p className="text-base font-bold text-foreground">{category}</p>
             <p className="mt-0.5 text-xs text-white/80">
-              {programsInCategory.length} program{programsInCategory.length === 1 ? "" : "s"}
+              {comingSoon
+                ? "Programs in development"
+                : `${programsInCategory.length} program${programsInCategory.length === 1 ? "" : "s"}`}
             </p>
           </div>
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            className={`shrink-0 text-white/80 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
-          >
-            <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          {comingSoon ? (
+            <span className="shrink-0 rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[11px] font-bold text-white">
+              Coming soon
+            </span>
+          ) : (
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              className={`shrink-0 text-white/80 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
+            >
+              <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
         </div>
       </div>
 
-      {isOpen && (
+      {isOpen && !comingSoon && (
         <div className="space-y-3 border-t border-border-subtle p-3">
           {programsInCategory.map((program) => (
             <ProgramCard
@@ -366,7 +383,7 @@ export default function ProgramsScreen() {
     const status = program ? getEnrollmentStatus(program) : "not-enrolled";
     router.push(status === "enrolled" ? `/programs/${id}/train` : `/programs/${id}`);
   };
-  const myPrograms = programs.filter((p) => p.joined);
+  const myPrograms = programs.filter((p) => p.joined && !isComingSoon(p));
 
   // "continue" repeats the same program at the same level for a fresh 3-month block.
   // "level-up" / "same-program" re-enrolls that exact program at the next level (only
