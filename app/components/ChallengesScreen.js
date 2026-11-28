@@ -6,6 +6,7 @@ import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
 import ScrollFadeRow from "@/app/components/explore/ScrollFadeRow";
 import { useChallenges } from "@/app/lib/ChallengesContext";
+import { useAuth } from "@/app/lib/AuthContext";
 import { CHALLENGE_CATEGORIES } from "@/app/lib/mockData";
 import FoundationScreen from "@/app/components/FoundationScreen";
 import CategoryIcon from "@/app/components/CategoryIcon";
@@ -187,7 +188,8 @@ function ChallengeRow({ title, items, onOpen }) {
 
 export default function ChallengesScreen() {
   const router = useRouter();
-  const { challenges } = useChallenges();
+  const { challenges, points } = useChallenges();
+  const { user } = useAuth();
 
   const categoriesWithItems = CHALLENGE_CATEGORIES.filter((category) =>
     challenges.some((c) => c.category === category)
@@ -215,7 +217,20 @@ export default function ChallengesScreen() {
 
       <main className="mx-auto w-full max-w-md flex-1 pb-24">
         <div className="px-4 pt-5">
-          <h1 className="text-xl font-extrabold text-foreground">Challenges</h1>
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-xl font-extrabold text-foreground">Challenges</h1>
+            {user && (
+              <span
+                className="flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-bold text-foreground"
+                aria-label={`${points} points`}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-yellow-500" aria-hidden>
+                  <path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4ZM7 6H4a3 3 0 0 0 3 3M17 6h3a3 3 0 0 1-3 3" />
+                </svg>
+                {points.toLocaleString()} pts
+              </span>
+            )}
+          </div>
           <p className="mt-1 text-sm text-muted">Join a challenge and climb the leaderboard.</p>
         </div>
 

@@ -126,6 +126,28 @@ export default function ChallengesIntroCard() {
             ))}
           </ol>
 
+          <div className="mt-3 rounded-xl border border-border-subtle bg-background p-3">
+            <p className="text-xs font-bold text-foreground">Earning points</p>
+            <ul className="mt-1.5 space-y-1 text-xs text-muted">
+              <li className="flex justify-between">
+                <span>Join a challenge</span>
+                <span className="font-semibold text-foreground-secondary">+1</span>
+              </li>
+              <li className="flex justify-between">
+                <span>Submit a photo-backed result</span>
+                <span className="font-semibold text-foreground-secondary">+1</span>
+              </li>
+              <li className="flex justify-between">
+                <span>Finish 1st / 2nd / 3rd</span>
+                <span className="font-semibold text-foreground-secondary">+15 / +10 / +5</span>
+              </li>
+            </ul>
+            <p className="mt-1.5 text-[11px] text-muted-2">
+              Placement bonuses are awarded when a challenge ends. Leaving a challenge removes the points you earned
+              from it.
+            </p>
+          </div>
+
           <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
             <p className="flex items-center gap-1.5 text-xs font-bold text-amber-400">
               <ShieldIcon /> Keep it honest
@@ -133,7 +155,8 @@ export default function ChallengesIntroCard() {
             <p className="mt-1.5 text-xs leading-relaxed text-muted">
               Every submission requires photo proof, and any member can flag a result that doesn&apos;t look right.
               Flagged results are reviewed. If a result is found to be invalid, it will be removed from the leaderboard
-              and you&apos;ll lose 1 point. Your results only mean something if they&apos;re real.
+              and you&apos;ll lose the points you earned from that challenge, plus 1 penalty point. Your results only
+              mean something if they&apos;re real.
             </p>
             <p className="mt-2 flex items-center gap-1 text-[11px] text-muted-2">
               <FlagIcon size={11} /> Use Flag on any leaderboard result to report it.
