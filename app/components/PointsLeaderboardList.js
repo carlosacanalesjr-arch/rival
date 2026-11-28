@@ -4,6 +4,50 @@ import Link from "next/link";
 
 const RANK_COLOR = { 1: "text-yellow-400", 2: "text-foreground-secondary", 3: "text-orange-400" };
 
+// "since yesterday" once the baseline is ~a day old; "in the last 3 hours" while tracking is new.
+export function trendCaption(trendSince, now = Date.now()) {
+  if (!trendSince) return null;
+  const hours = Math.round((now - Date.parse(trendSince)) / 3_600_000);
+  if (hours >= 23) return "Arrows show movement since yesterday.";
+  return `Arrows show movement in the last ${Math.max(1, hours)} hour${hours === 1 ? "" : "s"}.`;
+}
+
+function Triangle({ up }) {
+  return (
+    <svg width="8" height="8" viewBox="0 0 10 10" fill="currentColor" aria-hidden>
+      <path d={up ? "M5 1 9.5 9h-9z" : "M5 9 .5 1h9z"} />
+    </svg>
+  );
+}
+
+// Rank movement vs. the baseline: ▲2 (green), ▼1 (red), – (no change), NEW (wasn't ranked).
+function Trend({ trend, change }) {
+  if (trend === "new") {
+    return (
+      <span className="w-9 shrink-0 text-center">
+        <span className="rounded-full bg-sky-500/15 px-1.5 py-px text-[9px] font-bold text-sky-500">NEW</span>
+      </span>
+    );
+  }
+  if (trend === "up" || trend === "down") {
+    const up = trend === "up";
+    return (
+      <span
+        className={`flex w-9 shrink-0 items-center justify-center gap-0.5 text-[11px] font-bold ${up ? "text-emerald-500" : "text-rival-red"}`}
+        aria-label={`${up ? "Up" : "Down"} ${change} place${change === 1 ? "" : "s"}`}
+      >
+        <Triangle up={up} />
+        {change}
+      </span>
+    );
+  }
+  return (
+    <span className="w-9 shrink-0 text-center text-xs text-muted-3" aria-label="No change">
+      –
+    </span>
+  );
+}
+
 function Row({ entry, pinned = false }) {
   return (
     <li className={`flex items-center gap-3 px-4 py-3 ${entry.isSelf ? "bg-rival-red/5" : ""} ${pinned ? "border-t-2 border-dashed border-border-subtle" : ""}`}>
@@ -15,6 +59,7 @@ function Row({ entry, pinned = false }) {
         {entry.name}
         {entry.isSelf && <span className="ml-1.5 text-[10px] font-bold text-rival-red">YOU</span>}
       </span>
+      <Trend trend={entry.trend} change={entry.change} />
       <span className="shrink-0 text-right text-sm font-bold text-foreground">
         {entry.points.toLocaleString()}
         <span className="ml-1 text-[10px] font-normal text-muted-2">pts</span>

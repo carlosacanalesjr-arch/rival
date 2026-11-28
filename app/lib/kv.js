@@ -45,4 +45,8 @@ export const FINALIZED_KEY = "rival:finalized-challenges";
 // challengeId -> 1 while a finalized challenge's placement bonuses need recomputing
 export const PLACEMENTS_DIRTY_KEY = "rival:placements-dirty";
 export const pointsLedgerKey = (userId) => `rival:points-ledger:${userId}`;
+// Hourly snapshots of every member's points total, for leaderboard trend arrows. Each snapshot is
+// its own auto-expiring key; the index hash (hour -> 1) lets a request find one without scanning.
+export const pointsSnapshotKey = (hour) => `rival:points-snapshot:${hour}`;
+export const POINTS_SNAPSHOT_INDEX_KEY = "rival:points-snapshot-index";
 export const notificationsKey = (userId) => `rival:notifications:${userId}`;

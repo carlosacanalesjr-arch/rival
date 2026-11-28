@@ -3,7 +3,7 @@
 import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
 import { usePointsLeaderboard } from "@/app/lib/ChallengesContext";
-import PointsLeaderboardList from "@/app/components/PointsLeaderboardList";
+import PointsLeaderboardList, { trendCaption } from "@/app/components/PointsLeaderboardList";
 
 // Full-page global points leaderboard (the home widget's "Full board" link and the bottom-nav
 // "Board" tab): top 50 by points earned from challenges, plus your own row if you're lower.
@@ -27,6 +27,9 @@ export default function BoardScreen() {
             Points earned from challenges.
             {board.players > 0 && ` ${board.players.toLocaleString()} ranked.`}
           </p>
+          {board.players > 0 && trendCaption(board.trendSince) && (
+            <p className="mt-0.5 text-xs text-muted-2">{trendCaption(board.trendSince)}</p>
+          )}
         </div>
 
         <div className="mx-4 mt-4 overflow-hidden rounded-2xl border border-border-subtle bg-surface">
