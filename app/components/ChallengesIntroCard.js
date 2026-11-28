@@ -8,8 +8,8 @@ import { useSyncExternalStore } from "react";
 // in localStorage (same key as before, so anyone who already dismissed it stays dismissed).
 //
 // The steps sit side by side once the section itself is at least 32rem wide (a container query,
-// not a screen breakpoint): the app shell is a phone-width column even on desktop, where three
-// columns would squeeze each step to ~125px, so today they stack.
+// not a screen breakpoint). The Challenges page is a phone-width column until desktop (lg+),
+// where it widens past that, so the steps stack on phones and tablets and go 3-up on desktop.
 const STORAGE_KEY = "rival_challenges_intro_v1";
 const STATES = ["expanded", "collapsed", "dismissed"];
 const listeners = new Set();
