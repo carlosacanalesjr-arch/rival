@@ -14,23 +14,23 @@ import { useChallenges } from "@/app/lib/ChallengesContext";
 //   - Ended or removed after review → a muted button that just opens the detail page.
 // Leaving is deliberately NOT available here — that lives on the detail page behind a
 // confirmation, since it deletes the athlete's results and points.
-export default function ChallengeJoinButton({ challenge, className = "" }) {
+export default function ChallengeJoinButton({ challenge, size = "md", className = "" }) {
   const router = useRouter();
   const { joinChallenge } = useChallenges();
   const [joining, setJoining] = useState(false);
 
   const detailUrl = `/challenges/${challenge.id}`;
   let label = "Join";
-  let style = "bg-rival-red text-white hover:bg-red-600";
+  let variant = "btn-primary";
   if (challenge.disqualified) {
     label = "Result Removed";
-    style = "border border-border-subtle text-muted-2";
+    variant = "btn-secondary text-muted";
   } else if (challenge.ended) {
     label = challenge.joined ? "View Results" : "Ended";
-    style = "border border-border-subtle text-muted-2";
+    variant = "btn-secondary text-muted";
   } else if (challenge.joined) {
     label = "Submit Results";
-    style = "border border-rival-red text-rival-red hover:bg-rival-red/10";
+    variant = "btn-accent-outline";
   }
 
   const handleClick = async (e) => {
@@ -51,7 +51,7 @@ export default function ChallengeJoinButton({ challenge, className = "" }) {
     <button
       onClick={handleClick}
       disabled={joining}
-      className={`flex min-h-11 items-center justify-center rounded-full font-bold transition disabled:opacity-60 ${style} ${className}`}
+      className={`btn ${size === "sm" ? "btn-sm" : ""} ${variant} ${className}`}
     >
       {joining ? "Joining…" : label}
     </button>

@@ -77,12 +77,12 @@ function CategoryDropdown({ categories, counts, selected, onSelect }) {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex min-h-11 w-full items-center justify-between rounded-2xl border border-border-subtle bg-surface px-4 py-3.5 text-left"
+        className="flex min-h-14 w-full items-center justify-between rounded-2xl border border-border-subtle bg-surface px-5 py-4 text-left"
       >
         <span className="flex min-w-0 items-center gap-2">
           <CategoryIcon category={selected} size={20} className="text-rival-red" />
-          <span className="truncate text-sm font-bold text-foreground">{selected}</span>
-          <span className="shrink-0 text-xs text-muted-2">{counts[selected] ?? 0}</span>
+          <span className="truncate text-subheading text-foreground">{selected}</span>
+          <span className="shrink-0 text-meta text-muted-2">{counts[selected] ?? 0}</span>
         </span>
         <ChevronIcon open={open} />
       </button>
@@ -101,7 +101,7 @@ function CategoryDropdown({ categories, counts, selected, onSelect }) {
                 setOpen(false);
                 onSelect(category);
               }}
-              className={`flex w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold transition ${
+              className={`flex min-h-12 w-full items-center justify-between px-5 py-3 text-left text-body font-medium transition ${
                 category === selected ? "bg-rival-red/15 text-rival-red" : "text-foreground-secondary hover:bg-black/40"
               }`}
             >
@@ -109,7 +109,7 @@ function CategoryDropdown({ categories, counts, selected, onSelect }) {
                 <CategoryIcon category={category} size={18} />
                 {category}
               </span>
-              <span className="text-xs text-muted-2">{counts[category] ?? 0}</span>
+              <span className="text-meta text-muted-2">{counts[category] ?? 0}</span>
             </button>
           ))}
         </div>
@@ -118,9 +118,9 @@ function CategoryDropdown({ categories, counts, selected, onSelect }) {
   );
 }
 
-// One card in a horizontal challenge row — image/banner (a gradient standing in for a photo,
-// since challenges have no imagery in the data model), title, date range, joined count, and a
-// wide pill Join button, matching Garmin Connect's Challenges card layout.
+// One card in a horizontal challenge row. Deliberately minimal — icon banner, title, a one-line
+// summary, dates + joined count, and the action button. Everything else (full description,
+// rules, how to submit, prize, posted date) lives on the detail page.
 function ChallengeCard({ challenge, onOpen }) {
   return (
     <div
@@ -133,26 +133,26 @@ function ChallengeCard({ challenge, onOpen }) {
           onOpen(challenge.id);
         }
       }}
-      className="w-64 shrink-0 cursor-pointer overflow-hidden rounded-2xl border border-border-subtle bg-surface"
+      className="flex w-72 shrink-0 cursor-pointer flex-col overflow-hidden rounded-3xl border border-border-subtle bg-surface"
     >
-      <div className={`relative flex h-32 items-center justify-center bg-gradient-to-br ${challenge.accent}`}>
-        <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/15 text-white backdrop-blur-sm">
-          <CategoryIcon category={challenge.category} size={32} />
+      <div className={`relative flex h-28 items-center justify-center bg-gradient-to-br ${challenge.accent}`}>
+        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 text-white backdrop-blur-sm">
+          <CategoryIcon category={challenge.category} size={28} />
         </span>
-        <span className="absolute right-2 top-2 rounded-full bg-background/40 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-sm">
+        <span className="absolute right-3 top-3 rounded-full bg-black/35 px-2.5 py-1 text-label text-white backdrop-blur-sm">
           {challenge.duration}
         </span>
       </div>
 
-      <div className="p-3.5">
-        <p className="truncate text-sm font-bold text-foreground">{challenge.title}</p>
-        <p className="mt-0.5 text-xs text-muted">{formatDateRange(challenge.startDate, challenge.endDate)}</p>
-        <p className="mt-1.5 text-[11px] text-muted-2">
-          {challenge.participants.toLocaleString()} joined
-          {challenge.postedDate && <> · Posted {challenge.postedDate}</>}
+      <div className="flex flex-1 flex-col p-5">
+        <p className="truncate text-subheading text-foreground">{challenge.title}</p>
+        <p className="mt-1.5 line-clamp-2 text-body text-muted">{challenge.summary}</p>
+        <p className="mt-3 text-meta text-muted-2">
+          {formatDateRange(challenge.startDate, challenge.endDate)} · {challenge.participants.toLocaleString()} joined
         </p>
-
-        <ChallengeJoinButton challenge={challenge} className="mt-2.5 min-h-12 w-full px-6 text-sm" />
+        <div className="mt-auto pt-5">
+          <ChallengeJoinButton challenge={challenge} className="w-full" />
+        </div>
       </div>
     </div>
   );
@@ -162,22 +162,22 @@ function ChallengeCard({ challenge, onOpen }) {
 // or a "Coming soon" placeholder when this category has nothing in that bucket yet.
 function ChallengeRow({ title, items, onOpen }) {
   return (
-    <section className="mt-5">
-      <div className="flex items-center justify-between px-4">
-        <h2 className="text-base font-bold text-foreground">{title}</h2>
-        <span className="text-xs text-muted-2">
+    <section className="mt-10">
+      <div className="flex items-baseline justify-between px-4">
+        <h2 className="text-heading text-foreground">{title}</h2>
+        <span className="text-meta text-muted-2">
           {items.length} {items.length === 1 ? "challenge" : "challenges"}
         </span>
       </div>
-      <div className="mt-3 px-4">
+      <div className="mt-4 px-4">
         {items.length > 0 ? (
-          <ScrollFadeRow>
+          <ScrollFadeRow gapClass="gap-4">
             {items.map((challenge) => (
               <ChallengeCard key={challenge.id} challenge={challenge} onOpen={onOpen} />
             ))}
           </ScrollFadeRow>
         ) : (
-          <div className="flex h-32 items-center justify-center rounded-2xl border border-dashed border-border-subtle text-xs text-muted-2">
+          <div className="flex h-32 items-center justify-center rounded-3xl border border-dashed border-border-subtle text-meta text-muted-2">
             Coming soon
           </div>
         )}
@@ -215,30 +215,30 @@ export default function ChallengesScreen() {
     <div className="flex min-h-screen flex-1 flex-col bg-background">
       <TopBar />
 
-      <main className="mx-auto w-full max-w-md flex-1 pb-24">
-        <div className="px-4 pt-5">
+      <main className="mx-auto w-full max-w-md flex-1 pb-28">
+        <div className="px-4 pt-8">
           <div className="flex items-center justify-between gap-3">
-            <h1 className="text-xl font-extrabold text-foreground">Challenges</h1>
+            <h1 className="text-display text-foreground">Challenges</h1>
             {user && (
               <span
-                className="flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs font-bold text-foreground"
+                className="flex items-center gap-1.5 rounded-full bg-rival-red/10 px-3.5 py-1.5 text-meta font-semibold text-rival-red"
                 aria-label={`${points} points`}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-yellow-500" aria-hidden>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4ZM7 6H4a3 3 0 0 0 3 3M17 6h3a3 3 0 0 1-3 3" />
                 </svg>
                 {points.toLocaleString()} pts
               </span>
             )}
           </div>
-          <p className="mt-1 text-sm text-muted">Join a challenge and climb the leaderboard.</p>
+          <p className="mt-2 text-body text-muted">Join a challenge and climb the leaderboard.</p>
         </div>
 
-        <div className="px-4 pt-4 empty:hidden">
+        <div className="px-4 pt-6 empty:hidden">
           <ChallengesIntroCard />
         </div>
 
-        <div className="px-4 pt-4">
+        <div className="px-4 pt-8">
           <CategoryDropdown
             categories={categoriesWithItems}
             counts={counts}

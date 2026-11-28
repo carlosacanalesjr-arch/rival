@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useChallenges, useChallengeLeaderboard } from "@/app/lib/ChallengesContext";
 import { analyzePhoto, valuesMatch } from "@/app/lib/photoVerification";
 import { formatCompactDistance } from "@/app/lib/formatDistance";
-import { CheckIcon, AlertIcon, FlagIcon } from "@/app/components/CategoryIcon";
+import CategoryIcon, { CheckIcon, AlertIcon, FlagIcon } from "@/app/components/CategoryIcon";
+import { endsInLabel } from "@/app/lib/challengeDates";
 import { useAuth } from "@/app/lib/AuthContext";
 import { submitFlag, useMyFlags } from "@/app/lib/challengeFlags";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
@@ -71,21 +72,22 @@ function LockIcon() {
   );
 }
 
-function InfoTile({ label, value }) {
+function Fact({ label, value, sub, accent = false }) {
   return (
-    <div className="rounded-xl border border-border-subtle bg-surface p-3">
-      <p className="text-[10px] uppercase tracking-wide text-muted-2">{label}</p>
-      <p className="mt-1 text-sm font-bold text-foreground">{value}</p>
+    <div className={`rounded-2xl border p-4 ${accent ? "border-rival-red/30 bg-rival-red/5" : "border-border-subtle bg-surface"}`}>
+      <dt className={`text-label uppercase ${accent ? "text-rival-red" : "text-muted-2"}`}>{label}</dt>
+      <dd className="mt-1.5 text-subheading text-foreground">{value}</dd>
+      {sub && <dd className="mt-0.5 text-meta text-muted">{sub}</dd>}
     </div>
   );
 }
 
 function DetailSection({ title, children }) {
   return (
-    <div className="mt-4">
-      <p className="text-[10px] font-bold uppercase tracking-wide text-muted-2">{title}</p>
-      <div className="mt-1.5 text-sm leading-relaxed text-muted">{children}</div>
-    </div>
+    <section>
+      <h3 className="text-heading text-foreground">{title}</h3>
+      <div className="mt-3 text-body text-muted">{children}</div>
+    </section>
   );
 }
 
@@ -223,7 +225,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
               <p className="text-xs font-medium text-muted">
                 Proof photo <span className="text-muted-3">(required)</span>
               </p>
-              <p className="mt-0.5 text-[11px] text-muted-2">
+              <p className="mt-0.5 text-meta text-muted-2">
                 A photo or screenshot of your app, watch, or machine display showing your result.
               </p>
               <input type="file" accept="image/*" id="proof-photo" className="hidden" onChange={handleFile} />
@@ -241,13 +243,13 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
                   className="mt-2 flex h-24 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border-subtle bg-background text-muted-2 hover:border-border-strong hover:text-foreground-secondary"
                 >
                   <CameraIcon />
-                  <span className="text-[11px] font-semibold uppercase tracking-wide">Add photo</span>
+                  <span className="text-label uppercase">Add photo</span>
                 </label>
               )}
               {photoError && <p className="mt-1 text-xs text-rival-red">{photoError}</p>}
             </div>
 
-            <p className="flex items-start gap-1.5 text-[11px] leading-snug text-muted-2">
+            <p className="flex items-start gap-1.5 text-meta text-muted-2">
               <AlertIcon size={12} className="mt-px text-amber-400" />
               By submitting, you confirm this result is accurate. Invalid results are removed, lose every point earned
               from this challenge, and cost 1 extra point.
@@ -256,9 +258,9 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
             <button
               type="submit"
               disabled={!canSubmit}
-              className="w-full rounded-full bg-rival-red py-3 text-sm font-extrabold tracking-wide text-white disabled:opacity-40"
+              className="btn btn-primary w-full"
             >
-              SUBMIT
+              Submit Result
             </button>
           </form>
         )}
@@ -301,7 +303,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
               {analysis.verification !== "confirmed" && (
                 <button
                   onClick={tryAgain}
-                  className="flex-1 rounded-full border border-border-subtle py-3 text-sm font-bold text-foreground hover:bg-surface-raised"
+                  className="btn btn-secondary flex-1"
                 >
                   Try Again
                 </button>
@@ -309,7 +311,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
               <button
                 onClick={finalize}
                 disabled={saving}
-                className="flex-1 rounded-full bg-rival-red py-3 text-sm font-extrabold tracking-wide text-white hover:bg-red-600 disabled:opacity-60"
+                className="btn btn-primary flex-1"
               >
                 {saving ? "Saving…" : analysis.verification === "confirmed" ? "Done" : "Submit for Review"}
               </button>
@@ -367,7 +369,7 @@ function FlagResultModal({ challenge, entry, onClose, onFlagged }) {
             <button
               autoFocus
               onClick={onClose}
-              className="mt-5 w-full rounded-full bg-rival-red py-3 text-sm font-bold text-white hover:bg-red-600"
+              className="btn btn-primary mt-5 w-full"
             >
               Done
             </button>
@@ -430,7 +432,7 @@ function FlagResultModal({ challenge, entry, onClose, onFlagged }) {
             <button
               type="submit"
               disabled={!reason || status === "sending"}
-              className="mt-5 w-full rounded-full bg-rival-red py-3 text-sm font-bold text-white hover:bg-red-600 disabled:opacity-40"
+              className="btn btn-primary mt-5 w-full"
             >
               {status === "sending" ? "Submitting…" : "Submit Flag"}
             </button>
@@ -482,14 +484,14 @@ function LeaveChallengeModal({ pointsEarned, onCancel, onLeave }) {
           <button
             autoFocus
             onClick={onCancel}
-            className="flex-1 rounded-full border border-border-subtle py-3 text-sm font-bold text-foreground hover:bg-surface-raised"
+            className="btn btn-secondary flex-1"
           >
             Cancel
           </button>
           <button
             onClick={handleLeave}
             disabled={leaving}
-            className="flex-1 rounded-full bg-rival-red py-3 text-sm font-bold text-white hover:bg-red-600 disabled:opacity-60"
+            className="btn btn-primary flex-1"
           >
             {leaving ? "Leaving…" : "Leave"}
           </button>
@@ -581,105 +583,75 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
         <h1 className="truncate text-base font-bold text-foreground">{challenge.title}</h1>
       </header>
 
-      <main className="mx-auto w-full max-w-md flex-1 pb-28">
-        <div className="relative overflow-hidden border-b border-border-subtle bg-surface px-4 pb-5 pt-5">
-          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-rival-red to-orange-500" aria-hidden />
-          <span className="inline-block rounded-full bg-rival-red/15 px-2.5 py-1 text-[11px] font-bold text-rival-red">
-            {challenge.category}
-          </span>
-          {challenge.postedDate && (
-            <span className="ml-2 text-[11px] font-medium text-muted-2">Posted {challenge.postedDate}</span>
-          )}
-          <h2 className="mt-3 text-2xl font-extrabold text-foreground">{challenge.title}</h2>
-          <p className="mt-1 text-sm font-semibold text-foreground-secondary">Goal: {challenge.goal}</p>
+      <main className="mx-auto w-full max-w-md flex-1 pb-32">
+        <div className="px-4 pt-6">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-rival-red/10 px-3 py-1 text-meta font-semibold text-rival-red">
+              <CategoryIcon category={challenge.category} size={15} />
+              {challenge.category}
+            </span>
+            {challenge.postedDate && <span className="text-meta text-muted-2">Posted {challenge.postedDate}</span>}
+          </div>
+          <h2 className="mt-4 text-display text-foreground">{challenge.title}</h2>
+          <p className="mt-2 text-body text-muted">{challenge.summary}</p>
 
+          {challenge.joined && (
+            <div
+              className={`mt-6 rounded-2xl border p-4 ${
+                challenge.disqualified ? "border-rival-red/40 bg-rival-red/5" : "border-border-subtle bg-surface"
+              }`}
+            >
+              {challenge.disqualified ? (
+                <p className="flex items-start gap-2 text-body text-foreground-secondary">
+                  <AlertIcon size={16} className="mt-1 text-rival-red" />
+                  Your result was marked invalid after review and removed from the leaderboard.
+                </p>
+              ) : (
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-label uppercase text-muted-2">Your result</p>
+                    <p className="mt-1 text-subheading text-foreground">
+                      {challenge.myResult?.score != null
+                        ? `${challenge.myResult.score.toLocaleString()} ${challenge.unit}`
+                        : "Not submitted yet"}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-label uppercase text-muted-2">Points</p>
+                    <p className="mt-1 text-subheading text-rival-red">{challenge.myResult?.pointsEarned ?? 0}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <dl className="mt-6 grid grid-cols-2 gap-3">
+            <Fact label="Ends" value={challenge.endDate} sub={endsInLabel(challenge)} accent />
+            <Fact label="Goal" value={challenge.goal} />
+            <Fact label="Prize" value={challenge.prize} />
+            <Fact label="Joined" value={challenge.participants.toLocaleString()} />
+          </dl>
+        </div>
+
+        <div className="mt-10 space-y-10 px-4">
           <DetailSection title="The Workout">
             <p>{challenge.description}</p>
-          </DetailSection>
-
-          <DetailSection title="Rules">
-            <ul className="list-disc space-y-1 pl-4">
-              <li>
-                Complete the workout between {challenge.startDate} and {challenge.endDate}.
-              </li>
-              <li>Results are ranked by {challenge.unit}. Submitting again replaces your previous result.</li>
-              <li>Every result needs photo proof. Any member can flag a result that doesn&apos;t look right.</li>
-              <li>
-                Results found invalid are removed from the leaderboard, along with every point earned from this
-                challenge, plus a 1-point penalty.
-              </li>
-            </ul>
-          </DetailSection>
-
-          <DetailSection title="Points">
-            <ul className="space-y-1">
-              <li className="flex justify-between">
-                <span>Join</span>
-                <span className="font-semibold text-foreground-secondary">+1</span>
-              </li>
-              <li className="flex justify-between">
-                <span>Submit a photo-backed result (once)</span>
-                <span className="font-semibold text-foreground-secondary">+1</span>
-              </li>
-              <li className="flex justify-between">
-                <span>Finish 1st / 2nd / 3rd when it ends</span>
-                <span className="font-semibold text-foreground-secondary">+15 / +10 / +5</span>
-              </li>
-            </ul>
-            <p className="mt-1.5 text-xs text-muted-2">Leaving removes the points you earned from this challenge.</p>
-          </DetailSection>
-
-          <DetailSection title="How to Submit">
-            <ol className="list-decimal space-y-1 pl-4">
-              <li>Finish the workout and take a photo or screenshot that clearly shows your result.</li>
-              <li>
-                Tap <span className="font-semibold text-foreground-secondary">Submit Results</span> and enter your
-                result in {challenge.unit}.
-              </li>
-              <li>Attach your photo. We check it against what you entered.</li>
-            </ol>
-          </DetailSection>
-
-          <div className="mt-4 flex items-center justify-between rounded-xl border border-rival-red/30 bg-rival-red/5 px-3 py-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wide text-rival-red">Deadline</span>
-            <span className="text-sm font-bold text-foreground">{challenge.endDate}</span>
-          </div>
-
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <InfoTile label="Duration" value={challenge.duration} />
-            <InfoTile label="Prize" value={challenge.prize} />
-            <InfoTile label="Start Date" value={challenge.startDate} />
-            <InfoTile label="End Date" value={challenge.endDate} />
-            <InfoTile label="Participants" value={challenge.participants.toLocaleString()} />
-          </div>
-
-          <div className="mt-4 rounded-xl border border-border-subtle bg-background p-3">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-muted-2">Requirements</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              Submit a photo of your app, watch, or machine display showing your result — no submission is accepted without one.
-              We automatically check the photo against what you enter: matches are confirmed right away, and
-              anything that doesn&apos;t match (or can&apos;t be read) is flagged for manual review instead of rejected.
-            </p>
-          </div>
-
-          {challenge.components && (
-            <div className="mt-4 rounded-xl border border-border-subtle bg-background p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-2">By Discipline</p>
-              <div className="mt-2 space-y-2.5">
+            {challenge.components && (
+              <div className="mt-4 space-y-3 rounded-2xl border border-border-subtle bg-surface p-4">
                 {challenge.components.map((c) => (
                   <div key={c.label}>
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between text-meta">
                       <span className="text-foreground-secondary">{c.label}</span>
                       <span className="font-semibold text-foreground">
                         {formatCompactDistance(c.current)}
-                        {c.goal != null && <span className="text-muted-2">/{formatCompactDistance(c.goal)}</span>}
-                        <span className="ml-1 text-[10px] font-normal text-muted-2">{c.unit}</span>
+                        {c.goal != null && <span className="text-muted-2">/{formatCompactDistance(c.goal)}</span>}{" "}
+                        <span className="font-normal text-muted-2">{c.unit}</span>
                       </span>
                     </div>
                     {c.goal != null && (
-                      <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-surface-raised">
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-rival-red to-orange-500"
+                          className="h-full rounded-full bg-rival-red"
                           style={{ width: `${Math.min(100, Math.round((c.current / c.goal) * 100))}%` }}
                         />
                       </div>
@@ -687,84 +659,99 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                   </div>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </DetailSection>
 
-          {challenge.joined && (
-            <div
-              className={`mt-4 rounded-xl border p-3 ${
-                challenge.disqualified ? "border-rival-red/40 bg-rival-red/5" : "border-border-subtle bg-background"
-              }`}
-            >
-              {challenge.disqualified ? (
-                <p className="flex items-start gap-1.5 text-xs leading-relaxed text-foreground-secondary">
-                  <AlertIcon size={13} className="mt-px text-rival-red" />
-                  Your result was reviewed and marked invalid. It was removed from the leaderboard and you can&apos;t
-                  submit again for this challenge.
-                </p>
-              ) : (
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted-2">Your result</p>
-                    <p className="mt-0.5 text-sm font-bold text-foreground">
-                      {challenge.myResult?.score != null
-                        ? `${challenge.myResult.score.toLocaleString()} ${challenge.unit}`
-                        : "Not submitted yet"}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted-2">Points earned</p>
-                    <p className="mt-0.5 text-sm font-extrabold text-rival-red">{challenge.myResult?.pointsEarned ?? 0}</p>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          <DetailSection title="How to Submit">
+            <ol className="space-y-4">
+              {[
+                "Finish the workout and take a photo or screenshot that clearly shows your result.",
+                `Tap Submit Results and enter your result in ${challenge.unit}.`,
+                "Attach your photo. Matching photos are confirmed instantly; anything else goes to review.",
+              ].map((step, i) => (
+                <li key={i} className="flex gap-3">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rival-red/10 text-meta font-bold text-rival-red">
+                    {i + 1}
+                  </span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ol>
+          </DetailSection>
+
+          <DetailSection title="Rules">
+            <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
+              <li>
+                Complete it between {challenge.startDate} and {challenge.endDate}.
+              </li>
+              <li>Ranked by {challenge.unit}. A new submission replaces your previous one.</li>
+              <li>Every result needs photo proof, and any member can flag one that looks wrong.</li>
+              <li>Invalid results are removed and lose all points from this challenge, plus 1.</li>
+            </ul>
+          </DetailSection>
+
+          <DetailSection title="Points">
+            <ul className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface">
+              {[
+                ["Join", "+1"],
+                ["Submit a photo-backed result", "+1"],
+                ["Finish 1st / 2nd / 3rd", "+15 / +10 / +5"],
+              ].map(([label, value]) => (
+                <li key={label} className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span>{label}</span>
+                  <span className="shrink-0 font-semibold text-foreground">{value}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-meta text-muted-2">
+              Placement bonuses are awarded when the challenge ends. Leaving removes the points you earned here.
+            </p>
+          </DetailSection>
         </div>
 
-        <section className="mt-5">
+        <section className="mt-10">
           <div className="flex items-center justify-between px-4">
-            <div className="flex items-center gap-2">
-              <h3 className="text-base font-bold text-foreground">Leaderboard</h3>
+            <div className="flex items-center gap-3">
+              <h3 className="text-heading text-foreground">Leaderboard</h3>
               {challenge.joined && challenge.ended && (
-                <span className="rounded-full bg-surface-raised px-2 py-0.5 text-[10px] font-bold text-muted">FINAL</span>
+                <span className="rounded-full bg-surface-raised px-2.5 py-1 text-label uppercase text-muted">Final</span>
               )}
               {challenge.joined && !challenge.ended && (
-                <span className="flex items-center gap-1 rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">
+                <span className="flex items-center gap-1.5 rounded-full bg-rival-red/10 px-2.5 py-1 text-label uppercase text-rival-red">
                   <span className="h-1.5 w-1.5 animate-pulse-live rounded-full bg-rival-red" />
-                  LIVE
+                  Live
                 </span>
               )}
             </div>
           </div>
 
           {!challenge.joined ? (
-            <div className="mx-4 mt-3 flex flex-col items-center rounded-2xl border border-dashed border-border-subtle bg-surface px-6 py-8 text-center">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-raised text-muted-2">
+            <div className="mx-4 mt-4 flex flex-col items-center rounded-3xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-raised text-muted-2">
                 <LockIcon />
               </span>
-              <p className="mt-3 text-sm font-semibold text-foreground">Join this challenge to see the leaderboard.</p>
-              <p className="mt-1 text-xs text-muted-2">
+              <p className="mt-4 text-subheading text-foreground">Join to see the leaderboard</p>
+              <p className="mt-1 text-meta text-muted-2">
                 {challenge.participants.toLocaleString()} athletes are already competing.
               </p>
             </div>
           ) : board.loading ? (
-            <p className="mx-4 mt-3 rounded-2xl border border-border-subtle bg-surface p-4 text-center text-sm text-muted-2">
+            <p className="mx-4 mt-4 rounded-2xl border border-border-subtle bg-surface p-5 text-center text-meta text-muted-2">
               Loading leaderboard…
             </p>
           ) : board.error ? (
-            <p className="mx-4 mt-3 rounded-2xl border border-border-subtle bg-surface p-4 text-center text-sm text-rival-red">
+            <p className="mx-4 mt-4 rounded-2xl border border-border-subtle bg-surface p-5 text-center text-meta text-rival-red">
               {board.error}
             </p>
           ) : (
-            <ul className="mx-4 mt-3 divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface">
+            <ul className="mx-4 mt-4 divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface">
               {board.entries.map((entry) => (
                 <li
                   key={entry.id}
-                  className={`flex items-center gap-3 px-4 py-3 ${entry.isSelf ? "bg-rival-red/5" : ""}`}
+                  className={`flex items-center gap-3 px-4 py-3.5 ${entry.isSelf ? "bg-rival-red/5" : ""}`}
                 >
                   <span
-                    className={`w-5 shrink-0 text-sm font-extrabold ${
+                    className={`w-6 shrink-0 text-meta font-bold ${
                       entry.rank === 1
                         ? "text-yellow-400"
                         : entry.rank === 2
@@ -780,11 +767,11 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                     {entry.initials}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5 truncate text-sm font-medium text-foreground">
+                    <span className="flex items-center gap-1.5 truncate text-body font-medium text-foreground">
                       {entry.name}
-                      {entry.isSelf && <span className="text-[10px] font-bold text-rival-red">YOU</span>}
+                      {entry.isSelf && <span className="text-label uppercase text-rival-red">You</span>}
                       {entry.bonus > 0 && (
-                        <span className="rounded-full bg-yellow-400/15 px-1.5 py-px text-[10px] font-bold text-yellow-500">
+                        <span className="rounded-full bg-rival-red/10 px-2 py-0.5 text-label text-rival-red">
                           +{entry.bonus}
                         </span>
                       )}
@@ -805,24 +792,24 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                     )}
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="text-right text-sm font-bold text-foreground">
+                    <span className="text-right text-body font-semibold text-foreground">
                       {entry.score.toLocaleString()}
-                      <span className="ml-1 text-[10px] font-normal text-muted-2">{challenge.unit}</span>
+                      <span className="ml-1 text-meta font-normal text-muted-2">{challenge.unit}</span>
                     </span>
                     {/* No flagging your own result; flagging needs a signed-in account to dedupe on. */}
                     {!entry.isSelf && user?.email &&
                       (flaggedKeys.has(resultKey(challenge.id, entry.id)) ? (
-                        <span className="flex items-center gap-1 text-[10px] font-semibold text-muted-3">
-                          <FlagIcon size={10} /> Flagged
+                        <span className="flex items-center gap-1 text-label text-muted-3">
+                          <FlagIcon size={12} /> Flagged
                         </span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => setFlagTarget(entry)}
                           aria-label={`Flag ${entry.name}'s result`}
-                          className="-mr-1.5 flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-muted-2 hover:bg-rival-red/10 hover:text-rival-red"
+                          className="-my-1.5 -mr-2 flex min-h-8 items-center gap-1 rounded-full px-2 text-label text-muted-2 hover:bg-rival-red/10 hover:text-rival-red"
                         >
-                          <FlagIcon size={10} /> Flag
+                          <FlagIcon size={12} /> Flag
                         </button>
                       ))}
                   </span>
@@ -832,10 +819,10 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
           )}
         </section>
         {challenge.joined && canAct && (
-          <div className="mt-8 flex justify-center px-4">
+          <div className="mt-10 flex justify-center px-4">
             <button
               onClick={() => setShowLeaveConfirm(true)}
-              className="rounded-full px-4 py-2 text-xs font-semibold text-muted-2 underline-offset-4 hover:text-rival-red hover:underline"
+              className="min-h-11 rounded-full px-4 text-meta font-semibold text-muted-2 underline-offset-4 hover:text-rival-red hover:underline"
             >
               Leave Challenge
             </button>
@@ -846,7 +833,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-bold shadow-lg ${
+          className={`fixed bottom-28 left-1/2 z-40 -translate-x-1/2 rounded-full px-5 py-2.5 text-meta font-semibold shadow-lg ${
             toast.tone === "neutral" ? "bg-surface-raised text-foreground" : "bg-rival-red text-white"
           }`}
         >
@@ -856,37 +843,30 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
         </div>
       )}
 
-      <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-md border-t border-border-subtle bg-background/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
+      <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-md border-t border-border-subtle bg-background/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur">
         {!loaded ? (
-          <div className="h-11" />
+          <div className="h-12" />
         ) : challenge.disqualified ? (
-          <p className="py-3 text-center text-xs font-semibold text-muted-2">Result removed after review</p>
+          <p className="py-3 text-center text-meta font-medium text-muted-2">Result removed after review</p>
         ) : challenge.ended ? (
-          <p className="py-3 text-center text-xs font-semibold text-muted-2">
+          <p className="py-3 text-center text-meta font-medium text-muted-2">
             This challenge ended {challenge.endDate}
             {challenge.myResult?.placement ? ` · You placed #${challenge.myResult.placement}` : ""}
           </p>
         ) : challenge.joined ? (
-          <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1 rounded-full border border-rival-red px-3 py-3 text-xs font-bold text-rival-red">
-              <CheckIcon size={12} /> Joined
+          <div className="flex items-center gap-3">
+            <span className="btn btn-accent-outline pointer-events-none px-4">
+              <CheckIcon size={16} /> Joined
             </span>
-            <button
-              onClick={() => setShowModal(true)}
-              className="flex-1 rounded-full bg-rival-red py-3 text-sm font-extrabold tracking-wide text-white hover:bg-red-600"
-            >
-              SUBMIT RESULTS
+            <button onClick={() => setShowModal(true)} className="btn btn-primary flex-1">
+              Submit Results
             </button>
           </div>
         ) : (
           <>
-            {joinError && <p className="mb-2 text-center text-xs text-rival-red">{joinError}</p>}
-            <button
-              onClick={handleJoin}
-              disabled={joining || !challenge.open}
-              className="w-full rounded-full bg-rival-red py-3 text-sm font-extrabold tracking-wide text-white hover:bg-red-600 disabled:opacity-60"
-            >
-              {!user ? "SIGN IN TO JOIN" : joining ? "JOINING…" : challenge.open ? "JOIN CHALLENGE" : "NOT OPEN YET"}
+            {joinError && <p className="mb-2 text-center text-meta text-rival-red">{joinError}</p>}
+            <button onClick={handleJoin} disabled={joining || !challenge.open} className="btn btn-primary w-full">
+              {!user ? "Sign In to Join" : joining ? "Joining…" : challenge.open ? "Join Challenge" : "Not Open Yet"}
             </button>
           </>
         )}

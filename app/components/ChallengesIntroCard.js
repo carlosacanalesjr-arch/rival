@@ -1,12 +1,15 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { CheckIcon, FlagIcon } from "@/app/components/CategoryIcon";
 
-// "How Challenges Work" explainer at the top of the Challenges tab. First visit it's fully
-// open; "Got it" collapses it to a one-line header the athlete can re-open, and the X hides it
-// entirely. That choice is a per-device convenience, kept in localStorage with the same
-// useSyncExternalStore pattern as ThemeContext.js.
+// "How Challenges Work" — the standout section at the top of the Challenges tab: two lines of
+// intro plus three step cards (Join → Compete → Earn) on a subtle accent background. Members can
+// collapse it to its header or dismiss it entirely; that choice is a per-device convenience kept
+// in localStorage (same key as before, so anyone who already dismissed it stays dismissed).
+//
+// The steps sit side by side once the section itself is at least 32rem wide (a container query,
+// not a screen breakpoint): the app shell is a phone-width column even on desktop, where three
+// columns would squeeze each step to ~125px, so today they stack.
 const STORAGE_KEY = "rival_challenges_intro_v1";
 const STATES = ["expanded", "collapsed", "dismissed"];
 const listeners = new Set();
@@ -20,8 +23,8 @@ function getSnapshot() {
   }
 }
 
-// Nothing renders on the server / first hydration pass — avoids flashing the full card at a
-// returning athlete who already collapsed or dismissed it.
+// Nothing renders on the server / first hydration pass — avoids flashing the full section at a
+// returning member who already collapsed or dismissed it.
 function getServerSnapshot() {
   return null;
 }
@@ -44,53 +47,39 @@ function setIntroState(state) {
   listeners.forEach((l) => l());
 }
 
-function InfoIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 16v-4M12 8h.01" />
-    </svg>
-  );
-}
-
-function ShieldIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-    </svg>
-  );
-}
-
-const STEPS = ["Join a challenge", "Complete the workout", "Submit your result + photo"];
+const STEPS = [
+  { title: "Join", line: "Pick a challenge and commit." },
+  { title: "Compete", line: "Complete the workout and upload your result with a photo." },
+  { title: "Earn", line: "Climb the leaderboard and win points at the end." },
+];
 
 export default function ChallengesIntroCard() {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   if (state === null || state === "dismissed") return null;
-
   const expanded = state === "expanded";
 
   return (
-    <section className="relative overflow-hidden rounded-2xl border border-border-subtle bg-surface">
-      <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-rival-red to-orange-500" aria-hidden />
-
-      <div className="flex items-center gap-3 px-4 pb-3 pt-4">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rival-red/15 text-rival-red">
-          <InfoIcon />
-        </span>
+    <section
+      aria-labelledby="how-challenges-work"
+      className="@container rounded-3xl border border-rival-red/20 bg-rival-red/[0.06] p-5"
+    >
+      <div className="flex items-center gap-2">
         <button
           onClick={() => setIntroState(expanded ? "collapsed" : "expanded")}
           aria-expanded={expanded}
-          className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 text-left"
+          className="-my-2 flex min-h-11 min-w-0 flex-1 items-center justify-between gap-3 text-left"
         >
-          <h2 className="text-sm font-bold text-foreground">How Challenges Work</h2>
+          <h2 id="how-challenges-work" className="text-heading text-foreground">
+            How Challenges Work
+          </h2>
           <svg
-            width="18"
-            height="18"
+            width="20"
+            height="20"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
             strokeWidth="2"
-            className={`shrink-0 text-muted-2 transition-transform ${expanded ? "rotate-180" : ""}`}
+            className={`shrink-0 text-muted transition-transform ${expanded ? "rotate-180" : ""}`}
             aria-hidden
           >
             <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
@@ -99,77 +88,38 @@ export default function ChallengesIntroCard() {
         <button
           onClick={() => setIntroState("dismissed")}
           aria-label="Dismiss How Challenges Work"
-          className="flex h-11 w-9 shrink-0 items-center justify-center text-muted-2 hover:text-foreground"
+          className="-my-2 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:text-foreground"
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
             <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" />
           </svg>
         </button>
       </div>
 
       {expanded && (
-        <div className="px-4 pb-4">
-          <p className="text-sm leading-relaxed text-muted">
-            Challenges are designed to add a little extra to your usual training and push you alongside a community
-            built on friendly competition. Join a challenge, complete the workout, then submit your result with a photo
-            as proof.
+        <>
+          <p className="mt-3 text-body text-foreground-secondary">Push your training further with friendly competition.</p>
+          <p className="mt-1 text-body text-muted">
+            Keep it honest: results need photo proof, and invalid results lose points.
           </p>
 
-          <ol className="mt-3 grid grid-cols-3 gap-2">
+          <ol className="mt-5 grid gap-3 @lg:grid-cols-3">
             {STEPS.map((step, i) => (
-              <li key={step} className="rounded-xl border border-border-subtle bg-background p-2.5">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-rival-red text-[10px] font-extrabold text-white">
+              <li
+                key={step.title}
+                className="flex items-start gap-4 rounded-2xl border border-border-subtle bg-surface p-4 @lg:flex-col @lg:gap-3"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-rival-red text-heading text-white">
                   {i + 1}
                 </span>
-                <p className="mt-1.5 text-[11px] font-semibold leading-snug text-foreground-secondary">{step}</p>
+                <div className="min-w-0">
+                  <p className="text-subheading text-foreground">{step.title}</p>
+                  <p className="mt-0.5 text-body text-muted">{step.line}</p>
+                </div>
               </li>
             ))}
           </ol>
-
-          <div className="mt-3 rounded-xl border border-border-subtle bg-background p-3">
-            <p className="text-xs font-bold text-foreground">Earning points</p>
-            <ul className="mt-1.5 space-y-1 text-xs text-muted">
-              <li className="flex justify-between">
-                <span>Join a challenge</span>
-                <span className="font-semibold text-foreground-secondary">+1</span>
-              </li>
-              <li className="flex justify-between">
-                <span>Submit a photo-backed result</span>
-                <span className="font-semibold text-foreground-secondary">+1</span>
-              </li>
-              <li className="flex justify-between">
-                <span>Finish 1st / 2nd / 3rd</span>
-                <span className="font-semibold text-foreground-secondary">+15 / +10 / +5</span>
-              </li>
-            </ul>
-            <p className="mt-1.5 text-[11px] text-muted-2">
-              Placement bonuses are awarded when a challenge ends. Leaving a challenge removes the points you earned
-              from it.
-            </p>
-          </div>
-
-          <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
-            <p className="flex items-center gap-1.5 text-xs font-bold text-amber-400">
-              <ShieldIcon /> Keep it honest
-            </p>
-            <p className="mt-1.5 text-xs leading-relaxed text-muted">
-              Every submission requires photo proof, and any member can flag a result that doesn&apos;t look right.
-              Flagged results are reviewed. If a result is found to be invalid, it will be removed from the leaderboard
-              and you&apos;ll lose the points you earned from that challenge, plus 1 penalty point. Your results only
-              mean something if they&apos;re real.
-            </p>
-            <p className="mt-2 flex items-center gap-1 text-[11px] text-muted-2">
-              <FlagIcon size={11} /> Use Flag on any leaderboard result to report it.
-            </p>
-          </div>
-
-          <button
-            onClick={() => setIntroState("collapsed")}
-            className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border border-border-subtle text-xs font-bold text-foreground hover:bg-surface-raised"
-          >
-            <CheckIcon size={12} /> Got it
-          </button>
-        </div>
+        </>
       )}
     </section>
   );
