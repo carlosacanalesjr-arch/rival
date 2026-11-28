@@ -33,11 +33,16 @@ export const PARTICIPANTS_KEY = "rival:challenge-participants";
 // `${challengeId}:${userId}` -> proof photo data URL (kept out of PARTICIPANTS_KEY so listing
 // participants never pulls every photo)
 export const RESULT_PHOTOS_KEY = "rival:result-photos";
-// userId -> { userId, name, total }
+// userId -> integer points total. Plain integers (not JSON objects) so the floor-at-0 add can run
+// as one atomic Lua script (see addPoints in challengeStore.js).
+export const POINTS_TOTALS_KEY = "rival:points-totals";
+// Legacy: userId -> { userId, name, total }. Read once per user to seed POINTS_TOTALS_KEY.
 export const POINTS_KEY = "rival:points";
 // userId -> { userId, name, email, count, items: [...] } — admin repeat-offender history
 export const PENALTIES_KEY = "rival:penalties";
 // challengeId -> { finalizedAt } once placement bonuses have been awarded
 export const FINALIZED_KEY = "rival:finalized-challenges";
+// challengeId -> 1 while a finalized challenge's placement bonuses need recomputing
+export const PLACEMENTS_DIRTY_KEY = "rival:placements-dirty";
 export const pointsLedgerKey = (userId) => `rival:points-ledger:${userId}`;
 export const notificationsKey = (userId) => `rival:notifications:${userId}`;

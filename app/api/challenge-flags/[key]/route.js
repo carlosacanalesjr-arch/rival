@@ -1,5 +1,6 @@
 import { getRedis, CHALLENGE_FLAGS_KEY, INVALID_RESULTS_KEY } from "@/app/lib/kv";
 import { getVerifiedUser } from "@/app/lib/server/auth";
+import { withLock, lockedResponse } from "@/app/lib/server/locks";
 import { getChallenge, invalidateRealResult, userIdFromEntryId } from "@/app/lib/server/challengeStore";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,6 @@ export async function PATCH(request, { params }) {
   if (!caller?.isAdmin) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
-  const email = caller.email;
 
   const { decision } = (await request.json().catch(() => null)) || {};
   if (decision !== "valid" && decision !== "invalid") {
@@ -26,10 +26,20 @@ export async function PATCH(request, { params }) {
   }
 
   const key = decodeURIComponent((await params).key);
+
+  // Under this result's flag lock: a flag arriving mid-review can't be lost, and a double-clicked
+  // review (or two admins at once) applies the penalty only once.
+  return lockedResponse(() => withLock(`flag:${key}`, () => review(key, decision, caller.email)));
+}
+
+async function review(key, decision, email) {
   const redis = getRedis();
   const existing = await redis.hget(CHALLENGE_FLAGS_KEY, key);
   if (!existing) {
     return Response.json({ error: "Not found" }, { status: 404 });
+  }
+  if (!existing.flags?.length) {
+    return Response.json({ error: "This result was already reviewed." }, { status: 409 });
   }
 
   const reviewedAt = new Date().toISOString();
