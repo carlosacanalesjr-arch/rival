@@ -263,7 +263,7 @@ export default function ChallengesScreen() {
         )}
       </main>
 
-      <BottomNav />
+      <BottomNav wide />
     </div>
   );
 }
