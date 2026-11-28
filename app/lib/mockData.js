@@ -1486,14 +1486,6 @@ export const challenges = [
   },
 ];
 
-export const leaderboard = [
-  { id: "l1", rank: 1, name: "Elena Cruz", initials: "EC", score: 12480, unit: "pts", trend: "same" },
-  { id: "l2", rank: 2, name: "Marcus Lee", initials: "ML", score: 12105, unit: "pts", trend: "up" },
-  { id: "l3", rank: 3, name: "You", initials: "YO", score: 11870, unit: "pts", trend: "up", isSelf: true },
-  { id: "l4", rank: 4, name: "Priya Shah", initials: "PS", score: 11340, unit: "pts", trend: "down" },
-  { id: "l5", rank: 5, name: "Deshawn W.", initials: "DW", score: 10990, unit: "pts", trend: "same" },
-];
-
 export const feedPosts = [
   {
     id: "p1",

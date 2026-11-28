@@ -2,19 +2,14 @@
 
 import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
-import { leaderboard } from "@/app/lib/mockData";
+import { usePointsLeaderboard } from "@/app/lib/ChallengesContext";
+import PointsLeaderboardList from "@/app/components/PointsLeaderboardList";
 
-// Same row markup as the home feed's Leaderboard widget, just full-page instead of a
-// 5-row preview card. Backed by the same mock leaderboard array, so it's currently the
-// same 5 entries — there's no larger dataset behind it yet, this just gives the widget's
-// "Full board" link and the bottom-nav "Board" tab somewhere real to go.
-const trendIcon = {
-  up: <span className="text-emerald-400">▲</span>,
-  down: <span className="text-rival-red">▼</span>,
-  same: <span className="text-muted-3">–</span>,
-};
-
+// Full-page global points leaderboard (the home widget's "Full board" link and the bottom-nav
+// "Board" tab): top 50 by points earned from challenges, plus your own row if you're lower.
 export default function BoardScreen() {
+  const board = usePointsLeaderboard(50);
+
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-background">
       <TopBar />
@@ -28,46 +23,14 @@ export default function BoardScreen() {
               LIVE
             </span>
           </div>
-          <p className="mt-1 text-sm text-muted">See where you stand against everyone on Kairos.</p>
+          <p className="mt-1 text-sm text-muted">
+            Points earned from challenges.
+            {board.players > 0 && ` ${board.players.toLocaleString()} ranked.`}
+          </p>
         </div>
 
         <div className="mx-4 mt-4 overflow-hidden rounded-2xl border border-border-subtle bg-surface">
-          <ul className="divide-y divide-border-subtle">
-            {leaderboard.map((entry) => (
-              <li
-                key={entry.id}
-                className={`flex items-center gap-3 px-4 py-3 ${entry.isSelf ? "bg-rival-red/5" : ""}`}
-              >
-                <span
-                  className={`w-6 shrink-0 text-sm font-extrabold ${
-                    entry.rank === 1
-                      ? "text-yellow-400"
-                      : entry.rank === 2
-                      ? "text-foreground-secondary"
-                      : entry.rank === 3
-                      ? "text-orange-400"
-                      : "text-muted-2"
-                  }`}
-                >
-                  {entry.rank}
-                </span>
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-raised text-xs font-bold text-foreground">
-                  {entry.initials}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                  {entry.name}
-                  {entry.isSelf && (
-                    <span className="ml-1.5 text-[10px] font-bold text-rival-red">YOU</span>
-                  )}
-                </span>
-                <span className="text-xs">{trendIcon[entry.trend]}</span>
-                <span className="w-16 shrink-0 text-right text-sm font-bold text-foreground">
-                  {entry.score.toLocaleString()}
-                  <span className="ml-1 text-[10px] font-normal text-muted-2">{entry.unit}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
+          <PointsLeaderboardList board={board} />
         </div>
       </main>
 

@@ -380,3 +380,54 @@ export async function clearOpenFlags(challengeId, userId) {
     if (record?.flags?.length) await redis.hset(CHALLENGE_FLAGS_KEY, { [flagKey]: { ...record, flags: [] } });
   });
 }
+
+// --- global points leaderboard --------------------------------------------------------------
+
+// Every member with points > 0, highest first. Ties share a rank (1, 2, 2, 4) and are listed by
+// name. Names/initials come from the member's most recent challenge record — every member with
+// points has one, since points are only earned from challenges (and leaving one removes them).
+// Returns { entries: top `limit`, me: the caller's own row or null, players: total ranked }.
+export async function getPointsLeaderboard({ limit, callerId }) {
+  const redis = getRedis();
+  const [totals, legacy, participants] = await Promise.all([
+    redis.hgetall(POINTS_TOTALS_KEY),
+    redis.hgetall(POINTS_KEY),
+    getAllParticipants(),
+  ]);
+
+  // Totals live in POINTS_TOTALS_KEY; members whose points haven't been touched since that key
+  // was introduced still only have a legacy record.
+  const byUser = new Map();
+  for (const [userId, rec] of Object.entries(legacy || {})) byUser.set(userId, Number(rec?.total) || 0);
+  for (const [userId, total] of Object.entries(totals || {})) byUser.set(userId, Number(total) || 0);
+
+  const identity = new Map();
+  for (const p of participants) {
+    const prev = identity.get(p.userId);
+    if (!prev || (p.joinedAt || "") > prev.joinedAt) {
+      identity.set(p.userId, { name: p.name, initials: p.initials, joinedAt: p.joinedAt || "" });
+    }
+  }
+
+  const ranked = [...byUser]
+    .filter(([, total]) => total > 0)
+    .map(([userId, total]) => ({
+      userId,
+      total,
+      name: identity.get(userId)?.name || "Athlete",
+      initials: identity.get(userId)?.initials || "?",
+    }))
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+
+  let rank = 0;
+  const rows = ranked.map((r, i) => {
+    if (i === 0 || r.total !== ranked[i - 1].total) rank = i + 1;
+    return { id: realEntryId(r.userId), rank, name: r.name, initials: r.initials, points: r.total, isSelf: r.userId === callerId };
+  });
+
+  return {
+    entries: rows.slice(0, limit),
+    me: rows.find((r) => r.isSelf) ?? null,
+    players: rows.length,
+  };
+}
