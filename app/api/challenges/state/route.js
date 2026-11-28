@@ -1,6 +1,6 @@
 import { getRedis, INVALID_RESULTS_KEY } from "@/app/lib/kv";
+import { getVerifiedUser } from "@/app/lib/server/auth";
 import {
-  getCaller,
   getAllParticipants,
   publicParticipation,
   getPointsTotal,
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request) {
   await finalizeEndedChallenges();
 
-  const caller = getCaller(request);
+  const caller = await getVerifiedUser(request);
   const [participants, removed] = await Promise.all([
     getAllParticipants(),
     getRedis().hkeys(INVALID_RESULTS_KEY),

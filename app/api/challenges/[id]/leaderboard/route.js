@@ -1,5 +1,5 @@
+import { getVerifiedUser } from "@/app/lib/server/auth";
 import {
-  getCaller,
   getChallenge,
   getAllParticipants,
   getRemovedSeedKeys,
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 // Full ranked leaderboard — only for members who have joined this challenge.
 export async function GET(request, { params }) {
-  const caller = getCaller(request);
+  const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in first" }, { status: 401 });
 
   const challenge = getChallenge((await params).id);

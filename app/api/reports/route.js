@@ -1,5 +1,5 @@
 import { getRedis, REPORTS_KEY } from "@/app/lib/kv";
-import { isTrainerEmail } from "@/app/lib/trainerAccess";
+import { getVerifiedUser } from "@/app/lib/server/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -9,8 +9,7 @@ const VALID_KINDS = new Set(["event", "deal", "app_feedback"]);
 // concurrent submissions (POST) never race on a read-modify-write of the whole list — each
 // submission just sets its own field.
 export async function GET(request) {
-  const email = request.headers.get("x-user-email");
-  if (!isTrainerEmail(email)) {
+  if (!(await getVerifiedUser(request))?.isAdmin) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -18,11 +17,12 @@ export async function GET(request) {
   return Response.json(Object.values(reportsMap));
 }
 
-// Open to any user — submitting a report/feedback item has never required being logged in as
-// a trainer, and there's no real auth in this app to gate it behind anyway (see trainerAccess.js).
+// Open to anyone, signed in or not. The reporter's email is taken from their verified token when
+// they're signed in — never from the request body, so a report can't be attributed to someone else.
 export async function POST(request) {
   const body = await request.json();
-  const { kind, itemId = null, itemLabel = null, reason = null, details = null, screenshotUrl = null, reporterEmail = null } = body || {};
+  const { kind, itemId = null, itemLabel = null, reason = null, details = null, screenshotUrl = null } = body || {};
+  const reporterEmail = (await getVerifiedUser(request))?.email ?? null;
 
   if (!VALID_KINDS.has(kind)) {
     return Response.json({ error: "Invalid kind" }, { status: 400 });

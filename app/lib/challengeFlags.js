@@ -2,17 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/app/lib/AuthContext";
+import { authFetch } from "@/app/lib/authFetch";
 
 // Client side of /api/challenge-flags — same shape as ReportsContext.js: plain fetch helpers plus
 // small self-contained hooks, no Provider needed.
 
 // data: { challengeId, entryId, reason, note }. The server snapshots the flagged result itself.
 // Returns { ok: true } | { ok: false, alreadyFlagged?: true, error }.
-export async function submitFlag(data, user) {
+export async function submitFlag(data) {
   try {
-    const res = await fetch("/api/challenge-flags", {
+    const res = await authFetch("/api/challenge-flags", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-user-id": user?.id ?? "", "x-user-email": user?.email ?? "" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
     if (res.status === 409) return { ok: false, alreadyFlagged: true };
@@ -35,7 +36,7 @@ export function useMyFlags() {
   useEffect(() => {
     if (!user?.email) return;
     let cancelled = false;
-    fetch("/api/challenge-flags?scope=mine", { headers: { "x-user-email": user.email } })
+    authFetch("/api/challenge-flags?scope=mine")
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         if (!cancelled) setKeys(new Set(data));
@@ -61,7 +62,7 @@ export function useFlaggedResults() {
   useEffect(() => {
     if (!user?.email) return;
     let cancelled = false;
-    fetch("/api/challenge-flags", { headers: { "x-user-email": user.email } })
+    authFetch("/api/challenge-flags")
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
       .then((data) => {
         if (cancelled) return;
@@ -84,9 +85,9 @@ export function useFlaggedResults() {
   const review = async (key, decision) => {
     if (!user?.email) return { ok: false };
     try {
-      const res = await fetch(`/api/challenge-flags/${encodeURIComponent(key)}`, {
+      const res = await authFetch(`/api/challenge-flags/${encodeURIComponent(key)}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "x-user-email": user.email },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ decision }),
       });
       if (!res.ok) return { ok: false };
@@ -109,7 +110,7 @@ export function usePenaltyHistory(refreshKey) {
   useEffect(() => {
     if (!user?.email) return;
     let cancelled = false;
-    fetch("/api/admin/penalties", { headers: { "x-user-email": user.email } })
+    authFetch("/api/admin/penalties")
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         if (!cancelled) setHistory(data);
@@ -132,14 +133,13 @@ export function useNotifications() {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    const headers = { "x-user-id": user.id, "x-user-email": user.email };
-    fetch("/api/notifications", { headers })
+    authFetch("/api/notifications")
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         if (cancelled) return;
         setItems(data);
         setLoading(false);
-        if (data.some((n) => !n.read)) fetch("/api/notifications", { method: "PATCH", headers }).catch(console.error);
+        if (data.some((n) => !n.read)) authFetch("/api/notifications", { method: "PATCH" }).catch(console.error);
       })
       .catch((err) => {
         console.error(err);

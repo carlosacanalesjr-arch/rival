@@ -323,7 +323,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
 
 // Report one leaderboard result for admin review. One flag per member per result — the server
 // enforces that too, and a 409 here is treated the same as a successful flag.
-function FlagResultModal({ challenge, entry, user, onClose, onFlagged }) {
+function FlagResultModal({ challenge, entry, onClose, onFlagged }) {
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [status, setStatus] = useState("form"); // "form" | "sending" | "done"
@@ -334,10 +334,12 @@ function FlagResultModal({ challenge, entry, user, onClose, onFlagged }) {
     if (!reason) return;
     setStatus("sending");
     setError(null);
-    const result = await submitFlag(
-      { challengeId: challenge.id, entryId: entry.id, reason, note: reason === "Other" ? note : null },
-      user
-    );
+    const result = await submitFlag({
+      challengeId: challenge.id,
+      entryId: entry.id,
+      reason,
+      note: reason === "Other" ? note : null,
+    });
     if (result.ok || result.alreadyFlagged) {
       onFlagged();
       setStatus("done");
@@ -902,7 +904,6 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
         <FlagResultModal
           challenge={challenge}
           entry={flagTarget}
-          user={user}
           onClose={() => setFlagTarget(null)}
           onFlagged={() => markFlagged(resultKey(challenge.id, flagTarget.id))}
         />

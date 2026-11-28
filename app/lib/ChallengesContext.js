@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { challenges as seedChallenges } from "@/app/lib/mockData";
 import { useAuth } from "@/app/lib/AuthContext";
 import { getInitials } from "@/app/lib/initials";
+import { authFetch } from "@/app/lib/authFetch";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
 
@@ -13,15 +14,13 @@ import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
 // that state and exposes actions that call the API.
 const ChallengesContext = createContext(null);
 
-export function authHeaders(user) {
-  return user ? { "x-user-id": user.id, "x-user-email": user.email } : {};
-}
-
-async function callApi(url, { method = "GET", user, body } = {}) {
+// `user` is only used as a dependency signal by callers; identity itself travels as the
+// verified Supabase access token that authFetch attaches.
+async function callApi(url, { method = "GET", body } = {}) {
   try {
-    const res = await fetch(url, {
+    const res = await authFetch(url, {
       method,
-      headers: { ...authHeaders(user), ...(body ? { "Content-Type": "application/json" } : {}) },
+      headers: body ? { "Content-Type": "application/json" } : {},
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
@@ -43,17 +42,17 @@ export function ChallengesProvider({ children }) {
   const [version, setVersion] = useState(0);
 
   const refresh = useCallback(async () => {
-    const result = await callApi("/api/challenges/state", { user });
+    const result = await callApi("/api/challenges/state");
     if (result.ok) {
       setServerState({ counts: result.counts || {}, removed: result.removed || [], me: result.me });
     }
     setLoaded(true);
-  }, [user]);
+  }, []);
 
   useEffect(() => {
     if (initializing) return;
     let cancelled = false;
-    callApi("/api/challenges/state", { user }).then((result) => {
+    callApi("/api/challenges/state").then((result) => {
       if (cancelled) return;
       if (result.ok) setServerState({ counts: result.counts || {}, removed: result.removed || [], me: result.me });
       setLoaded(true);
@@ -107,7 +106,6 @@ export function ChallengesProvider({ children }) {
     if (!user) return { ok: false, needsLogin: true };
     const result = await callApi(`/api/challenges/${id}/participation`, {
       method: "POST",
-      user,
       body: { name: user.firstName, initials: getInitials(user) },
     });
     if (result.ok) applyParticipation(id, result.participation, result.points);
@@ -115,7 +113,7 @@ export function ChallengesProvider({ children }) {
   };
 
   const leaveChallenge = async (id) => {
-    const result = await callApi(`/api/challenges/${id}/participation`, { method: "DELETE", user });
+    const result = await callApi(`/api/challenges/${id}/participation`, { method: "DELETE" });
     if (result.ok) applyParticipation(id, null, result.points);
     return result;
   };
@@ -124,7 +122,6 @@ export function ChallengesProvider({ children }) {
   const submitResult = async (id, score, proof) => {
     const result = await callApi(`/api/challenges/${id}/result`, {
       method: "POST",
-      user,
       body: { score, ...proof },
     });
     if (result.ok) applyParticipation(id, result.participation, result.points);
@@ -172,7 +169,7 @@ export function useChallengeLeaderboard(challengeId, enabled) {
   useEffect(() => {
     if (!enabled || !user) return;
     let cancelled = false;
-    callApi(`/api/challenges/${challengeId}/leaderboard`, { user }).then((result) => {
+    callApi(`/api/challenges/${challengeId}/leaderboard`).then((result) => {
       if (cancelled) return;
       setState(
         result.ok

@@ -1,5 +1,5 @@
+import { getVerifiedUser } from "@/app/lib/server/auth";
 import {
-  getCaller,
   getChallenge,
   getParticipant,
   saveParticipant,
@@ -16,7 +16,7 @@ const clean = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 // Join: +1 point. Idempotent — joining again while already in returns the existing record.
 export async function POST(request, { params }) {
-  const caller = getCaller(request);
+  const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in to join challenges" }, { status: 401 });
 
   const challenge = getChallenge((await params).id);
@@ -48,7 +48,7 @@ export async function POST(request, { params }) {
 
 // Leave: removes the participant, their result + photo, and every point earned from it.
 export async function DELETE(request, { params }) {
-  const caller = getCaller(request);
+  const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in first" }, { status: 401 });
 
   const challenge = getChallenge((await params).id);
