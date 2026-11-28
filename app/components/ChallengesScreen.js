@@ -215,7 +215,9 @@ export default function ChallengesScreen() {
     <div className="flex min-h-screen flex-1 flex-col bg-background">
       <TopBar />
 
-      <main className="mx-auto w-full max-w-md flex-1 pb-28">
+      {/* Phone-width column everywhere except desktop (lg+), where the page widens so the "How
+          Challenges Work" steps can sit side by side and more cards fit in each row. */}
+      <main className="mx-auto w-full max-w-md flex-1 pb-28 lg:max-w-3xl">
         <div className="px-4 pt-8">
           <div className="flex items-center justify-between gap-3">
             <h1 className="text-display text-foreground">Challenges</h1>
@@ -238,7 +240,7 @@ export default function ChallengesScreen() {
           <ChallengesIntroCard />
         </div>
 
-        <div className="px-4 pt-8">
+        <div className="px-4 pt-8 lg:max-w-md">
           <CategoryDropdown
             categories={categoriesWithItems}
             counts={counts}
