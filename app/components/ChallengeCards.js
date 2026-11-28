@@ -2,10 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useChallenges } from "@/app/lib/ChallengesContext";
+import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
+import CategoryIcon from "@/app/components/CategoryIcon";
 
 export default function ChallengeCards() {
   const router = useRouter();
-  const { challenges, toggleJoin } = useChallenges();
+  const { challenges } = useChallenges();
 
   return (
     <section className="mt-6">
@@ -34,8 +36,14 @@ export default function ChallengeCards() {
               className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-rival-red to-orange-500"
               aria-hidden
             />
-            <p className="text-sm font-bold text-foreground">{c.title}</p>
+            <div className="flex items-center gap-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rival-red/15 text-rival-red">
+                <CategoryIcon category={c.category} size={16} />
+              </span>
+              <p className="min-w-0 truncate text-sm font-bold text-foreground">{c.title}</p>
+            </div>
             <p className="mt-0.5 text-xs text-muted">{c.sub}</p>
+            {c.postedDate && <p className="mt-0.5 text-[11px] text-muted-2">Posted {c.postedDate}</p>}
 
             <div className="mt-3">
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
@@ -53,20 +61,7 @@ export default function ChallengeCards() {
               <span className="text-[11px] text-muted-2">
                 {c.participants.toLocaleString()} joined
               </span>
-              <button
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  toggleJoin(c.id);
-                }}
-                className={`flex min-h-11 items-center rounded-full px-4 text-xs font-bold transition ${
-                  c.joined
-                    ? "border border-rival-red text-rival-red hover:bg-rival-red/10"
-                    : "bg-rival-red text-white hover:bg-red-600"
-                }`}
-              >
-                {c.joined ? "Joined" : "Join"}
-              </button>
+              <ChallengeJoinButton challenge={c} className="px-4 text-xs" />
             </div>
           </div>
         ))}

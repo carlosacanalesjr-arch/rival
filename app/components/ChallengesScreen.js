@@ -8,18 +8,9 @@ import ScrollFadeRow from "@/app/components/explore/ScrollFadeRow";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { CHALLENGE_CATEGORIES } from "@/app/lib/mockData";
 import FoundationScreen from "@/app/components/FoundationScreen";
-
-const CATEGORY_EMOJI = {
-  Running: "🏃",
-  Biking: "🚴",
-  SkiErg: "🎿",
-  Rowing: "🚣",
-  "Olympic Weightlifting": "🏋️",
-  HYROX: "🔥",
-  DEKA: "⚡",
-  "Strength & Conditioning": "💪",
-  "Public Safety Prep": "🚒",
-};
+import CategoryIcon from "@/app/components/CategoryIcon";
+import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
+import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
 
 // Single-session "do it once and log it" challenges — everything else (weekly or monthly
 // accumulation toward a distance/volume number, same progress-bar/leaderboard mechanic either
@@ -88,9 +79,7 @@ function CategoryDropdown({ categories, counts, selected, onSelect }) {
         className="flex min-h-11 w-full items-center justify-between rounded-2xl border border-border-subtle bg-surface px-4 py-3.5 text-left"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <span className="text-xl" aria-hidden>
-            {CATEGORY_EMOJI[selected]}
-          </span>
+          <CategoryIcon category={selected} size={20} className="text-rival-red" />
           <span className="truncate text-sm font-bold text-foreground">{selected}</span>
           <span className="shrink-0 text-xs text-muted-2">{counts[selected] ?? 0}</span>
         </span>
@@ -116,7 +105,7 @@ function CategoryDropdown({ categories, counts, selected, onSelect }) {
               }`}
             >
               <span className="flex items-center gap-2">
-                <span aria-hidden>{CATEGORY_EMOJI[category]}</span>
+                <CategoryIcon category={category} size={18} />
                 {category}
               </span>
               <span className="text-xs text-muted-2">{counts[category] ?? 0}</span>
@@ -131,7 +120,7 @@ function CategoryDropdown({ categories, counts, selected, onSelect }) {
 // One card in a horizontal challenge row — image/banner (a gradient standing in for a photo,
 // since challenges have no imagery in the data model), title, date range, joined count, and a
 // wide pill Join button, matching Garmin Connect's Challenges card layout.
-function ChallengeCard({ challenge, onOpen, onToggleJoin }) {
+function ChallengeCard({ challenge, onOpen }) {
   return (
     <div
       role="link"
@@ -146,8 +135,8 @@ function ChallengeCard({ challenge, onOpen, onToggleJoin }) {
       className="w-64 shrink-0 cursor-pointer overflow-hidden rounded-2xl border border-border-subtle bg-surface"
     >
       <div className={`relative flex h-32 items-center justify-center bg-gradient-to-br ${challenge.accent}`}>
-        <span className="text-5xl" aria-hidden>
-          {CATEGORY_EMOJI[challenge.category]}
+        <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/15 text-white backdrop-blur-sm">
+          <CategoryIcon category={challenge.category} size={32} />
         </span>
         <span className="absolute right-2 top-2 rounded-full bg-background/40 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-sm">
           {challenge.duration}
@@ -157,22 +146,12 @@ function ChallengeCard({ challenge, onOpen, onToggleJoin }) {
       <div className="p-3.5">
         <p className="truncate text-sm font-bold text-foreground">{challenge.title}</p>
         <p className="mt-0.5 text-xs text-muted">{formatDateRange(challenge.startDate, challenge.endDate)}</p>
-        <p className="mt-1.5 text-[11px] text-muted-2">{challenge.participants.toLocaleString()} joined</p>
+        <p className="mt-1.5 text-[11px] text-muted-2">
+          {challenge.participants.toLocaleString()} joined
+          {challenge.postedDate && <> · Posted {challenge.postedDate}</>}
+        </p>
 
-        <button
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onToggleJoin(challenge.id);
-          }}
-          className={`mt-2.5 flex min-h-12 w-full items-center justify-center rounded-full px-6 text-sm font-bold transition ${
-            challenge.joined
-              ? "border border-rival-red text-rival-red hover:bg-rival-red/10"
-              : "bg-rival-red text-white hover:bg-red-600"
-          }`}
-        >
-          {challenge.joined ? "Joined" : "Join"}
-        </button>
+        <ChallengeJoinButton challenge={challenge} className="mt-2.5 min-h-12 w-full px-6 text-sm" />
       </div>
     </div>
   );
@@ -180,7 +159,7 @@ function ChallengeCard({ challenge, onOpen, onToggleJoin }) {
 
 // One cadence row — "Daily Challenges" or "Monthly Challenges" — either a swipeable card row
 // or a "Coming soon" placeholder when this category has nothing in that bucket yet.
-function ChallengeRow({ title, items, onOpen, onToggleJoin }) {
+function ChallengeRow({ title, items, onOpen }) {
   return (
     <section className="mt-5">
       <div className="flex items-center justify-between px-4">
@@ -193,7 +172,7 @@ function ChallengeRow({ title, items, onOpen, onToggleJoin }) {
         {items.length > 0 ? (
           <ScrollFadeRow>
             {items.map((challenge) => (
-              <ChallengeCard key={challenge.id} challenge={challenge} onOpen={onOpen} onToggleJoin={onToggleJoin} />
+              <ChallengeCard key={challenge.id} challenge={challenge} onOpen={onOpen} />
             ))}
           </ScrollFadeRow>
         ) : (
@@ -208,7 +187,7 @@ function ChallengeRow({ title, items, onOpen, onToggleJoin }) {
 
 export default function ChallengesScreen() {
   const router = useRouter();
-  const { challenges, toggleJoin } = useChallenges();
+  const { challenges } = useChallenges();
 
   const categoriesWithItems = CHALLENGE_CATEGORIES.filter((category) =>
     challenges.some((c) => c.category === category)
@@ -240,6 +219,10 @@ export default function ChallengesScreen() {
           <p className="mt-1 text-sm text-muted">Join a challenge and climb the leaderboard.</p>
         </div>
 
+        <div className="px-4 pt-4 empty:hidden">
+          <ChallengesIntroCard />
+        </div>
+
         <div className="px-4 pt-4">
           <CategoryDropdown
             categories={categoriesWithItems}
@@ -253,12 +236,11 @@ export default function ChallengesScreen() {
           <FoundationScreen />
         ) : (
           <>
-            <ChallengeRow title="Daily Challenges" items={dailyItems} onOpen={openChallenge} onToggleJoin={toggleJoin} />
+            <ChallengeRow title="Daily Challenges" items={dailyItems} onOpen={openChallenge} />
             <ChallengeRow
               title="Monthly Challenges"
               items={monthlyItems}
               onOpen={openChallenge}
-              onToggleJoin={toggleJoin}
             />
           </>
         )}

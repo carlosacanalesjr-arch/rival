@@ -16,6 +16,7 @@ import {
 import { LEVEL_STYLES, LevelSelector, FocusSelector } from "@/app/components/LevelFocusSelectors";
 import ImageSlot from "@/app/components/ImageSlot";
 import { getSectionSlug } from "@/app/components/ExerciseBreakdown";
+import CategoryIcon, { CheckIcon } from "@/app/components/CategoryIcon";
 
 function TrophyIcon({ className }) {
   return (
@@ -32,7 +33,10 @@ function TrophyIcon({ className }) {
 function LevelBadge({ level }) {
   return (
     <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold ${LEVEL_STYLES[level].trigger}`}>
-      {level} <span className="text-[9px] font-bold opacity-80">· Completed ✓</span>
+      {level}{" "}
+      <span className="inline-flex items-center gap-0.5 text-[9px] font-bold opacity-80">
+        · Completed <CheckIcon size={9} />
+      </span>
     </span>
   );
 }
@@ -45,7 +49,8 @@ function EnrollButton({ status, onClick }) {
         className="flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-raised px-4 py-1.5 text-xs font-bold text-foreground-secondary"
       >
         <TrophyIcon className="text-yellow-400" />
-        Completed ✓
+        Completed
+        <CheckIcon size={11} />
       </button>
     );
   }
@@ -53,9 +58,10 @@ function EnrollButton({ status, onClick }) {
   return (
     <button
       onClick={onClick}
-      className="rounded-full bg-rival-red px-4 py-1.5 text-xs font-bold text-white transition hover:bg-red-600"
+      className="flex items-center gap-1 rounded-full bg-rival-red px-4 py-1.5 text-xs font-bold text-white transition hover:bg-red-600"
     >
-      {status === "enrolled" ? "✓ Enrolled" : "Enroll"}
+      {status === "enrolled" && <CheckIcon size={11} />}
+      {status === "enrolled" ? "Enrolled" : "Enroll"}
     </button>
   );
 }
@@ -228,7 +234,8 @@ function MyProgramRow({ program, onOpen, allPrograms, onCompletionAction }) {
         {badgeStatus === "completed" ? (
           <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface-raised px-2.5 py-1 text-[11px] font-bold text-foreground-secondary">
             <TrophyIcon className="text-yellow-400" />
-            {completedLevel ? `${completedLevel} Completed ✓` : "Completed ✓"}
+            {completedLevel ? `${completedLevel} Completed` : "Completed"}
+            <CheckIcon size={11} />
           </span>
         ) : (
           <span className="shrink-0 rounded-full bg-rival-red/15 px-2.5 py-1 text-[11px] font-bold text-rival-red">
@@ -320,13 +327,18 @@ function CategoryDropdown({
           aria-hidden
         />
         <div className="relative z-10 flex items-end justify-between gap-3 p-4">
-          <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white backdrop-blur-sm">
+              <CategoryIcon category={category} size={22} />
+            </span>
+            <div className="min-w-0">
             <p className="text-base font-bold text-foreground">{category}</p>
             <p className="mt-0.5 text-xs text-white/80">
               {comingSoon
                 ? "Programs in development"
                 : `${programsInCategory.length} program${programsInCategory.length === 1 ? "" : "s"}`}
             </p>
+            </div>
           </div>
           {comingSoon ? (
             <span className="shrink-0 rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[11px] font-bold text-white">

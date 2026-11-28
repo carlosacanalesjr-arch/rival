@@ -1,7 +1,9 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { challenges as initialChallenges } from "@/app/lib/mockData";
+import { useRemovedResults } from "@/app/lib/challengeFlags";
+import { resultKey } from "@/app/lib/challengeFlagReasons";
 
 const ChallengesContext = createContext(null);
 
@@ -36,18 +38,31 @@ export function ChallengesProvider({ children }) {
     initialChallenges.map((c) => ({ ...c, leaderboard: recalcRanks(c.leaderboard) }))
   );
 
-  const toggleJoin = (id) => {
+  const joinChallenge = (id) => {
     setChallenges((prev) =>
-      prev.map((c) => {
-        if (c.id !== id) return c;
-        const joined = !c.joined;
-        return {
-          ...c,
-          joined,
-          participants: joined ? c.participants + 1 : Math.max(0, c.participants - 1),
-          leaderboard: joined ? withSelfAdded(c.leaderboard) : withSelfRemoved(c.leaderboard),
-        };
-      })
+      prev.map((c) =>
+        c.id !== id || c.joined
+          ? c
+          : { ...c, joined: true, participants: c.participants + 1, leaderboard: withSelfAdded(c.leaderboard) }
+      )
+    );
+  };
+
+  // Leaving wipes everything this user had on the challenge — their leaderboard entry (and with
+  // it any submitted result + proof photo) and their progress — so re-joining starts fresh.
+  const leaveChallenge = (id) => {
+    setChallenges((prev) =>
+      prev.map((c) =>
+        c.id !== id || !c.joined
+          ? c
+          : {
+              ...c,
+              joined: false,
+              progress: 0,
+              participants: Math.max(0, c.participants - 1),
+              leaderboard: withSelfRemoved(c.leaderboard),
+            }
+      )
     );
   };
 
@@ -59,8 +74,19 @@ export function ChallengesProvider({ children }) {
     );
   };
 
+  // Results an admin reviewed and marked invalid (see /admin/flags) are dropped from every
+  // leaderboard and the remaining entries re-ranked.
+  const removedKeys = useRemovedResults();
+  const visibleChallenges = useMemo(() => {
+    if (removedKeys.size === 0) return challenges;
+    return challenges.map((c) => {
+      const kept = c.leaderboard.filter((e) => !removedKeys.has(resultKey(c.id, e.id)));
+      return kept.length === c.leaderboard.length ? c : { ...c, leaderboard: recalcRanks(kept) };
+    });
+  }, [challenges, removedKeys]);
+
   return (
-    <ChallengesContext.Provider value={{ challenges, toggleJoin, submitResult }}>
+    <ChallengesContext.Provider value={{ challenges: visibleChallenges, joinChallenge, leaveChallenge, submitResult }}>
       {children}
     </ChallengesContext.Provider>
   );

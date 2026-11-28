@@ -20,3 +20,9 @@ export function getRedis() {
 }
 
 export const REPORTS_KEY = "rival:reports";
+
+// Open flags on challenge leaderboard results, one hash field per flagged result
+// (`${challengeId}:${entryId}` -> record with every individual flag on it).
+export const CHALLENGE_FLAGS_KEY = "rival:challenge-flags";
+// Results an admin reviewed and marked invalid (same field key) — leaderboards filter these out.
+export const INVALID_RESULTS_KEY = "rival:invalid-results";
