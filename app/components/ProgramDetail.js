@@ -11,6 +11,7 @@ import {
 } from "@/app/lib/programsData";
 import { LEVEL_STYLES, PLACEHOLDER_TRIGGER_STYLE, LevelSelector, FocusSelector } from "@/app/components/LevelFocusSelectors";
 import ImageSlot from "@/app/components/ImageSlot";
+import { CheckIcon } from "@/app/components/CategoryIcon";
 import { ExerciseGroup } from "@/app/components/ExerciseBreakdown";
 import { useDayContent, resolveLevelKey } from "@/app/lib/ExerciseContentContext";
 
@@ -361,7 +362,7 @@ export default function ProgramDetail({ id }) {
                             <div className="absolute left-2 top-2 z-10 flex items-center gap-1.5">
                               {isDone && (
                                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-rival-red text-xs font-extrabold text-white">
-                                  ✓
+                                  <CheckIcon size={13} />
                                 </span>
                               )}
                               {isCurrent && (
@@ -416,7 +417,9 @@ export default function ProgramDetail({ id }) {
         {status === "completed" ? (
           <div className="flex items-center justify-center gap-2 rounded-full border border-border-subtle bg-surface-raised py-3">
             <TrophyIcon className="text-yellow-400" />
-            <span className="text-sm font-bold text-foreground-secondary">Completed ✓</span>
+            <span className="flex items-center gap-1 text-sm font-bold text-foreground-secondary">
+              Completed <CheckIcon size={13} />
+            </span>
           </div>
         ) : status === "enrolled" ? (
           <button
