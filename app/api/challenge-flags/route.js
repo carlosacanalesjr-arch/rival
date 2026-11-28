@@ -1,6 +1,13 @@
 import { getRedis, CHALLENGE_FLAGS_KEY, INVALID_RESULTS_KEY } from "@/app/lib/kv";
 import { isTrainerEmail } from "@/app/lib/trainerAccess";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
+import {
+  getCaller,
+  getChallenge,
+  getParticipant,
+  userIdFromEntryId,
+  photoPath,
+} from "@/app/lib/server/challengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -40,39 +47,51 @@ export async function GET(request) {
   return Response.json(Object.values(all).filter((r) => r.flags?.length > 0));
 }
 
-// Record shape: { key, challengeId, challengeTitle, unit, entryId, athleteName, athleteInitials,
-// score, photoUrl, flags: [{ reporterEmail, reason, note, createdAt }], reporters: [email], createdAt }
+// Record shape: { key, challengeId, challengeTitle, unit, entryId, userId (real members only),
+// athleteName, athleteInitials, score, photoUrl, flags: [{ reporterEmail, reason, note, createdAt }], reporters: [email], createdAt }
 //
 // Any signed-in member can flag a result, once per result. The result's details (athlete,
-// score, proof photo) are snapshotted onto the record so the admin sees exactly what was flagged.
+// score, proof photo) are snapshotted from the server's own data — never from the request — so
+// the admin sees exactly what was on the leaderboard when it was flagged.
 //
 // Known limitation: adding a flag to an existing record is a read-modify-write of that one hash
 // field, so two members flagging the *same* result at the same instant could drop one flag.
 // Acceptable for this prototype's traffic; a real database would do this as one atomic write.
 export async function POST(request) {
-  const body = (await request.json().catch(() => null)) || {};
-  const {
-    challengeId,
-    challengeTitle = null,
-    unit = null,
-    entryId,
-    athleteName = null,
-    athleteInitials = null,
-    score = null,
-    photoUrl = null,
-    isSelf = false,
-    reason,
-    note = null,
-  } = body;
-  const reporterEmail = body.reporterEmail?.trim().toLowerCase() || null;
+  const caller = getCaller(request);
+  if (!caller?.email) return Response.json({ error: "Sign in to flag results" }, { status: 401 });
 
-  if (!reporterEmail) return Response.json({ error: "Sign in to flag results" }, { status: 401 });
+  const body = (await request.json().catch(() => null)) || {};
+  const { challengeId, entryId, reason, note = null } = body;
   if (!challengeId || !entryId) return Response.json({ error: "Missing result" }, { status: 400 });
   if (!FLAG_REASONS.includes(reason)) return Response.json({ error: "Invalid reason" }, { status: 400 });
-  // "self" is the local-only id every athlete's own entry uses (see ChallengesContext.js), so it
-  // never identifies one specific person's result.
-  if (isSelf || entryId === "self") return Response.json({ error: "You can't flag your own result" }, { status: 400 });
 
+  const challenge = getChallenge(challengeId);
+  if (!challenge) return Response.json({ error: "Challenge not found" }, { status: 404 });
+
+  // Resolve the flagged result: a real member's (`u_<userId>`) or a seeded athlete's.
+  const targetUserId = userIdFromEntryId(entryId);
+  let snapshot;
+  if (targetUserId) {
+    if (targetUserId === caller.userId) {
+      return Response.json({ error: "You can't flag your own result" }, { status: 400 });
+    }
+    const p = await getParticipant(challengeId, targetUserId);
+    if (!p || p.score == null || p.disqualified) return Response.json({ error: "Result not found" }, { status: 404 });
+    snapshot = {
+      userId: targetUserId,
+      athleteName: p.name,
+      athleteInitials: p.initials,
+      score: p.score,
+      photoUrl: photoPath(challengeId, targetUserId),
+    };
+  } else {
+    const seed = challenge.leaderboard.find((e) => e.id === entryId && !e.isSelf);
+    if (!seed) return Response.json({ error: "Result not found" }, { status: 404 });
+    snapshot = { userId: null, athleteName: seed.name, athleteInitials: seed.initials, score: seed.score, photoUrl: null };
+  }
+
+  const reporterEmail = caller.email;
   const key = resultKey(challengeId, entryId);
   const redis = getRedis();
   const existing = await redis.hget(CHALLENGE_FLAGS_KEY, key);
@@ -90,22 +109,15 @@ export async function POST(request) {
     createdAt: new Date().toISOString(),
   };
 
-  const record = existing
-    ? { ...existing, flags: [...(existing.flags || []), flag], reporters: [...existing.reporters, reporterEmail] }
-    : {
-        key,
-        challengeId,
-        challengeTitle,
-        unit,
-        entryId,
-        athleteName,
-        athleteInitials,
-        score,
-        photoUrl,
-        flags: [flag],
-        reporters: [reporterEmail],
-        createdAt: flag.createdAt,
-      };
+  // Re-snapshot on every flag so a resubmitted result shows its current score/photo.
+  const record = {
+    ...(existing || { key, challengeId, entryId, createdAt: flag.createdAt }),
+    challengeTitle: challenge.title,
+    unit: challenge.unit,
+    ...snapshot,
+    flags: [...(existing?.flags || []), flag],
+    reporters: [...(existing?.reporters || []), reporterEmail],
+  };
 
   await redis.hset(CHALLENGE_FLAGS_KEY, { [key]: record });
   return Response.json({ key, flagCount: record.flags.length }, { status: 201 });

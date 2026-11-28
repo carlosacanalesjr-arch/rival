@@ -6,12 +6,13 @@ import { useAuth } from "@/app/lib/AuthContext";
 // Client side of /api/challenge-flags — same shape as ReportsContext.js: plain fetch helpers plus
 // small self-contained hooks, no Provider needed.
 
+// data: { challengeId, entryId, reason, note }. The server snapshots the flagged result itself.
 // Returns { ok: true } | { ok: false, alreadyFlagged?: true, error }.
-export async function submitFlag(data) {
+export async function submitFlag(data, user) {
   try {
     const res = await fetch("/api/challenge-flags", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-user-id": user?.id ?? "", "x-user-email": user?.email ?? "" },
       body: JSON.stringify(data),
     });
     if (res.status === 409) return { ok: false, alreadyFlagged: true };
@@ -47,26 +48,6 @@ export function useMyFlags() {
 
   const markFlagged = useCallback((key) => setKeys((prev) => new Set(prev).add(key)), []);
   return { flaggedKeys: keys, markFlagged };
-}
-
-// Keys of results an admin marked invalid — public, used to drop them from every leaderboard.
-export function useRemovedResults() {
-  const [keys, setKeys] = useState(() => new Set());
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/challenge-flags?scope=removed")
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => {
-        if (!cancelled) setKeys(new Set(data));
-      })
-      .catch((err) => console.error(err));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return keys;
 }
 
 // Admin review queue. Gated server-side to trainer/admin emails; the page using it is also
@@ -118,4 +99,56 @@ export function useFlaggedResults() {
   };
 
   return { results, loading, error, review };
+}
+
+// Admin: every user with a penalty on record, most penalties first.
+export function usePenaltyHistory(refreshKey) {
+  const { user } = useAuth();
+  const [history, setHistory] = useState([]);
+
+  useEffect(() => {
+    if (!user?.email) return;
+    let cancelled = false;
+    fetch("/api/admin/penalties", { headers: { "x-user-email": user.email } })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (!cancelled) setHistory(data);
+      })
+      .catch((err) => console.error(err));
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.email, refreshKey]);
+
+  return history;
+}
+
+// The signed-in user's notifications (newest first). Opening the list marks them all read.
+export function useNotifications() {
+  const { user } = useAuth();
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    const headers = { "x-user-id": user.id, "x-user-email": user.email };
+    fetch("/api/notifications", { headers })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (cancelled) return;
+        setItems(data);
+        setLoading(false);
+        if (data.some((n) => !n.read)) fetch("/api/notifications", { method: "PATCH", headers }).catch(console.error);
+      })
+      .catch((err) => {
+        console.error(err);
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  return { items, loading: Boolean(user) && loading };
 }

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import CategoryIcon from "@/app/components/CategoryIcon";
+import { endsInLabel } from "@/app/lib/challengeDates";
 
 export default function ChallengeCards() {
   const router = useRouter();
@@ -42,7 +43,9 @@ export default function ChallengeCards() {
               </span>
               <p className="min-w-0 truncate text-sm font-bold text-foreground">{c.title}</p>
             </div>
-            <p className="mt-0.5 text-xs text-muted">{c.sub}</p>
+            <p className="mt-0.5 text-xs text-muted">
+              {c.category} · {endsInLabel(c)}
+            </p>
             {c.postedDate && <p className="mt-0.5 text-[11px] text-muted-2">Posted {c.postedDate}</p>}
 
             <div className="mt-3">

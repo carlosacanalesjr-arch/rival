@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useChallenges } from "@/app/lib/ChallengesContext";
+import { useChallenges, useChallengeLeaderboard } from "@/app/lib/ChallengesContext";
 import { analyzePhoto, valuesMatch } from "@/app/lib/photoVerification";
 import { formatCompactDistance } from "@/app/lib/formatDistance";
 import { CheckIcon, AlertIcon, FlagIcon } from "@/app/components/CategoryIcon";
@@ -10,7 +10,36 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { submitFlag, useMyFlags } from "@/app/lib/challengeFlags";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
 
-const MAX_BYTES = 4 * 1024 * 1024;
+// Raw file guard before downsizing; the upload itself is re-encoded to a ≤1600px JPEG below so it
+// fits comfortably in server storage (the result API caps photos at ~1MB).
+const MAX_BYTES = 15 * 1024 * 1024;
+const MAX_PHOTO_EDGE = 1600;
+
+// Downscales an image file to a JPEG data URL. Falls back to the original file's data URL if the
+// browser can't decode it into a canvas (the server then decides whether it's acceptable).
+function readPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("read failed"));
+    reader.onload = () => {
+      const original = reader.result;
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, MAX_PHOTO_EDGE / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(original);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      img.onerror = () => resolve(original);
+      img.src = original;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 function BackIcon() {
   return (
@@ -102,6 +131,8 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
   const [photoUrl, setPhotoUrl] = useState(null);
   const [photoError, setPhotoError] = useState(null);
   const [analysis, setAnalysis] = useState(null); // { detectedValue, verification }
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
 
   const handleFile = (e) => {
     const file = e.target.files?.[0];
@@ -112,13 +143,13 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
       return;
     }
     if (file.size > MAX_BYTES) {
-      setPhotoError("Image is too large (max 4MB).");
+      setPhotoError("Image is too large (max 15MB).");
       return;
     }
     setPhotoError(null);
-    const reader = new FileReader();
-    reader.onload = () => setPhotoUrl(reader.result);
-    reader.readAsDataURL(file);
+    readPhoto(file)
+      .then(setPhotoUrl)
+      .catch(() => setPhotoError("Couldn't read that image. Try another one."));
   };
 
   const canSubmit = value.trim().length > 0 && !Number.isNaN(parseFloat(value)) && Boolean(photoUrl);
@@ -136,9 +167,20 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
     setStep("result");
   };
 
-  const finalize = () => {
+  const finalize = async () => {
     const entered = parseFloat(value);
-    onSubmit(entered, { photoUrl, verification: analysis.verification, detectedValue: analysis.detectedValue });
+    setSaving(true);
+    setSaveError(null);
+    const error = await onSubmit(entered, {
+      photoUrl,
+      verification: analysis.verification,
+      detectedValue: analysis.detectedValue,
+    });
+    // onSubmit closes the modal on success; on failure it returns the message to show.
+    if (error) {
+      setSaveError(error);
+      setSaving(false);
+    }
   };
 
   const tryAgain = () => {
@@ -182,7 +224,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
                 Proof photo <span className="text-muted-3">(required)</span>
               </p>
               <p className="mt-0.5 text-[11px] text-muted-2">
-                A screenshot of your run app or watch showing your distance and time.
+                A photo or screenshot of your app, watch, or machine display showing your result.
               </p>
               <input type="file" accept="image/*" id="proof-photo" className="hidden" onChange={handleFile} />
               {photoUrl ? (
@@ -207,7 +249,8 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
 
             <p className="flex items-start gap-1.5 text-[11px] leading-snug text-muted-2">
               <AlertIcon size={12} className="mt-px text-amber-400" />
-              By submitting, you confirm this result is accurate. Invalid results are removed and cost 1 point.
+              By submitting, you confirm this result is accurate. Invalid results are removed, lose every point earned
+              from this challenge, and cost 1 extra point.
             </p>
 
             <button
@@ -252,6 +295,8 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
               </div>
             )}
 
+            {saveError && <p className="mt-3 text-center text-xs text-rival-red">{saveError}</p>}
+
             <div className="mt-4 flex gap-2">
               {analysis.verification !== "confirmed" && (
                 <button
@@ -263,9 +308,10 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
               )}
               <button
                 onClick={finalize}
-                className="flex-1 rounded-full bg-rival-red py-3 text-sm font-extrabold tracking-wide text-white hover:bg-red-600"
+                disabled={saving}
+                className="flex-1 rounded-full bg-rival-red py-3 text-sm font-extrabold tracking-wide text-white hover:bg-red-600 disabled:opacity-60"
               >
-                {analysis.verification === "confirmed" ? "Done" : "Submit for Review"}
+                {saving ? "Saving…" : analysis.verification === "confirmed" ? "Done" : "Submit for Review"}
               </button>
             </div>
           </div>
@@ -277,7 +323,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
 
 // Report one leaderboard result for admin review. One flag per member per result — the server
 // enforces that too, and a 409 here is treated the same as a successful flag.
-function FlagResultModal({ challenge, entry, reporterEmail, onClose, onFlagged }) {
+function FlagResultModal({ challenge, entry, user, onClose, onFlagged }) {
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [status, setStatus] = useState("form"); // "form" | "sending" | "done"
@@ -288,19 +334,10 @@ function FlagResultModal({ challenge, entry, reporterEmail, onClose, onFlagged }
     if (!reason) return;
     setStatus("sending");
     setError(null);
-    const result = await submitFlag({
-      challengeId: challenge.id,
-      challengeTitle: challenge.title,
-      unit: challenge.unit,
-      entryId: entry.id,
-      athleteName: entry.name,
-      athleteInitials: entry.initials,
-      score: entry.score,
-      photoUrl: entry.proof?.photoUrl ?? null,
-      reason,
-      note: reason === "Other" ? note : null,
-      reporterEmail,
-    });
+    const result = await submitFlag(
+      { challengeId: challenge.id, entryId: entry.id, reason, note: reason === "Other" ? note : null },
+      user
+    );
     if (result.ok || result.alreadyFlagged) {
       onFlagged();
       setStatus("done");
@@ -402,7 +439,18 @@ function FlagResultModal({ challenge, entry, reporterEmail, onClose, onFlagged }
   );
 }
 
-function LeaveChallengeModal({ onCancel, onLeave }) {
+function LeaveChallengeModal({ pointsEarned, onCancel, onLeave }) {
+  const [leaving, setLeaving] = useState(false);
+  const [error, setError] = useState(null);
+  const handleLeave = async () => {
+    setLeaving(true);
+    setError(null);
+    const message = await onLeave();
+    if (message) {
+      setError(message);
+      setLeaving(false);
+    }
+  };
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center"
@@ -422,6 +470,12 @@ function LeaveChallengeModal({ onCancel, onLeave }) {
           Are you sure you want to leave this challenge? Your progress and any submitted results for this challenge
           will be removed.
         </p>
+        {pointsEarned > 0 && (
+          <p className="mt-2 text-sm font-semibold text-foreground-secondary">
+            You&apos;ll also lose the {pointsEarned} point{pointsEarned === 1 ? "" : "s"} you earned from it.
+          </p>
+        )}
+        {error && <p className="mt-2 text-xs text-rival-red">{error}</p>}
         <div className="mt-5 flex gap-2">
           <button
             autoFocus
@@ -431,10 +485,11 @@ function LeaveChallengeModal({ onCancel, onLeave }) {
             Cancel
           </button>
           <button
-            onClick={onLeave}
-            className="flex-1 rounded-full bg-rival-red py-3 text-sm font-bold text-white hover:bg-red-600"
+            onClick={handleLeave}
+            disabled={leaving}
+            className="flex-1 rounded-full bg-rival-red py-3 text-sm font-bold text-white hover:bg-red-600 disabled:opacity-60"
           >
-            Leave
+            {leaving ? "Leaving…" : "Leave"}
           </button>
         </div>
       </div>
@@ -444,18 +499,25 @@ function LeaveChallengeModal({ onCancel, onLeave }) {
 
 export default function ChallengeDetail({ id, openSubmit = false }) {
   const router = useRouter();
-  const { challenges, joinChallenge, leaveChallenge, submitResult } = useChallenges();
+  const { challenges, loaded, joinChallenge, leaveChallenge, submitResult } = useChallenges();
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
-  const [leftToast, setLeftToast] = useState(false);
   const [flagTarget, setFlagTarget] = useState(null);
   const { user } = useAuth();
   const { flaggedKeys, markFlagged } = useMyFlags();
   // Arriving via a card's "Submit Results" button (`?submit=1`) opens the submit screen right away.
   const [showModal, setShowModal] = useState(openSubmit);
-  const [confirmed, setConfirmed] = useState(false);
+  const [toast, setToast] = useState(null); // { text, tone: "red" | "neutral" }
+  const [joinError, setJoinError] = useState(null);
+  const [joining, setJoining] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState(null);
 
   const challenge = challenges.find((c) => c.id === id);
+  const board = useChallengeLeaderboard(id, Boolean(challenge?.joined));
+
+  const showToast = (text, tone = "red") => {
+    setToast({ text, tone });
+    setTimeout(() => setToast(null), 2500);
+  };
 
   // Drop `?submit=1` once it's been consumed so a refresh or back-navigation doesn't pop the
   // submit screen open again.
@@ -477,19 +539,32 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
     );
   }
 
-  const handleLeave = () => {
-    leaveChallenge(challenge.id);
-    setShowLeaveConfirm(false);
-    setLeftToast(true);
-    setTimeout(() => setLeftToast(false), 2500);
+  const handleJoin = async () => {
+    if (!user) return router.push("/login");
+    setJoining(true);
+    setJoinError(null);
+    const result = await joinChallenge(challenge.id);
+    setJoining(false);
+    if (result.ok) showToast("Joined · +1 point");
+    else setJoinError(result.error);
   };
 
-  const handleSubmitResult = (value, proof) => {
-    submitResult(challenge.id, value, proof);
-    setShowModal(false);
-    setConfirmed(true);
-    setTimeout(() => setConfirmed(false), 2500);
+  // Returns an error message for the modal to show, or nothing on success.
+  const handleLeave = async () => {
+    const result = await leaveChallenge(challenge.id);
+    if (!result.ok) return result.error;
+    setShowLeaveConfirm(false);
+    showToast("You left this challenge", "neutral");
   };
+
+  const handleSubmitResult = async (value, proof) => {
+    const result = await submitResult(challenge.id, value, proof);
+    if (!result.ok) return result.error;
+    setShowModal(false);
+    showToast(result.earned ? "Result submitted · +1 point" : "Result updated");
+  };
+
+  const canAct = challenge.open && !challenge.disqualified;
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -527,8 +602,29 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
               </li>
               <li>Results are ranked by {challenge.unit}. Submitting again replaces your previous result.</li>
               <li>Every result needs photo proof. Any member can flag a result that doesn&apos;t look right.</li>
-              <li>Results found invalid are removed from the leaderboard.</li>
+              <li>
+                Results found invalid are removed from the leaderboard, along with every point earned from this
+                challenge, plus a 1-point penalty.
+              </li>
             </ul>
+          </DetailSection>
+
+          <DetailSection title="Points">
+            <ul className="space-y-1">
+              <li className="flex justify-between">
+                <span>Join</span>
+                <span className="font-semibold text-foreground-secondary">+1</span>
+              </li>
+              <li className="flex justify-between">
+                <span>Submit a photo-backed result (once)</span>
+                <span className="font-semibold text-foreground-secondary">+1</span>
+              </li>
+              <li className="flex justify-between">
+                <span>Finish 1st / 2nd / 3rd when it ends</span>
+                <span className="font-semibold text-foreground-secondary">+15 / +10 / +5</span>
+              </li>
+            </ul>
+            <p className="mt-1.5 text-xs text-muted-2">Leaving removes the points you earned from this challenge.</p>
           </DetailSection>
 
           <DetailSection title="How to Submit">
@@ -593,17 +689,33 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
           )}
 
           {challenge.joined && (
-            <div className="mt-4">
-              <div className="flex items-center justify-between text-xs text-muted-2">
-                <span>Your progress</span>
-                <span className="font-semibold text-foreground">{challenge.progress}%</span>
-              </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-rival-red to-orange-500"
-                  style={{ width: `${challenge.progress}%` }}
-                />
-              </div>
+            <div
+              className={`mt-4 rounded-xl border p-3 ${
+                challenge.disqualified ? "border-rival-red/40 bg-rival-red/5" : "border-border-subtle bg-background"
+              }`}
+            >
+              {challenge.disqualified ? (
+                <p className="flex items-start gap-1.5 text-xs leading-relaxed text-foreground-secondary">
+                  <AlertIcon size={13} className="mt-px text-rival-red" />
+                  Your result was reviewed and marked invalid. It was removed from the leaderboard and you can&apos;t
+                  submit again for this challenge.
+                </p>
+              ) : (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted-2">Your result</p>
+                    <p className="mt-0.5 text-sm font-bold text-foreground">
+                      {challenge.myResult?.score != null
+                        ? `${challenge.myResult.score.toLocaleString()} ${challenge.unit}`
+                        : "Not submitted yet"}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted-2">Points earned</p>
+                    <p className="mt-0.5 text-sm font-extrabold text-rival-red">{challenge.myResult?.pointsEarned ?? 0}</p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -612,7 +724,10 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
           <div className="flex items-center justify-between px-4">
             <div className="flex items-center gap-2">
               <h3 className="text-base font-bold text-foreground">Leaderboard</h3>
-              {challenge.joined && (
+              {challenge.joined && challenge.ended && (
+                <span className="rounded-full bg-surface-raised px-2 py-0.5 text-[10px] font-bold text-muted">FINAL</span>
+              )}
+              {challenge.joined && !challenge.ended && (
                 <span className="flex items-center gap-1 rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">
                   <span className="h-1.5 w-1.5 animate-pulse-live rounded-full bg-rival-red" />
                   LIVE
@@ -631,9 +746,17 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                 {challenge.participants.toLocaleString()} athletes are already competing.
               </p>
             </div>
+          ) : board.loading ? (
+            <p className="mx-4 mt-3 rounded-2xl border border-border-subtle bg-surface p-4 text-center text-sm text-muted-2">
+              Loading leaderboard…
+            </p>
+          ) : board.error ? (
+            <p className="mx-4 mt-3 rounded-2xl border border-border-subtle bg-surface p-4 text-center text-sm text-rival-red">
+              {board.error}
+            </p>
           ) : (
             <ul className="mx-4 mt-3 divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface">
-              {challenge.leaderboard.map((entry) => (
+              {board.entries.map((entry) => (
                 <li
                   key={entry.id}
                   className={`flex items-center gap-3 px-4 py-3 ${entry.isSelf ? "bg-rival-red/5" : ""}`}
@@ -658,6 +781,11 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                     <span className="flex items-center gap-1.5 truncate text-sm font-medium text-foreground">
                       {entry.name}
                       {entry.isSelf && <span className="text-[10px] font-bold text-rival-red">YOU</span>}
+                      {entry.bonus > 0 && (
+                        <span className="rounded-full bg-yellow-400/15 px-1.5 py-px text-[10px] font-bold text-yellow-500">
+                          +{entry.bonus}
+                        </span>
+                      )}
                     </span>
                     {entry.proof && (
                       <span className="mt-1 flex items-center gap-2">
@@ -667,8 +795,8 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                           className="overflow-hidden rounded-md border border-border-subtle"
                           aria-label="View proof photo"
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element -- runtime data URL, not a static asset */}
-                          <img src={entry.proof.photoUrl} alt="" className="h-8 w-8 object-cover" />
+                          {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
+                          <img src={entry.proof.photoUrl} alt="" loading="lazy" className="h-8 w-8 object-cover" />
                         </button>
                         <StatusPill verification={entry.proof.verification} />
                       </span>
@@ -701,7 +829,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             </ul>
           )}
         </section>
-        {challenge.joined && (
+        {challenge.joined && canAct && (
           <div className="mt-8 flex justify-center px-4">
             <button
               onClick={() => setShowLeaveConfirm(true)}
@@ -713,22 +841,30 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
         )}
       </main>
 
-      {leftToast && (
-        <div className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded-full bg-surface-raised px-4 py-2 text-xs font-bold text-foreground shadow-lg">
-          You left this challenge
-        </div>
-      )}
-
-      {confirmed && (
-        <div className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded-full bg-rival-red px-4 py-2 text-xs font-bold text-white shadow-lg">
-          <span className="flex items-center gap-1.5">
-            Result submitted <CheckIcon size={12} />
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-bold shadow-lg ${
+            toast.tone === "neutral" ? "bg-surface-raised text-foreground" : "bg-rival-red text-white"
+          }`}
+        >
+          <span className="flex items-center gap-1.5 whitespace-nowrap">
+            {toast.text} {toast.tone !== "neutral" && <CheckIcon size={12} />}
           </span>
         </div>
       )}
 
       <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-md border-t border-border-subtle bg-background/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
-        {challenge.joined ? (
+        {!loaded ? (
+          <div className="h-11" />
+        ) : challenge.disqualified ? (
+          <p className="py-3 text-center text-xs font-semibold text-muted-2">Result removed after review</p>
+        ) : challenge.ended ? (
+          <p className="py-3 text-center text-xs font-semibold text-muted-2">
+            This challenge ended {challenge.endDate}
+            {challenge.myResult?.placement ? ` · You placed #${challenge.myResult.placement}` : ""}
+          </p>
+        ) : challenge.joined ? (
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1 rounded-full border border-rival-red px-3 py-3 text-xs font-bold text-rival-red">
               <CheckIcon size={12} /> Joined
@@ -741,16 +877,20 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             </button>
           </div>
         ) : (
-          <button
-            onClick={() => joinChallenge(challenge.id)}
-            className="w-full rounded-full bg-rival-red py-3 text-sm font-extrabold tracking-wide text-white hover:bg-red-600"
-          >
-            JOIN CHALLENGE
-          </button>
+          <>
+            {joinError && <p className="mb-2 text-center text-xs text-rival-red">{joinError}</p>}
+            <button
+              onClick={handleJoin}
+              disabled={joining || !challenge.open}
+              className="w-full rounded-full bg-rival-red py-3 text-sm font-extrabold tracking-wide text-white hover:bg-red-600 disabled:opacity-60"
+            >
+              {!user ? "SIGN IN TO JOIN" : joining ? "JOINING…" : challenge.open ? "JOIN CHALLENGE" : "NOT OPEN YET"}
+            </button>
+          </>
         )}
       </div>
 
-      {showModal && challenge.joined && (
+      {showModal && challenge.joined && canAct && (
         <SubmitResultModal
           challenge={challenge}
           onClose={() => setShowModal(false)}
@@ -762,14 +902,18 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
         <FlagResultModal
           challenge={challenge}
           entry={flagTarget}
-          reporterEmail={user?.email}
+          user={user}
           onClose={() => setFlagTarget(null)}
           onFlagged={() => markFlagged(resultKey(challenge.id, flagTarget.id))}
         />
       )}
 
       {showLeaveConfirm && (
-        <LeaveChallengeModal onCancel={() => setShowLeaveConfirm(false)} onLeave={handleLeave} />
+        <LeaveChallengeModal
+          pointsEarned={challenge.myResult?.pointsEarned ?? 0}
+          onCancel={() => setShowLeaveConfirm(false)}
+          onLeave={handleLeave}
+        />
       )}
 
       {lightboxUrl && <PhotoLightbox photoUrl={lightboxUrl} onClose={() => setLightboxUrl(null)} />}

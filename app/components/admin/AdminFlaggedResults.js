@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useFlaggedResults } from "@/app/lib/challengeFlags";
+import { useFlaggedResults, usePenaltyHistory } from "@/app/lib/challengeFlags";
 
 function formatTimestamp(iso) {
   const date = new Date(iso);
@@ -16,7 +16,7 @@ function reasonCounts(flags) {
   return Object.entries(counts).sort((a, b) => b[1] - a[1]);
 }
 
-function FlaggedResultCard({ result, onReview }) {
+function FlaggedResultCard({ result, priorPenalties, onReview }) {
   const [pending, setPending] = useState(null); // decision in flight
   const [error, setError] = useState(null);
   const notes = result.flags.filter((f) => f.note);
@@ -46,7 +46,17 @@ function FlaggedResultCard({ result, onReview }) {
           {result.athleteInitials || "?"}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-bold text-foreground">{result.athleteName || "Unknown athlete"}</p>
+          <p className="flex items-center gap-2 truncate text-sm font-bold text-foreground">
+            {result.athleteName || "Unknown athlete"}
+            {!result.userId && (
+              <span className="rounded-full bg-surface-raised px-1.5 py-px text-[10px] font-semibold text-muted-2">Sample athlete</span>
+            )}
+            {priorPenalties > 0 && (
+              <span className="rounded-full bg-amber-500/15 px-1.5 py-px text-[10px] font-bold text-amber-500">
+                {priorPenalties} prior penalt{priorPenalties === 1 ? "y" : "ies"}
+              </span>
+            )}
+          </p>
           <p className="truncate text-xs text-muted">{result.challengeTitle || result.challengeId}</p>
           <p className="mt-1 text-sm font-extrabold text-foreground">
             {result.score?.toLocaleString?.() ?? result.score}
@@ -57,7 +67,7 @@ function FlaggedResultCard({ result, onReview }) {
 
       {result.photoUrl ? (
         <a href={result.photoUrl} target="_blank" rel="noreferrer" className="mt-3 block">
-          {/* eslint-disable-next-line @next/next/no-img-element -- runtime data URL, not a static asset */}
+          {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
           <img
             src={result.photoUrl}
             alt={`Proof photo for ${result.athleteName}`}
@@ -113,15 +123,69 @@ function FlaggedResultCard({ result, onReview }) {
         </button>
       </div>
       <p className="mt-1.5 text-center text-[10px] text-muted-3">
-        Valid keeps the result and clears its flags. Invalid removes it from the leaderboard.
+        Valid keeps the result and clears its flags. Invalid removes it from the leaderboard
+        {result.userId ? ", removes every point they earned from this challenge, and deducts 1 penalty point." : "."}
       </p>
     </div>
   );
 }
 
+function PenaltyHistory({ history }) {
+  if (history.length === 0) {
+    return (
+      <p className="rounded-xl border border-border-subtle bg-surface p-4 text-sm text-muted-2">No penalties on record.</p>
+    );
+  }
+  return (
+    <ul className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-surface">
+      {history.map((h) => (
+        <li key={h.userId} className="p-3">
+          <details>
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-bold text-foreground">{h.name}</span>
+                <span className="block truncate text-[11px] text-muted-2">{h.email}</span>
+              </span>
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  h.count >= 3 ? "bg-rival-red/15 text-rival-red" : h.count === 2 ? "bg-amber-500/15 text-amber-500" : "bg-surface-raised text-foreground-secondary"
+                }`}
+              >
+                {h.count} penalt{h.count === 1 ? "y" : "ies"}
+              </span>
+            </summary>
+            <ul className="mt-2 space-y-1.5">
+              {[...h.items].reverse().map((item) => (
+                <li key={`${item.challengeId}-${item.at}`} className="rounded-lg bg-background px-2.5 py-2 text-xs">
+                  <p className="font-semibold text-foreground-secondary">
+                    {item.challengeTitle} · {item.score?.toLocaleString?.() ?? item.score} {item.unit}
+                  </p>
+                  <p className="mt-0.5 text-muted-2">
+                    {formatTimestamp(item.at)} · −{item.pointsActuallyDeducted} pts ({item.pointsRemoved} earned + {item.penalty} penalty)
+                    · total after: {item.totalAfter}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function AdminFlaggedResults() {
   const { results, loading, error, review } = useFlaggedResults();
+  const [reviewCount, setReviewCount] = useState(0);
+  const penaltyHistory = usePenaltyHistory(reviewCount);
+  const penaltiesByUser = new Map(penaltyHistory.map((h) => [h.userId, h.count]));
   const sorted = [...results].sort((a, b) => b.flags.length - a.flags.length);
+
+  const handleReview = async (key, decision) => {
+    const result = await review(key, decision);
+    if (result.ok && decision === "invalid") setReviewCount((n) => n + 1);
+    return result;
+  };
 
   return (
     <div>
@@ -139,8 +203,19 @@ export default function AdminFlaggedResults() {
           </p>
         )}
         {sorted.map((r) => (
-          <FlaggedResultCard key={r.key} result={r} onReview={review} />
+          <FlaggedResultCard
+            key={r.key}
+            result={r}
+            priorPenalties={r.userId ? penaltiesByUser.get(r.userId) ?? 0 : 0}
+            onReview={handleReview}
+          />
         ))}
+      </div>
+
+      <h2 className="mt-8 text-base font-extrabold text-foreground">Penalty History</h2>
+      <p className="mt-1 text-sm text-muted-2">Members with results marked invalid, most penalties first.</p>
+      <div className="mt-3">
+        <PenaltyHistory history={penaltyHistory} />
       </div>
     </div>
   );

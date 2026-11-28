@@ -26,3 +26,18 @@ export const REPORTS_KEY = "rival:reports";
 export const CHALLENGE_FLAGS_KEY = "rival:challenge-flags";
 // Results an admin reviewed and marked invalid (same field key) — leaderboards filter these out.
 export const INVALID_RESULTS_KEY = "rival:invalid-results";
+
+// --- Challenge participation, points, penalties, notifications (see app/lib/server/challengeStore.js)
+// `${challengeId}:${userId}` -> participant record (joined, result, points earned from it)
+export const PARTICIPANTS_KEY = "rival:challenge-participants";
+// `${challengeId}:${userId}` -> proof photo data URL (kept out of PARTICIPANTS_KEY so listing
+// participants never pulls every photo)
+export const RESULT_PHOTOS_KEY = "rival:result-photos";
+// userId -> { userId, name, total }
+export const POINTS_KEY = "rival:points";
+// userId -> { userId, name, email, count, items: [...] } — admin repeat-offender history
+export const PENALTIES_KEY = "rival:penalties";
+// challengeId -> { finalizedAt } once placement bonuses have been awarded
+export const FINALIZED_KEY = "rival:finalized-challenges";
+export const pointsLedgerKey = (userId) => `rival:points-ledger:${userId}`;
+export const notificationsKey = (userId) => `rival:notifications:${userId}`;

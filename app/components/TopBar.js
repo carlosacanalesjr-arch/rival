@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/app/lib/AuthContext";
 import { getInitials } from "@/app/lib/initials";
+import { useChallenges } from "@/app/lib/ChallengesContext";
 
 function AdminIcon() {
   return (
@@ -30,6 +31,7 @@ function BusinessIcon() {
 
 export default function TopBar() {
   const { user, logOut } = useAuth();
+  const { unreadNotifications } = useChallenges();
   const router = useRouter();
   const isTrainer = Boolean(user?.isTrainer);
   const isBusiness = Boolean(user?.isBusiness);
@@ -79,16 +81,21 @@ export default function TopBar() {
             <BusinessIcon />
           </Link>
         )}
-        <button
-          aria-label="Notifications"
-          className="relative text-foreground-secondary hover:text-foreground"
+        <Link
+          href="/notifications"
+          aria-label={unreadNotifications > 0 ? `Notifications, ${unreadNotifications} unread` : "Notifications"}
+          className="relative -my-1.5 flex h-11 w-9 items-center justify-center text-foreground-secondary hover:text-foreground"
         >
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" strokeLinecap="round" strokeLinejoin="round" />
             <path d="M13.73 21a2 2 0 0 1-3.46 0" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-rival-red" />
-        </button>
+          {unreadNotifications > 0 && (
+            <span className="absolute right-0 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rival-red px-1 text-[9px] font-bold text-white">
+              {unreadNotifications > 9 ? "9+" : unreadNotifications}
+            </span>
+          )}
+        </Link>
         {user ? (
           <div className="relative" ref={menuRef}>
             <button
