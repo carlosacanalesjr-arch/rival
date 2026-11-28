@@ -13,16 +13,23 @@
 //   bonuses are re-awarded to match.
 //   Totals never go below 0.
 //
-// Concurrency: updates are read-modify-write on single hash fields — fine for this prototype's
-// traffic, but two simultaneous writes to the same user's total could drop one. A real database
-// transaction (or a Redis Lua script) is the fix when this moves off prototype infrastructure.
+// Concurrency:
+//   - Points totals change only through ADD_POINTS_SCRIPT, one atomic Lua script that applies a
+//     delta and floors at 0, so simultaneous updates to one user's total can't overwrite each
+//     other — even from different challenges.
+//   - Everything that reads then rewrites a participant record (join, submit, leave, invalidate,
+//     placement updates) runs under that user's lock (locks.js). That's what stops a double-tapped
+//     Join/Submit from earning twice and a resubmit from undoing an admin's disqualification.
+//   - Placement recomputes for a challenge are serialized by a per-challenge lock.
 import {
   getRedis,
   PARTICIPANTS_KEY,
   RESULT_PHOTOS_KEY,
   POINTS_KEY,
+  POINTS_TOTALS_KEY,
   PENALTIES_KEY,
   FINALIZED_KEY,
+  PLACEMENTS_DIRTY_KEY,
   INVALID_RESULTS_KEY,
   CHALLENGE_FLAGS_KEY,
   pointsLedgerKey,
@@ -31,6 +38,7 @@ import {
 import { challenges } from "@/app/lib/mockData";
 import { isChallengeEnded } from "@/app/lib/challengeDates";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
+import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
 
 export const JOIN_POINTS = 1;
 export const SUBMIT_POINTS = 1;
@@ -89,22 +97,36 @@ export async function getRemovedSeedKeys() {
   return new Set((await getRedis().hkeys(INVALID_RESULTS_KEY)) || []);
 }
 
+// Seeds the integer total from the legacy JSON record the first time a user's points are touched
+// after this change. HSETNX means a concurrent seed (or a total that already exists) always wins.
+async function migrateLegacyTotal(userId) {
+  const redis = getRedis();
+  if (await redis.hexists(POINTS_TOTALS_KEY, userId)) return;
+  const legacy = await redis.hget(POINTS_KEY, userId);
+  await redis.hsetnx(POINTS_TOTALS_KEY, userId, Math.max(0, Number(legacy?.total) || 0));
+}
+
 export async function getPointsTotal(userId) {
-  return (await getRedis().hget(POINTS_KEY, userId))?.total ?? 0;
+  await migrateLegacyTotal(userId);
+  return Number(await getRedis().hget(POINTS_TOTALS_KEY, userId)) || 0;
 }
 
 // --- points + notifications -----------------------------------------------------------------
 
+// Atomically: total = max(0, total + delta). Returns { total, applied }.
+const ADD_POINTS_SCRIPT = `
+local cur = tonumber(redis.call("HGET", KEYS[1], ARGV[1])) or 0
+local nxt = cur + tonumber(ARGV[2])
+if nxt < 0 then nxt = 0 end
+redis.call("HSET", KEYS[1], ARGV[1], nxt)
+return {nxt, nxt - cur}`;
+
 // Applies `delta`, flooring the total at 0. Returns { total, applied } where `applied` is what
 // actually changed (e.g. -1 requested at a total of 0 applies 0).
-export async function addPoints(userId, delta, { name = null, reason, challenge = null } = {}) {
+export async function addPoints(userId, delta, { reason, challenge = null } = {}) {
   const redis = getRedis();
-  const existing = (await redis.hget(POINTS_KEY, userId)) || { userId, name, total: 0 };
-  const total = Math.max(0, (existing.total || 0) + delta);
-  const applied = total - (existing.total || 0);
-  await redis.hset(POINTS_KEY, {
-    [userId]: { ...existing, name: name || existing.name, total, updatedAt: new Date().toISOString() },
-  });
+  await migrateLegacyTotal(userId);
+  const [total, applied] = (await redis.eval(ADD_POINTS_SCRIPT, [POINTS_TOTALS_KEY], [userId, String(delta)])).map(Number);
   const ledgerKey = pointsLedgerKey(userId);
   await redis.lpush(ledgerKey, {
     delta,
@@ -161,46 +183,95 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
 // Brings every real participant's placement bonus in line with the current leaderboard. Used
 // both to award bonuses when a challenge first finalizes and to shift them after an invalid
 // result is removed from a finalized challenge. Idempotent.
+//
+// Callers never wait on each other: each marks the challenge dirty, then tries the challenge's
+// placements lock once. Whoever holds it keeps recomputing until the dirty mark is gone — and
+// re-checks after releasing — so a request that found the lock busy can simply return, knowing
+// its change will be picked up. If a run fails, the mark is restored and finalizeEndedChallenges
+// retries it on a later request.
 export async function recomputePlacements(challenge) {
+  const redis = getRedis();
+  await redis.hset(PLACEMENTS_DIRTY_KEY, { [challenge.id]: 1 });
+  while (await redis.hexists(PLACEMENTS_DIRTY_KEY, challenge.id)) {
+    try {
+      await withLock(
+        `placements:${challenge.id}`,
+        async () => {
+          while (await redis.hdel(PLACEMENTS_DIRTY_KEY, challenge.id)) {
+            try {
+              await recomputePlacementsLocked(challenge);
+            } catch (err) {
+              await redis.hset(PLACEMENTS_DIRTY_KEY, { [challenge.id]: 1 });
+              throw err;
+            }
+          }
+        },
+        // Generous TTL: a big challenge takes a few Redis round trips per participant.
+        { ttlMs: 120_000, waitMs: 0 }
+      );
+    } catch (err) {
+      if (err instanceof LockBusyError) return; // the current holder will see the dirty mark
+      throw err;
+    }
+  }
+}
+
+async function recomputePlacementsLocked(challenge) {
   const [participants, removed] = await Promise.all([getAllParticipants(), getRemovedSeedKeys()]);
   const mine = participants.filter((p) => p.challengeId === challenge.id);
   const board = buildLeaderboard(challenge, mine, removed);
   const rankByUser = new Map(board.filter((e) => e.userId).map((e) => [e.userId, e.rank]));
 
-  for (const p of mine) {
-    const rank = p.disqualified ? null : rankByUser.get(p.userId) ?? null;
-    const desired = PLACEMENT_BONUS[rank] || 0;
-    const current = p.points?.placement || 0;
-    const placementRank = desired ? rank : null;
-    if (desired === current && (p.placementRank ?? null) === placementRank) continue;
+  for (const { userId } of mine) {
+    await withUserLock(userId, async () => {
+      // Re-read under the user's lock: their record may have changed (e.g. disqualified) since
+      // the snapshot above. If it did, the invalidation that changed it re-runs this recompute
+      // right after, under the same challenge lock, with a fresh board.
+      const p = await getParticipant(challenge.id, userId);
+      if (!p) return;
+      const rank = p.disqualified ? null : rankByUser.get(userId) ?? null;
+      const desired = PLACEMENT_BONUS[rank] || 0;
+      const current = p.points?.placement || 0;
+      const placementRank = desired ? rank : null;
+      if (desired === current && (p.placementRank ?? null) === placementRank) return;
 
-    if (desired !== current) {
-      await addPoints(p.userId, desired - current, { name: p.name, reason: "placement", challenge });
-    }
-    await saveParticipant({ ...p, points: { ...p.points, placement: desired }, placementRank });
+      if (desired !== current) {
+        await addPoints(userId, desired - current, { reason: "placement", challenge });
+      }
+      await saveParticipant({ ...p, points: { ...p.points, placement: desired }, placementRank });
 
-    if (desired > current) {
-      const moved = current > 0 ? "moved up to" : "placed";
-      await notify(p.userId, {
-        title: `You ${moved} ${ORDINAL[rank]} in ${challenge.title}`,
-        body: `${desired - current} points have been added to your total.`,
-      });
-    }
+      if (desired > current) {
+        const moved = current > 0 ? "moved up to" : "placed";
+        await notify(userId, {
+          title: `You ${moved} ${ORDINAL[rank]} in ${challenge.title}`,
+          body: `${desired - current} points have been added to your total.`,
+        });
+      }
+    });
   }
 }
 
 // Awards placement bonuses for every challenge whose end date has passed and hasn't been
-// finalized yet. Called lazily from the challenge read endpoints (there's no scheduler in this
-// app); HSETNX makes sure only one request finalizes each challenge.
+// finalized yet, and retries any recompute left dirty by a failed run. Called lazily from the
+// challenge read endpoints (there's no scheduler in this app); HSETNX makes sure only one request
+// finalizes each challenge. Never throws — a page load shouldn't fail over bonus bookkeeping.
 export async function finalizeEndedChallenges() {
   const redis = getRedis();
   const ended = challenges.filter((c) => isChallengeEnded(c));
   if (ended.length === 0) return;
-  const finalized = (await redis.hgetall(FINALIZED_KEY)) || {};
+  const [finalized, dirty] = await Promise.all([redis.hgetall(FINALIZED_KEY), redis.hkeys(PLACEMENTS_DIRTY_KEY)]);
+  const dirtySet = new Set(dirty || []);
   for (const c of ended) {
-    if (finalized[c.id]) continue;
-    const claimed = await redis.hsetnx(FINALIZED_KEY, c.id, { finalizedAt: new Date().toISOString() });
-    if (claimed) await recomputePlacements(c);
+    try {
+      if (!finalized?.[c.id]) {
+        const claimed = await redis.hsetnx(FINALIZED_KEY, c.id, { finalizedAt: new Date().toISOString() });
+        if (claimed) await recomputePlacements(c);
+      } else if (dirtySet.has(c.id)) {
+        await recomputePlacements(c);
+      }
+    } catch (err) {
+      console.error("Placement recompute failed; will retry on a later request", c.id, err);
+    }
   }
 }
 
@@ -215,13 +286,26 @@ export async function isFinalized(challengeId) {
 // record the penalty for repeat-offender review, notify them, and re-rank placements if the
 // challenge has already finalized.
 export async function invalidateRealResult(challenge, userId, { reviewedBy }) {
+  const outcome = await withUserLock(userId, () => invalidateLocked(challenge, userId, { reviewedBy }));
+  // Outside the user lock (lock order: placements → user). The invalidation itself is already
+  // committed, so a recompute failure is logged and left dirty for a later retry, not surfaced.
+  if (outcome && (await isFinalized(challenge.id))) {
+    try {
+      await recomputePlacements(challenge);
+    } catch (err) {
+      console.error("Placement recompute after invalidation failed; will retry", challenge.id, err);
+    }
+  }
+  return outcome;
+}
+
+async function invalidateLocked(challenge, userId, { reviewedBy }) {
   const redis = getRedis();
   const p = await getParticipant(challenge.id, userId);
   if (!p || p.disqualified) return null;
 
   const earned = earnedPoints(p);
   const { total, applied } = await addPoints(userId, -(earned + INVALID_PENALTY), {
-    name: p.name,
     reason: "invalid_result",
     challenge,
   });
@@ -269,24 +353,30 @@ export async function invalidateRealResult(challenge, userId, { reviewedBy }) {
     body: `Your result for ${challenge.title} was reviewed and marked invalid. It has been removed from the leaderboard. ${removedLine}`,
   });
 
-  if (await isFinalized(challenge.id)) await recomputePlacements(challenge);
   return { total, applied, earned };
 }
 
-// Leaving: removes the participant, their photo, every point earned from the challenge, and
-// any open flags on their result.
+// Leaving: removes the participant, their photo, and every point earned from the challenge.
+// Call under the user's lock; then call clearOpenFlags *after* releasing it (lock order).
 export async function removeParticipant(challenge, p) {
   const redis = getRedis();
   const earned = earnedPoints(p);
   let total = await getPointsTotal(p.userId);
   if (earned > 0) {
-    ({ total } = await addPoints(p.userId, -earned, { name: p.name, reason: "left_challenge", challenge }));
+    ({ total } = await addPoints(p.userId, -earned, { reason: "left_challenge", challenge }));
   }
   const key = participantKey(challenge.id, p.userId);
   await redis.hdel(PARTICIPANTS_KEY, key);
   await redis.hdel(RESULT_PHOTOS_KEY, key);
-  const flagKey = resultKey(challenge.id, realEntryId(p.userId));
-  const flagRecord = await redis.hget(CHALLENGE_FLAGS_KEY, flagKey);
-  if (flagRecord?.flags?.length) await redis.hset(CHALLENGE_FLAGS_KEY, { [flagKey]: { ...flagRecord, flags: [] } });
   return { total };
+}
+
+// Clears any open flags on a member's result (after they leave), under that result's flag lock.
+export async function clearOpenFlags(challengeId, userId) {
+  const flagKey = resultKey(challengeId, realEntryId(userId));
+  await withLock(`flag:${flagKey}`, async () => {
+    const redis = getRedis();
+    const record = await redis.hget(CHALLENGE_FLAGS_KEY, flagKey);
+    if (record?.flags?.length) await redis.hset(CHALLENGE_FLAGS_KEY, { [flagKey]: { ...record, flags: [] } });
+  });
 }

@@ -1,12 +1,8 @@
 import { getRedis, CHALLENGE_FLAGS_KEY, INVALID_RESULTS_KEY } from "@/app/lib/kv";
 import { getVerifiedUser } from "@/app/lib/server/auth";
+import { withLock, lockedResponse } from "@/app/lib/server/locks";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
-import {
-  getChallenge,
-  getParticipant,
-  userIdFromEntryId,
-  photoPath,
-} from "@/app/lib/server/challengeStore";
+import { getChallenge, getParticipant, userIdFromEntryId, photoPath } from "@/app/lib/server/challengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -54,9 +50,8 @@ export async function GET(request) {
 // score, proof photo) are snapshotted from the server's own data — never from the request — so
 // the admin sees exactly what was on the leaderboard when it was flagged.
 //
-// Known limitation: adding a flag to an existing record is a read-modify-write of that one hash
-// field, so two members flagging the *same* result at the same instant could drop one flag.
-// Acceptable for this prototype's traffic; a real database would do this as one atomic write.
+// Adding a flag is a read-modify-write of the result's record, so it runs under that result's
+// flag lock — two members flagging the same result at the same instant both land.
 export async function POST(request) {
   const caller = await getVerifiedUser(request);
   if (!caller?.email) return Response.json({ error: "Sign in to flag results" }, { status: 401 });
@@ -88,11 +83,25 @@ export async function POST(request) {
   } else {
     const seed = challenge.leaderboard.find((e) => e.id === entryId && !e.isSelf);
     if (!seed) return Response.json({ error: "Result not found" }, { status: 404 });
-    snapshot = { userId: null, athleteName: seed.name, athleteInitials: seed.initials, score: seed.score, photoUrl: null };
+    snapshot = {
+      userId: null,
+      athleteName: seed.name,
+      athleteInitials: seed.initials,
+      score: seed.score,
+      photoUrl: null,
+    };
   }
 
   const reporterEmail = caller.email;
   const key = resultKey(challengeId, entryId);
+  return lockedResponse(() =>
+    withLock(`flag:${key}`, () =>
+      addFlag(key, { challenge, challengeId, entryId, snapshot, reporterEmail, reason, note }),
+    ),
+  );
+}
+
+async function addFlag(key, { challenge, challengeId, entryId, snapshot, reporterEmail, reason, note }) {
   const redis = getRedis();
   const existing = await redis.hget(CHALLENGE_FLAGS_KEY, key);
 
