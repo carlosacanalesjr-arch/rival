@@ -39,15 +39,7 @@ export const PLACEMENT_BONUS = { 1: 15, 2: 10, 3: 5 };
 const ORDINAL = { 1: "1st", 2: "2nd", 3: "3rd" };
 
 // --- identity -------------------------------------------------------------------------------
-
-// Same trust model as /api/reports: the caller's identity is client-asserted (there's no
-// server-verifiable session in this app yet — see trainerAccess.js).
-export function getCaller(request) {
-  const userId = request.headers.get("x-user-id")?.trim() || null;
-  const email = request.headers.get("x-user-email")?.trim().toLowerCase() || null;
-  if (!userId || !/^[\w-]{1,64}$/.test(userId)) return null;
-  return { userId, email };
-}
+// Callers are identified by app/lib/server/auth.js (verified Supabase access token).
 
 export const realEntryId = (userId) => `u_${userId}`;
 export const userIdFromEntryId = (entryId) => (entryId?.startsWith("u_") ? entryId.slice(2) : null);

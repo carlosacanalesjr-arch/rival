@@ -1,6 +1,6 @@
 import { getRedis, RESULT_PHOTOS_KEY } from "@/app/lib/kv";
+import { getVerifiedUser } from "@/app/lib/server/auth";
 import {
-  getCaller,
   getChallenge,
   getParticipant,
   saveParticipant,
@@ -23,7 +23,7 @@ const VERIFICATIONS = new Set(["confirmed", "needs_review"]);
 // Submit (or resubmit) a photo-backed result. The first submission earns +1; resubmitting
 // replaces the result and photo but never earns again.
 export async function POST(request, { params }) {
-  const caller = getCaller(request);
+  const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in to submit results" }, { status: 401 });
 
   const challenge = getChallenge((await params).id);

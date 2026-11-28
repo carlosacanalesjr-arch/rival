@@ -1,12 +1,11 @@
 import { getRedis, REPORTS_KEY } from "@/app/lib/kv";
-import { isTrainerEmail } from "@/app/lib/trainerAccess";
+import { getVerifiedUser } from "@/app/lib/server/auth";
 
 export const dynamic = "force-dynamic";
 
 // Only "mark as reviewed" today, but PATCH (not PUT) since it's a partial update of one field.
 export async function PATCH(request, { params }) {
-  const email = request.headers.get("x-user-email");
-  if (!isTrainerEmail(email)) {
+  if (!(await getVerifiedUser(request))?.isAdmin) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 

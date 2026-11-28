@@ -1,8 +1,7 @@
 import { getRedis, CHALLENGE_FLAGS_KEY, INVALID_RESULTS_KEY } from "@/app/lib/kv";
-import { isTrainerEmail } from "@/app/lib/trainerAccess";
+import { getVerifiedUser } from "@/app/lib/server/auth";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
 import {
-  getCaller,
   getChallenge,
   getParticipant,
   userIdFromEntryId,
@@ -16,13 +15,14 @@ const MAX_NOTE_LENGTH = 500;
 // GET has three scopes:
 //   ?scope=removed — public: keys of results an admin marked invalid, so every leaderboard can
 //                    drop them. Only keys are returned, never the records.
-//   ?scope=mine    — keys of results the caller (x-user-email) has already flagged, so the UI
-//                    can show "Flagged" instead of the button after a reload.
+//   ?scope=mine    — keys of results the signed-in caller has already flagged, so the UI can
+//                    show "Flagged" instead of the button after a reload.
 //   (default)      — admin only: every open flagged result with all of its flags.
-// Same trust model as /api/reports: the caller's email is client-asserted (see trainerAccess.js).
+// The caller is identified from their verified Supabase token (app/lib/server/auth.js).
 export async function GET(request) {
   const scope = new URL(request.url).searchParams.get("scope");
-  const email = request.headers.get("x-user-email")?.trim().toLowerCase() || null;
+  const caller = await getVerifiedUser(request);
+  const email = caller?.email ?? null;
   const redis = getRedis();
 
   if (scope === "removed") {
@@ -39,7 +39,7 @@ export async function GET(request) {
     return Response.json(mine);
   }
 
-  if (!isTrainerEmail(email)) {
+  if (!caller?.isAdmin) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
   const all = (await redis.hgetall(CHALLENGE_FLAGS_KEY)) || {};
@@ -58,7 +58,7 @@ export async function GET(request) {
 // field, so two members flagging the *same* result at the same instant could drop one flag.
 // Acceptable for this prototype's traffic; a real database would do this as one atomic write.
 export async function POST(request) {
-  const caller = getCaller(request);
+  const caller = await getVerifiedUser(request);
   if (!caller?.email) return Response.json({ error: "Sign in to flag results" }, { status: 401 });
 
   const body = (await request.json().catch(() => null)) || {};
