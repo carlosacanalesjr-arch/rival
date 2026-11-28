@@ -27,7 +27,7 @@ function ChevronLeftIcon() {
 // style below) plus supplementary tap-to-scroll chevrons for people who don't realize the
 // row swipes. The chevrons are the only part that needs scroll-position awareness (to hide
 // once there's nothing more to reveal in that direction); the fade itself stays pure CSS.
-export default function ScrollFadeRow({ children }) {
+export default function ScrollFadeRow({ children, gapClass = "gap-2" }) {
   const scrollRef = useRef(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -59,7 +59,7 @@ export default function ScrollFadeRow({ children }) {
       <div
         ref={scrollRef}
         onScroll={updateScrollState}
-        className="no-scrollbar flex gap-2 overflow-x-auto"
+        className={`no-scrollbar flex ${gapClass} overflow-x-auto`}
         style={{
           maskImage: "linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent)",
           WebkitMaskImage:
