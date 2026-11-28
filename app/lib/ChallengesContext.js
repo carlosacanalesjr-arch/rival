@@ -184,3 +184,30 @@ export function useChallengeLeaderboard(challengeId, enabled) {
 
   return state;
 }
+
+// Global points leaderboard (home widget + /board): top `limit` members plus the caller's own row.
+// Refetches whenever the caller's points change, so their row moves right after they earn/lose.
+export function usePointsLeaderboard(limit) {
+  const { user, initializing } = useAuth();
+  const { points, leaderboardVersion } = useChallenges();
+  const [state, setState] = useState({ entries: [], me: null, players: 0, loading: true, error: null });
+
+  useEffect(() => {
+    if (initializing || !user) return;
+    let cancelled = false;
+    callApi(`/api/leaderboard?limit=${limit}`).then((result) => {
+      if (cancelled) return;
+      setState(
+        result.ok
+          ? { entries: result.entries, me: result.me, players: result.players, loading: false, error: null }
+          : { entries: [], me: null, players: 0, loading: false, error: result.error }
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [limit, user, initializing, points, leaderboardVersion]);
+
+  if (!initializing && !user) return { ...state, loading: false, signedOut: true };
+  return { ...state, signedOut: false };
+}
