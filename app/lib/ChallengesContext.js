@@ -190,7 +190,7 @@ export function useChallengeLeaderboard(challengeId, enabled) {
 export function usePointsLeaderboard(limit) {
   const { user, initializing } = useAuth();
   const { points, leaderboardVersion } = useChallenges();
-  const [state, setState] = useState({ entries: [], me: null, players: 0, loading: true, error: null });
+  const [state, setState] = useState({ entries: [], me: null, players: 0, trendSince: null, loading: true, error: null });
 
   useEffect(() => {
     if (initializing || !user) return;
@@ -199,8 +199,15 @@ export function usePointsLeaderboard(limit) {
       if (cancelled) return;
       setState(
         result.ok
-          ? { entries: result.entries, me: result.me, players: result.players, loading: false, error: null }
-          : { entries: [], me: null, players: 0, loading: false, error: result.error }
+          ? {
+              entries: result.entries,
+              me: result.me,
+              players: result.players,
+              trendSince: result.trendSince,
+              loading: false,
+              error: null,
+            }
+          : { entries: [], me: null, players: 0, trendSince: null, loading: false, error: result.error }
       );
     });
     return () => {

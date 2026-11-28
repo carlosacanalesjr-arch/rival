@@ -34,6 +34,8 @@ import {
   CHALLENGE_FLAGS_KEY,
   pointsLedgerKey,
   notificationsKey,
+  pointsSnapshotKey,
+  POINTS_SNAPSHOT_INDEX_KEY,
 } from "@/app/lib/kv";
 import { challenges } from "@/app/lib/mockData";
 import { isChallengeEnded } from "@/app/lib/challengeDates";
@@ -383,8 +385,55 @@ export async function clearOpenFlags(challengeId, userId) {
 
 // --- global points leaderboard --------------------------------------------------------------
 
+const HOUR_MS = 60 * 60 * 1000;
+const TREND_WINDOW_MS = 24 * HOUR_MS;
+const SNAPSHOT_TTL_SECONDS = 50 * 60 * 60; // a bit over 2 days, so a 24h-old one always exists
+
+const hourBucket = (ms) => new Date(ms).toISOString().slice(0, 13); // "2026-11-28T14"
+const bucketStart = (hour) => Date.parse(`${hour}:00:00Z`);
+
+// Competition ranks (1, 2, 2, 4) for a { userId: total } map, members with points > 0 only.
+function competitionRanks(totalsByUser) {
+  const sorted = Object.entries(totalsByUser)
+    .filter(([, t]) => t > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const ranks = new Map();
+  sorted.forEach(([userId, total], i) => {
+    ranks.set(userId, i > 0 && total === sorted[i - 1][1] ? ranks.get(sorted[i - 1][0]) : i + 1);
+  });
+  return ranks;
+}
+
+// Records this hour's snapshot if nobody has yet (SET NX — concurrent requests can't double-write)
+// and returns the baseline to compare against: the newest snapshot at least 24h old, or — while
+// tracking is younger than a day — the oldest snapshot at least an hour old. null if none yet.
+async function snapshotAndGetBaseline(currentTotals, now = Date.now()) {
+  const redis = getRedis();
+  const hours = ((await redis.hkeys(POINTS_SNAPSHOT_INDEX_KEY)) || []).sort();
+  const thisHour = hourBucket(now);
+
+  if (!hours.includes(thisHour)) {
+    const written = await redis.set(pointsSnapshotKey(thisHour), currentTotals, { nx: true, ex: SNAPSHOT_TTL_SECONDS });
+    // Index it even if another request wrote the snapshot first (or a request died between the
+    // SET and this HSET) — re-adding an existing field is harmless.
+    await redis.hset(POINTS_SNAPSHOT_INDEX_KEY, { [thisHour]: 1 });
+    if (written === "OK") {
+      const stale = hours.filter((h) => now - bucketStart(h) > SNAPSHOT_TTL_SECONDS * 1000);
+      if (stale.length) await redis.hdel(POINTS_SNAPSHOT_INDEX_KEY, ...stale);
+    }
+  }
+
+  const candidates = hours.filter((h) => h !== thisHour && now - bucketStart(h) >= HOUR_MS);
+  const dayOld = candidates.filter((h) => now - bucketStart(h) >= TREND_WINDOW_MS);
+  const baselineHour = dayOld.length ? dayOld[dayOld.length - 1] : candidates[0];
+  if (!baselineHour) return null;
+  const snapshot = await redis.get(pointsSnapshotKey(baselineHour));
+  return snapshot && typeof snapshot === "object" ? { hour: baselineHour, totals: snapshot } : null;
+}
+
 // Every member with points > 0, highest first. Ties share a rank (1, 2, 2, 4) and are listed by
-// name. Names/initials come from the member's most recent challenge record — every member with
+// name. Each row carries `trend`: "up" / "down" (with `change` = places moved), "same", or "new"
+// (not ranked at the baseline), compared with about 24 hours ago — see snapshotAndGetBaseline. Names/initials come from the member's most recent challenge record — every member with
 // points has one, since points are only earned from challenges (and leaving one removes them).
 // Returns { entries: top `limit`, me: the caller's own row or null, players: total ranked }.
 export async function getPointsLeaderboard({ limit, callerId }) {
@@ -400,6 +449,10 @@ export async function getPointsLeaderboard({ limit, callerId }) {
   const byUser = new Map();
   for (const [userId, rec] of Object.entries(legacy || {})) byUser.set(userId, Number(rec?.total) || 0);
   for (const [userId, total] of Object.entries(totals || {})) byUser.set(userId, Number(total) || 0);
+
+  const currentTotals = Object.fromEntries([...byUser].filter(([, t]) => t > 0));
+  const baseline = await snapshotAndGetBaseline(currentTotals);
+  const pastRanks = baseline ? competitionRanks(baseline.totals) : null;
 
   const identity = new Map();
   for (const p of participants) {
@@ -422,12 +475,32 @@ export async function getPointsLeaderboard({ limit, callerId }) {
   let rank = 0;
   const rows = ranked.map((r, i) => {
     if (i === 0 || r.total !== ranked[i - 1].total) rank = i + 1;
-    return { id: realEntryId(r.userId), rank, name: r.name, initials: r.initials, points: r.total, isSelf: r.userId === callerId };
+    let trend = "same";
+    let change = 0;
+    if (pastRanks) {
+      const past = pastRanks.get(r.userId);
+      if (past == null) trend = "new";
+      else if (past !== rank) {
+        trend = past > rank ? "up" : "down";
+        change = Math.abs(past - rank);
+      }
+    }
+    return {
+      id: realEntryId(r.userId),
+      rank,
+      name: r.name,
+      initials: r.initials,
+      points: r.total,
+      isSelf: r.userId === callerId,
+      trend,
+      change,
+    };
   });
 
   return {
     entries: rows.slice(0, limit),
     me: rows.find((r) => r.isSelf) ?? null,
     players: rows.length,
+    trendSince: baseline?.hour ? new Date(bucketStart(baseline.hour)).toISOString() : null,
   };
 }
