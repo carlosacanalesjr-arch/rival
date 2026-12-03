@@ -1,14 +1,3 @@
-export const stories = [
-  { id: "you", name: "Your Story", initials: "YO", isSelf: true, viewed: false },
-  { id: "u1", name: "Maya K.", initials: "MK", viewed: false },
-  { id: "u2", name: "Deshawn", initials: "DW", viewed: false },
-  { id: "u3", name: "Elena", initials: "EL", viewed: true },
-  { id: "u4", name: "Priya", initials: "PS", viewed: false },
-  { id: "u5", name: "Coach Rex", initials: "CR", viewed: false },
-  { id: "u6", name: "Jonas", initials: "JB", viewed: true },
-  { id: "u7", name: "Wren", initials: "WT", viewed: true },
-];
-
 export const sponsoredAd = {
   brand: "SurgeFuel",
   tagline: "Electrolytes built for race day. 0 sugar, all send.",

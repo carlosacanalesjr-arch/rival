@@ -1,12 +1,38 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useNotifications } from "@/app/lib/challengeFlags";
+import { removeMyTag } from "@/app/lib/stories";
+
+// "Remove tag" on a story-tag notification. Removing a tag from an expired (already deleted)
+// story is a no-op, which is fine: the tag is gone either way.
+function RemoveStoryTagButton({ userId, storyId }) {
+  const [state, setState] = useState("idle"); // idle | busy | done | error
+  if (state === "done") return <p className="mt-2 text-xs font-semibold text-muted-2">Tag removed</p>;
+  return (
+    <button
+      onClick={async () => {
+        setState("busy");
+        try {
+          await removeMyTag(userId, storyId);
+          setState("done");
+        } catch (err) {
+          console.error(err);
+          setState("error");
+        }
+      }}
+      disabled={state === "busy"}
+      className="mt-2 min-h-9 rounded-full border border-border-subtle px-3 text-xs font-semibold text-foreground disabled:opacity-50"
+    >
+      {state === "busy" ? "Removing…" : state === "error" ? "Couldn't remove — try again" : "Remove tag"}
+    </button>
+  );
+}
 
 function formatTimestamp(iso) {
   const date = new Date(iso);
@@ -59,6 +85,7 @@ export default function NotificationsScreen() {
                 {!n.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-rival-red" aria-label="Unread" />}
               </div>
               <p className="mt-1 text-sm leading-relaxed text-muted">{n.body}</p>
+              {n.action?.type === "story_tag" && user && <RemoveStoryTagButton userId={user.id} storyId={n.action.storyId} />}
               <p className="mt-2 text-[11px] text-muted-2">{formatTimestamp(n.createdAt)}</p>
             </article>
           ))}
