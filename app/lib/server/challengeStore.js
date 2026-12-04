@@ -143,10 +143,12 @@ export async function addPoints(userId, delta, { reason, challenge = null } = {}
   return { total, applied };
 }
 
-export async function notify(userId, { title, body }) {
+// `action` is optional structured data the Notifications screen can act on, e.g.
+// { type: "story_tag", storyId } renders a "Remove tag" button.
+export async function notify(userId, { title, body, action }) {
   const id = `nt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   await getRedis().hset(notificationsKey(userId), {
-    [id]: { id, title, body, read: false, createdAt: new Date().toISOString() },
+    [id]: { id, title, body, ...(action ? { action } : {}), read: false, createdAt: new Date().toISOString() },
   });
 }
 

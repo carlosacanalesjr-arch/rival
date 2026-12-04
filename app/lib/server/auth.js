@@ -37,5 +37,14 @@ export async function getVerifiedUser(request) {
   }
 }
 
+// A Supabase client that acts as the calling user (their access token on every request), so
+// queries go through the same RLS policies the browser would. Pair with getVerifiedUser().
+export function getUserSupabase(request) {
+  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers: { Authorization: request.headers.get("authorization") || "" } },
+  });
+}
+
 export const unauthorized = (message = "Sign in first") => Response.json({ error: message }, { status: 401 });
 export const forbidden = () => Response.json({ error: "Forbidden" }, { status: 403 });
