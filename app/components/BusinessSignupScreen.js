@@ -4,6 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import AuthHeader from "@/app/components/AuthHeader";
 import { useAuth } from "@/app/lib/AuthContext";
+import AgreementCheckboxes, { allChecked } from "@/app/components/legal/AgreementCheckboxes";
+import { acceptancesFor, groupsFor } from "@/app/lib/legal/agreements";
+import { recordSignupAcceptances } from "@/app/lib/legal/acceptances";
 import { inputClass, Field, ChipGroup, PasswordField } from "@/app/components/authFormKit";
 
 const BUSINESS_TYPES = ["Gym", "Box", "Studio", "Event Organizer", "Brand / Sponsor", "Other"];
@@ -25,13 +28,14 @@ export default function BusinessSignupScreen() {
   });
   const [businessType, setBusinessType] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [agreements, setAgreements] = useState({});
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const update = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const requiredFilled = REQUIRED_FIELDS.every((key) => form[key].trim().length > 0);
-  const isValid = requiredFilled && form.password.length >= 8 && Boolean(businessType);
+  const isValid = requiredFilled && form.password.length >= 8 && Boolean(businessType) && allChecked(agreements, true);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -39,7 +43,7 @@ export default function BusinessSignupScreen() {
     setError("");
     setSubmitting(true);
     try {
-      await signUpBusiness({
+      const signUpData = await signUpBusiness({
         businessName: form.businessName.trim(),
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
@@ -50,6 +54,14 @@ export default function BusinessSignupScreen() {
         website: form.website.trim() || null,
         businessType,
       });
+      // Saved with the IP and time by the database. If this fails the account still exists, and
+      // AgreementGate asks for acceptance again at first login, so it isn't worth blocking on.
+      if (signUpData?.user?.id) {
+        const groupKeys = groupsFor(true).map((g) => g.key);
+        await recordSignupAcceptances(signUpData.user.id, acceptancesFor(groupKeys)).catch((err) =>
+          console.error("Couldn't record agreement acceptance", err)
+        );
+      }
       router.push(`/verify-email?email=${encodeURIComponent(form.email.trim())}`);
     } catch (err) {
       setError(err.message || "Couldn't create your account. Please try again.");
@@ -139,6 +151,8 @@ export default function BusinessSignupScreen() {
               className={inputClass}
             />
           </Field>
+
+          <AgreementCheckboxes isBusiness={true} checked={agreements} onChange={setAgreements} />
 
           {error && <p className="text-sm text-red-500">{error}</p>}
 

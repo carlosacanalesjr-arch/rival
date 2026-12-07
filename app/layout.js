@@ -9,6 +9,7 @@ import { ExerciseContentProvider } from "@/app/lib/ExerciseContentContext";
 import { EventsProvider } from "@/app/lib/EventsContext";
 import { DealsProvider } from "@/app/lib/DealsContext";
 import { ThemeProvider } from "@/app/lib/ThemeContext";
+import AgreementGate from "@/app/components/legal/AgreementGate";
 import "./globals.css";
 
 // Applies a saved explicit light/dark choice to <html> before first paint. Without this, a
@@ -65,7 +66,9 @@ export default function RootLayout({ children }) {
                   <MediaProvider>
                     <ExerciseContentProvider>
                       <EventsProvider>
-                        <DealsProvider>{children}</DealsProvider>
+                        <DealsProvider>
+                          <AgreementGate>{children}</AgreementGate>
+                        </DealsProvider>
                       </EventsProvider>
                     </ExerciseContentProvider>
                   </MediaProvider>
