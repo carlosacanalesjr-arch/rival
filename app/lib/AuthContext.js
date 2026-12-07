@@ -112,11 +112,29 @@ export function AuthProvider({ children }) {
     return data;
   };
 
+  // Returns to whichever site the user started on (production or a preview deploy), not the
+  // project's Site URL. The origin must be in Supabase's Redirect URLs allow list.
   const logInWithProvider = async (provider) => {
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: { redirectTo: `${window.location.origin}/` },
     });
+    if (error) throw error;
+  };
+
+  // The emailed link comes back to /reset-password on whichever site sent it (production or a
+  // preview deploy). The origin must be in Supabase's Redirect URLs allow list, or Supabase falls
+  // back to the project's Site URL.
+  const sendPasswordReset = async (email) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    if (error) throw error;
+  };
+
+  // Needs a session: the one a recovery link creates, or a normal sign-in.
+  const updatePassword = async (password) => {
+    const { error } = await supabase.auth.updateUser({ password });
     if (error) throw error;
   };
 
@@ -133,6 +151,8 @@ export function AuthProvider({ children }) {
         signUpBusiness,
         logIn,
         logInWithProvider,
+        sendPasswordReset,
+        updatePassword,
         logOut,
       }}
     >
