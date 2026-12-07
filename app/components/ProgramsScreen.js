@@ -7,6 +7,7 @@ import BottomNav from "@/app/components/BottomNav";
 import { usePrograms } from "@/app/lib/ProgramsContext";
 import {
   programCategories,
+  categoryDescriptions,
   categoriesWithLevelSelector,
   getCardStatus,
   getEnrollmentStatus,
@@ -16,7 +17,7 @@ import {
 import { LEVEL_STYLES, LevelSelector, FocusSelector } from "@/app/components/LevelFocusSelectors";
 import ImageSlot from "@/app/components/ImageSlot";
 import { getSectionSlug } from "@/app/components/ExerciseBreakdown";
-import CategoryIcon, { CheckIcon } from "@/app/components/CategoryIcon";
+import { CheckIcon } from "@/app/components/CategoryIcon";
 
 function TrophyIcon({ className }) {
   return (
@@ -309,7 +310,7 @@ function CategoryDropdown({
         }}
         aria-expanded={comingSoon ? undefined : isOpen}
         aria-disabled={comingSoon || undefined}
-        className={`relative flex min-h-24 flex-col justify-end overflow-hidden ${
+        className={`relative flex aspect-[16/9] flex-col justify-end overflow-hidden ${
           comingSoon ? "rounded-2xl" : "cursor-pointer rounded-t-2xl"
         }`}
       >
@@ -327,18 +328,14 @@ function CategoryDropdown({
           aria-hidden
         />
         <div className="relative z-10 flex items-end justify-between gap-3 p-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white backdrop-blur-sm">
-              <CategoryIcon category={category} size={22} />
-            </span>
-            <div className="min-w-0">
-            <p className="text-base font-bold text-foreground">{category}</p>
-            <p className="mt-0.5 text-xs text-white/80">
-              {comingSoon
-                ? "Programs in development"
-                : `${programsInCategory.length} program${programsInCategory.length === 1 ? "" : "s"}`}
+          <div className="min-w-0">
+            <p className="text-xl font-extrabold leading-tight text-white drop-shadow sm:text-2xl">{category}</p>
+            <p className="mt-1 text-xs text-white/85 sm:text-sm">
+              {categoryDescriptions[category] ??
+                (comingSoon
+                  ? "Programs in development"
+                  : `${programsInCategory.length} program${programsInCategory.length === 1 ? "" : "s"}`)}
             </p>
-            </div>
           </div>
           {comingSoon ? (
             <span className="shrink-0 rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[11px] font-bold text-white">
@@ -455,7 +452,8 @@ export default function ProgramsScreen() {
           <div className="space-y-3 p-4">
             {programCategories.map((category) => {
               const categoryPrograms = programs.filter((p) => p.category === category);
-              if (categoryPrograms.length === 0) return null;
+              // Coming-soon categories show even with no programs yet (e.g. Pilates).
+              if (categoryPrograms.length === 0 && !isComingSoon(category)) return null;
               return (
                 <CategoryDropdown
                   key={category}

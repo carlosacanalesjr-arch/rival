@@ -1,4 +1,19 @@
-export const programCategories = ["HYROX", "DEKA", "Running", "Strength & Conditioning", "Public Safety Prep"];
+// Display order on the Browse tab.
+export const programCategories = [
+  "Running",
+  "Pilates",
+  "HYROX",
+  "DEKA",
+  "Olympic Weightlifting",
+  "Public Safety Prep",
+  "Strength & Conditioning",
+];
+
+// Optional one-line tagline shown on a category's Browse card in place of the default
+// "Programs in development" / "N programs" subtitle.
+export const categoryDescriptions = {
+  Pilates: "Build core strength, mobility, and control with low-impact training.",
+};
 
 // HYROX programs are already split into Beginner/Intermediate/Advanced cards, so they don't get a selector.
 export const categoriesWithLevelSelector = ["DEKA", "Running", "Strength & Conditioning", "Public Safety Prep"];
@@ -18,7 +33,14 @@ export const freeChoiceLevelUpCategories = ["Public Safety Prep"];
 // Categories still being programmed. They stay listed on the Browse tab (so athletes know
 // they're on the way) but can't be opened, enrolled in, or trained — remove a category from
 // this list to launch it.
-export const comingSoonCategories = ["HYROX", "Strength & Conditioning", "DEKA", "Public Safety Prep"];
+export const comingSoonCategories = [
+  "Pilates",
+  "HYROX",
+  "DEKA",
+  "Olympic Weightlifting",
+  "Public Safety Prep",
+  "Strength & Conditioning",
+];
 
 export function isComingSoon(programOrCategory) {
   const category = typeof programOrCategory === "string" ? programOrCategory : programOrCategory?.category;
