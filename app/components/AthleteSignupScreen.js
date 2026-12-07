@@ -4,6 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import AuthHeader from "@/app/components/AuthHeader";
 import { useAuth } from "@/app/lib/AuthContext";
+import AgreementCheckboxes, { allChecked } from "@/app/components/legal/AgreementCheckboxes";
+import { acceptancesFor, groupsFor } from "@/app/lib/legal/agreements";
+import { recordSignupAcceptances } from "@/app/lib/legal/acceptances";
 import { inputClass, Field, ChipGroup, PasswordField } from "@/app/components/authFormKit";
 import { PRIMARY_SPORT_OPTIONS as SPORTS, SKILL_LEVEL_OPTIONS as SKILL_LEVELS } from "@/app/lib/sportOptions";
 
@@ -27,13 +30,14 @@ export default function AthleteSignupScreen() {
   const [sport, setSport] = useState("");
   const [skillLevel, setSkillLevel] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [agreements, setAgreements] = useState({});
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const update = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const requiredFilled = REQUIRED_FIELDS.every((key) => form[key].trim().length > 0);
-  const isValid = requiredFilled && form.password.length >= 8 && Boolean(sport) && Boolean(skillLevel);
+  const isValid = requiredFilled && form.password.length >= 8 && Boolean(sport) && Boolean(skillLevel) && allChecked(agreements, false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -41,7 +45,7 @@ export default function AthleteSignupScreen() {
     setError("");
     setSubmitting(true);
     try {
-      await signUpAthlete({
+      const signUpData = await signUpAthlete({
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
         username: form.username.trim(),
@@ -54,6 +58,14 @@ export default function AthleteSignupScreen() {
         primarySport: sport,
         skillLevel,
       });
+      // Saved with the IP and time by the database. If this fails the account still exists, and
+      // AgreementGate asks for acceptance again at first login, so it isn't worth blocking on.
+      if (signUpData?.user?.id) {
+        const groupKeys = groupsFor(false).map((g) => g.key);
+        await recordSignupAcceptances(signUpData.user.id, acceptancesFor(groupKeys)).catch((err) =>
+          console.error("Couldn't record agreement acceptance", err)
+        );
+      }
       router.push(`/verify-email?email=${encodeURIComponent(form.email.trim())}`);
     } catch (err) {
       setError(err.message || "Couldn't create your account. Please try again.");
@@ -152,6 +164,8 @@ export default function AthleteSignupScreen() {
               className={inputClass}
             />
           </Field>
+
+          <AgreementCheckboxes isBusiness={false} checked={agreements} onChange={setAgreements} />
 
           {error && <p className="text-sm text-red-500">{error}</p>}
 

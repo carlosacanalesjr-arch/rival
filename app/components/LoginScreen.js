@@ -28,7 +28,10 @@ function GoogleIcon() {
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { logIn, logInWithProvider } = useAuth();
+  const { logIn, logInWithProvider, sendPasswordReset } = useAuth();
+  // "login" or "forgot": the forgot-password form reuses the email field.
+  const [mode, setMode] = useState("login");
+  const [resetSent, setResetSent] = useState(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -64,10 +67,87 @@ export default function LoginScreen() {
     }
   };
 
-  const handleProvider = (provider) => {
-    logInWithProvider(provider);
-    router.push("/");
+  // The browser leaves for the provider and comes back to this site's origin; AgreementGate then
+  // sends anyone who hasn't accepted the current agreements to /accept-agreements.
+  const handleProvider = async (provider) => {
+    setError("");
+    try {
+      await logInWithProvider(provider);
+    } catch (err) {
+      setError(err.message || "Couldn't start sign-in. Please try again.");
+    }
   };
+
+  const handleForgot = async (e) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setError("");
+    setSubmitting(true);
+    try {
+      await sendPasswordReset(email.trim());
+      setResetSent(true);
+    } catch (err) {
+      setError(err.message || "Couldn't send the reset email. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
+    setError("");
+    setResetSent(false);
+  };
+
+  if (mode === "forgot") {
+    return (
+      <div className="flex min-h-screen flex-col bg-background">
+        <AuthHeader showBack onBack={() => switchMode("login")} />
+        <main className="mx-auto w-full max-w-md flex-1 px-6 pb-12">
+          <div className="mb-8 text-center">
+            <h2 className="text-2xl font-extrabold text-foreground">Reset your password</h2>
+            <p className="mt-1 text-sm text-muted-2">We&apos;ll email you a link to choose a new one.</p>
+          </div>
+
+          {resetSent ? (
+            <div className="rounded-xl border border-border-subtle bg-surface p-4 text-sm text-foreground-secondary">
+              If an account exists for <span className="font-semibold text-foreground">{email.trim()}</span>, a
+              reset link is on its way. Open it on this device to set a new password.
+            </div>
+          ) : (
+            <form onSubmit={handleForgot} className="space-y-5">
+              <Field label="Email">
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  className={inputClass}
+                />
+              </Field>
+
+              {error && <p className="text-sm text-red-500">{error}</p>}
+
+              <button
+                type="submit"
+                disabled={!email.trim() || submitting}
+                className="w-full rounded-full bg-rival-red py-3 text-sm font-extrabold tracking-wide text-white transition hover:bg-red-600 disabled:opacity-40"
+              >
+                {submitting ? "Sending…" : "Send reset link"}
+              </button>
+            </form>
+          )}
+
+          <p className="mt-8 text-center text-sm text-muted-2">
+            <button onClick={() => switchMode("login")} className="font-semibold text-rival-red hover:text-red-400">
+              Back to log in
+            </button>
+          </p>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -98,6 +178,16 @@ export default function LoginScreen() {
             placeholder="Enter your password"
             autoComplete="current-password"
           />
+
+          <div className="-mt-3 text-right">
+            <button
+              type="button"
+              onClick={() => switchMode("forgot")}
+              className="text-xs font-semibold text-rival-red hover:text-red-400"
+            >
+              Forgot password?
+            </button>
+          </div>
 
           {error && <p className="text-sm text-red-500">{error}</p>}
 
