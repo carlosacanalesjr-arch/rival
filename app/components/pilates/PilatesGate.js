@@ -177,7 +177,8 @@ function TrialBanner({ daysLeft }) {
 //   - otherwise the page itself (with a trial banner during the trial)
 export default function PilatesGate({ children }) {
   const router = useRouter();
-  const { authLoading, locked, loading, error, signedIn, isTrainer, access, reload } = usePilatesAccess();
+  const { authLoading, locked, loading, error, signedIn, isTrainer, access, reload, contentReady, contentError, retryContent } =
+    usePilatesAccess();
   const loadingScreen = (
     <CenteredMessage>
       <p className="text-sm text-muted-2">Loading…</p>
@@ -215,7 +216,18 @@ export default function PilatesGate({ children }) {
   }
 
   let body;
-  if (access.hasAccess) {
+  if (access.hasAccess && contentError) {
+    body = (
+      <CenteredMessage>
+        <p className="text-lg font-bold text-foreground">{contentError}</p>
+        <button onClick={retryContent} className="rounded-full bg-rival-red px-5 py-2.5 text-sm font-bold text-white">
+          Try again
+        </button>
+      </CenteredMessage>
+    );
+  } else if (access.hasAccess && !contentReady) {
+    body = loadingScreen;
+  } else if (access.hasAccess) {
     body = (
       <>
         {access.status === "trial" && <TrialBanner daysLeft={access.daysLeft} />}

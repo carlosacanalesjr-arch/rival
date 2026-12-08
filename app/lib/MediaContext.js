@@ -1,6 +1,13 @@
 "use client";
 
 import { createContext, useContext, useSyncExternalStore } from "react";
+import {
+  isPilatesMediaKey,
+  usePilatesStoreState,
+  uploadPilatesImage,
+  setPilatesMediaField,
+  clearPilatesMediaField,
+} from "@/app/lib/pilates/pilatesStore";
 
 // Placeholder media store for program/day/exercise images and video links until a real
 // backend exists. Everything else in this app is either hardcoded seed data or
@@ -90,8 +97,21 @@ export function MediaProvider({ children }) {
 
 export function useMedia(key) {
   const ctx = useContext(MediaContext);
+  const pilates = usePilatesStoreState();
   if (!ctx) {
     throw new Error("useMedia must be used within a MediaProvider");
+  }
+  // Pilates media is stored in Supabase so members see it (app/lib/pilates/pilatesStore.js).
+  if (isPilatesMediaKey(key)) {
+    const entry = pilates.media[key];
+    return {
+      imageUrl: entry?.imageUrl || null,
+      videoUrl: entry?.videoUrl || null,
+      setImage: (dataUrl) => uploadPilatesImage(key, dataUrl),
+      removeImage: () => clearPilatesMediaField(key, "imageUrl"),
+      setVideoUrl: (url) => setPilatesMediaField(key, "videoUrl", url),
+      removeVideoUrl: () => clearPilatesMediaField(key, "videoUrl"),
+    };
   }
   const entry = ctx.getEntry(key);
   return {

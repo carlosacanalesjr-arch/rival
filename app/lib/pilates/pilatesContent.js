@@ -1,6 +1,6 @@
 // Keys and placeholder content for Pilates class pages. Trainer edits from /admin are layered on
-// top of buildBaseClass() by ExerciseContentContext (useContentEntry), the same localStorage
-// overlay the other programs' day editor uses.
+// top of buildBaseClass() by ExerciseContentContext (useContentEntry), and stored in Supabase
+// (app/lib/pilates/pilatesStore.js) so every member sees them.
 
 import { getClassType } from "@/app/lib/pilates/pilatesConfig";
 

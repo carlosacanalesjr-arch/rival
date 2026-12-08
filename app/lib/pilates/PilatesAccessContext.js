@@ -5,6 +5,7 @@ import { supabase } from "@/app/lib/supabase";
 import { useAuth } from "@/app/lib/AuthContext";
 import { isLockedFor } from "@/app/lib/programsData";
 import { getPaymentProvider } from "@/app/lib/pilates/payments";
+import { usePilatesContent } from "@/app/lib/pilates/pilatesStore";
 
 // Who can see Pilates classes right now: the free trial, or a paid entitlement from any store
 // (Stripe on web, RevenueCat for Apple in-app purchases). Which store doesn't matter here; the
@@ -157,6 +158,9 @@ export function PilatesAccessProvider({ children }) {
   else if (remote.error) error = remote.error;
   else access = remote.access;
 
+  // Class content comes from Supabase, readable only with access, so load it once access is known.
+  const content = usePilatesContent(Boolean(access?.hasAccess));
+
   const value = {
     authLoading: initializing,
     locked,
@@ -177,6 +181,9 @@ export function PilatesAccessProvider({ children }) {
     canRestore: getPaymentProvider().canRestore,
     purchasing,
     purchaseMessage,
+    contentReady: content.ready,
+    contentError: content.error,
+    retryContent: content.retry,
   };
 
   return <PilatesAccessContext.Provider value={value}>{children}</PilatesAccessContext.Provider>;
