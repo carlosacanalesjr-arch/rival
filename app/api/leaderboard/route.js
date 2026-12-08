@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 const MAX_LIMIT = 100;
 
-// Global points leaderboard (home widget + /board). Signed-in members only, like challenge
+// Global points leaderboard (home widget + Overall Rankings on the Challenges page). Signed-in members only, like challenge
 // leaderboards. ?limit= caps how many top rows come back; the caller's own row is always
 // returned separately as `me` so it can be pinned when they're outside the top rows.
 export async function GET(request) {

@@ -3,7 +3,7 @@ import { getVerifiedUser } from "@/app/lib/server/auth";
 import {
   getAllParticipants,
   publicParticipation,
-  getPointsTotal,
+  getBalances,
   getUnreadCount,
   finalizeEndedChallenges,
 } from "@/app/lib/server/challengeStore";
@@ -33,8 +33,9 @@ export async function GET(request) {
     for (const p of participants) {
       if (p.userId === caller.userId) participations[p.challengeId] = publicParticipation(p);
     }
-    const [points, unread] = await Promise.all([getPointsTotal(caller.userId), getUnreadCount(caller.userId)]);
-    me = { participations, points, unread };
+    const [{ lifetime, spendable }, unread] = await Promise.all([getBalances(caller.userId), getUnreadCount(caller.userId)]);
+    // `points` is the lifetime total (leaderboards, badges); `spendable` is what the Shop can spend.
+    me = { participations, points: lifetime, spendable, unread };
   }
 
   return Response.json({ counts, removed: removed || [], me });

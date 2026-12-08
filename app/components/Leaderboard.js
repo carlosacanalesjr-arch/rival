@@ -19,7 +19,7 @@ export default function Leaderboard() {
             LIVE
           </span>
         </div>
-        <button onClick={() => router.push("/board")} className="text-xs font-semibold text-rival-red">
+        <button onClick={() => router.push("/challenges#overall-rankings")} className="text-xs font-semibold text-rival-red">
           Full board
         </button>
       </div>

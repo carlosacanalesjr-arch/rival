@@ -30,10 +30,10 @@ const items = [
     icon: <path d="M8 4v3M16 4v3M4 9h16M6 4h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" strokeLinecap="round" strokeLinejoin="round" />,
   },
   {
-    key: "board",
-    label: "Board",
-    href: "/board",
-    icon: <path d="M4 21V10M12 21V3M20 21v-7" strokeLinecap="round" strokeLinejoin="round" />,
+    key: "shop",
+    label: "Shop",
+    href: "/shop",
+    icon: <path d="M5 8h14l-1 12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 8Zm4 0V6a3 3 0 0 1 6 0v2" strokeLinecap="round" strokeLinejoin="round" />,
   },
   {
     key: "profile",

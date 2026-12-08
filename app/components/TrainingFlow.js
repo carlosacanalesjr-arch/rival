@@ -8,6 +8,11 @@ import { firePushNotification } from "@/app/lib/notifications";
 import ImageSlot from "@/app/components/ImageSlot";
 import { ExerciseGroup } from "@/app/components/ExerciseBreakdown";
 import { useDayContent, resolveLevelKey } from "@/app/lib/ExerciseContentContext";
+import { useAuth } from "@/app/lib/AuthContext";
+import { useChallenges } from "@/app/lib/ChallengesContext";
+import { authFetch } from "@/app/lib/authFetch";
+import { getInitials } from "@/app/lib/initials";
+import { PROGRAM_COMPLETE_POINTS, PROGRAM_WEEK_POINTS } from "@/app/lib/shop/shopConfig";
 
 function BackIcon() {
   return (
@@ -175,6 +180,8 @@ function WeekPanel({ program, week, onDayToggle }) {
 export default function TrainingFlow({ id }) {
   const router = useRouter();
   const { programs, toggleDayComplete } = usePrograms();
+  const { user } = useAuth();
+  const { refresh: refreshPoints } = useChallenges();
   const program = programs.find((p) => p.id === id);
 
   const scrollRef = useRef(null);
@@ -241,6 +248,27 @@ export default function TrainingFlow({ id }) {
     toastTimer.current = setTimeout(() => setToast(null), 2800);
   };
 
+  // +1 per finished week, +5 for the whole program, each once per account (the server keeps
+  // track, so unchecking and re-checking a day can't earn twice).
+  const awardWeekPoints = async (weekNumber, title, body) => {
+    try {
+      const res = await authFetch("/api/points/program-week", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ programId: program.id, week: weekNumber, name: user.firstName, initials: getInitials(user) }),
+      });
+      if (!res.ok) return;
+      const result = await res.json();
+      const earned = (result.weekAwarded ? PROGRAM_WEEK_POINTS : 0) + (result.programAwarded ? PROGRAM_COMPLETE_POINTS : 0);
+      if (earned > 0) {
+        showToast(title, `${body} +${earned} point${earned === 1 ? "" : "s"}.`);
+        refreshPoints();
+      }
+    } catch (err) {
+      console.error("Couldn't record program points", err);
+    }
+  };
+
   const handleDayToggle = (week, day, totalDays) => {
     const wasComplete = getCompletedDays(program, week.week).includes(day.day);
     const completedCountBefore = getCompletedDays(program, week.week).length;
@@ -252,14 +280,20 @@ export default function TrainingFlow({ id }) {
     const isCurrentWeek = week.week === program.currentWeek;
 
     if (willFinishWeek && isCurrentWeek) {
+      let title;
+      let body;
       if (week.week >= program.duration) {
-        showToast("Program complete! 🏆", `You finished all ${program.duration} weeks of ${program.title}.`);
+        title = "Program complete! 🏆";
+        body = `You finished all ${program.duration} weeks of ${program.title}.`;
         firePushNotification("Program complete! 🏆", `You finished ${program.title}.`);
       } else {
         const nextWeek = week.week + 1;
-        showToast("Week complete!", `Nice work — moving on to Week ${nextWeek}.`);
+        title = "Week complete!";
+        body = `Nice work — moving on to Week ${nextWeek}.`;
         firePushNotification("Week complete!", `Moving on to Week ${nextWeek} of ${program.title}.`);
       }
+      showToast(title, body);
+      if (user) awardWeekPoints(week.week, title, body);
     } else {
       showToast("Nice work!", "Day complete.");
       firePushNotification("Nice work! 💪", "Day complete.");

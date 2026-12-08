@@ -26,6 +26,7 @@ function buildUser(session, profile) {
     createdAt: session.user.created_at,
     isTrainer: computeIsTrainer(email),
     isBusiness: accountType === "business",
+    businessName: session.user.user_metadata?.businessName || "",
   };
 }
 

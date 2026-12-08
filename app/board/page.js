@@ -1,5 +1,6 @@
-import BoardScreen from "@/app/components/BoardScreen";
+import { redirect } from "next/navigation";
 
+// The Board tab became the Shop; the leaderboard moved to the Challenges page.
 export default function BoardPage() {
-  return <BoardScreen />;
+  redirect("/challenges#overall-rankings");
 }

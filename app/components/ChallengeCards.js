@@ -5,6 +5,7 @@ import { useChallenges } from "@/app/lib/ChallengesContext";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import { endsInLabel } from "@/app/lib/challengeDates";
+import CardCarousel from "@/app/components/CardCarousel";
 
 export default function ChallengeCards() {
   const router = useRouter();
@@ -21,7 +22,8 @@ export default function ChallengeCards() {
           See all
         </button>
       </div>
-      <div className="no-scrollbar mt-4 flex gap-4 overflow-x-auto px-4 pb-1">
+      <div className="mt-4">
+        <CardCarousel label="Active challenges">
         {challenges.map((c) => (
           <div
             key={c.id}
@@ -52,6 +54,7 @@ export default function ChallengeCards() {
             </div>
           </div>
         ))}
+        </CardCarousel>
       </div>
     </section>
   );

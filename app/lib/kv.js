@@ -53,3 +53,25 @@ export const notificationsKey = (userId) => `rival:notifications:${userId}`;
 // `${storyId}:${userId}` set once a tagged user has been notified, so re-calling the tag
 // notification endpoint for the same story can't notify them again. Expires after the story does.
 export const storyTagNotifiedKey = (storyId, userId) => `rival:story-tag-notified:${storyId}:${userId}`;
+
+// --- Spendable points + Shop redemptions (see app/lib/server/shopStore.js)
+// POINTS_TOTALS_KEY above is each member's *lifetime* points (leaderboards, badges); shopping never
+// lowers it. These hold the second balance, which redeeming does lower.
+// userId -> integer spendable points. Seeded from the lifetime total the first time it's touched.
+export const POINTS_SPENDABLE_KEY = "rival:points-spendable";
+// userId -> epoch ms of the member's last points activity (earning or redeeming). Spendable points
+// expire after SPENDABLE_INACTIVITY_MONTHS without any.
+export const POINTS_ACTIVITY_KEY = "rival:points-last-activity";
+// userId -> { name, initials } for members who earn points outside challenges (programs), so the
+// leaderboard can still name them.
+export const POINTS_IDENTITY_KEY = "rival:points-identity";
+// `${programId}:w${week}` / `${programId}:complete` fields, one hash per member: what programs
+// have already earned, so each week and each program pays out once.
+export const programAwardsKey = (userId) => `rival:program-awards:${userId}`;
+// code -> redemption record (JSON)
+export const SHOP_CODES_KEY = "rival:shop-codes";
+// code -> "active" | "used" | "refunded". Plain strings, so a status change and its refund can run
+// as one atomic script (see shopStore.js).
+export const SHOP_CODE_STATUS_KEY = "rival:shop-code-status";
+// code -> 1, one hash per member: every code they've redeemed.
+export const shopUserCodesKey = (userId) => `rival:shop-user-codes:${userId}`;
