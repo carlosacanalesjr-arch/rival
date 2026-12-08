@@ -1,11 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import { useRouter } from "next/navigation";
 import ComingSoonScreen from "@/app/components/ComingSoonScreen";
 import { usePilatesAccess, PREVIEW_MODES } from "@/app/lib/pilates/PilatesAccessContext";
 import { PILATES_CLASS_TYPES, PILATES_PRICING, formatPrice } from "@/app/lib/pilates/pilatesConfig";
-import { startPilatesCheckout } from "@/app/lib/pilates/payments";
 import { PilatesHeader } from "@/app/components/pilates/PilatesShared";
 
 function CenteredMessage({ children }) {
@@ -44,25 +42,33 @@ function TrainerPreviewBar() {
   );
 }
 
+// Placeholder until payments are connected: the provider answers "Payments coming soon."
+// (app/lib/pilates/payments/). Restore Purchases only shows where the store supports it (iPhone).
 function SubscribeButton({ label = "Subscribe to continue", className = "" }) {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState(null);
+  const { subscribe, restorePurchases, canRestore, purchasing, purchaseMessage } = usePilatesAccess();
   return (
     <div className={className}>
       <button
-        onClick={async () => {
-          setBusy(true);
-          setMessage(null);
-          const result = await startPilatesCheckout();
-          setBusy(false);
-          if (!result.ok) setMessage(result.message);
-        }}
-        disabled={busy}
+        onClick={subscribe}
+        disabled={purchasing}
         className="w-full rounded-full bg-rival-red py-3 text-sm font-extrabold tracking-wide text-white hover:bg-red-600 disabled:opacity-60"
       >
-        {busy ? "One moment…" : label}
+        {purchasing ? "One moment…" : label}
       </button>
-      {message && <p className="mt-2 text-center text-xs text-muted-2">{message}</p>}
+      {canRestore && (
+        <button
+          onClick={restorePurchases}
+          disabled={purchasing}
+          className="mt-3 w-full text-xs font-semibold text-muted-2 hover:text-foreground-secondary disabled:opacity-60"
+        >
+          Restore Purchases
+        </button>
+      )}
+      {purchaseMessage && (
+        <p role="status" className="mt-2 text-center text-sm font-semibold text-foreground-secondary">
+          {purchaseMessage}
+        </p>
+      )}
     </div>
   );
 }

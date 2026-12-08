@@ -6,9 +6,8 @@
 -- refuses to stamp it twice. Access is worked out by get_pilates_access() with the database's
 -- clock too, so changing the device clock doesn't extend a trial.
 --
--- The subscription columns are for later. When real payments are connected, a payment webhook
--- running on the server with the service role key sets subscription_status / current_period_end
--- (see app/api/pilates/checkout/route.js). Nothing in the app writes them today.
+-- The subscription columns below were placeholders. 20261209000000_pilates_entitlements.sql
+-- removes them and moves paid access to pilates_entitlements (one row per payment provider).
 
 create table if not exists public.pilates_subscriptions (
   user_id                  uuid primary key references auth.users (id) on delete cascade,

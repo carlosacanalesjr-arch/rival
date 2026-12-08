@@ -6,7 +6,7 @@
 // behind under the old slug.
 
 // ---------------------------------------------------------------------------------------------
-// Pricing (placeholders: no real payments are connected yet, see app/lib/pilates/payments.js)
+// Pricing (placeholders: no real payments are connected yet, see app/lib/pilates/payments/)
 // ---------------------------------------------------------------------------------------------
 export const PILATES_PRICING = {
   // The base membership Pilates sits on top of. Shown for context only.
@@ -19,6 +19,19 @@ export const PILATES_PRICING = {
   // to match.
   trialDays: 7,
 };
+
+// Payment settings, used once real payments are connected (see app/lib/pilates/payments/).
+// Until then the Subscribe button just shows PAYMENTS_COMING_SOON_MESSAGE.
+export const PILATES_PAYMENTS = {
+  // Web: the Stripe Price for the add-on (price_...).
+  stripePriceId: "",
+  // iPhone: the RevenueCat entitlement that unlocks Pilates, and the offering it's sold in. The
+  // App Store product itself is attached to that entitlement in the RevenueCat dashboard.
+  revenueCatEntitlementId: "pilates",
+  revenueCatOfferingId: "default",
+};
+
+export const PAYMENTS_COMING_SOON_MESSAGE = "Payments coming soon.";
 
 export function formatPrice(amount, currency = PILATES_PRICING.currency) {
   return new Intl.NumberFormat("en-US", {

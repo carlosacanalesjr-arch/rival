@@ -4,8 +4,12 @@ import { createContext, useCallback, useContext, useEffect, useState, useSyncExt
 import { supabase } from "@/app/lib/supabase";
 import { useAuth } from "@/app/lib/AuthContext";
 import { isLockedFor } from "@/app/lib/programsData";
+import { getPaymentProvider } from "@/app/lib/pilates/payments";
 
-// Who can see Pilates classes right now. Read once when the Pilates section opens
+// Who can see Pilates classes right now: the free trial, or a paid entitlement from any store
+// (Stripe on web, RevenueCat for Apple in-app purchases). Which store doesn't matter here; the
+// database merges them (get_pilates_access). Purchases go through app/lib/pilates/payments/.
+// Read once when the Pilates section opens
 // (app/programs/pilates/layout.js) from get_pilates_access() in Supabase, which works out trial
 // and subscription state with the database's clock (supabase/migrations/20261208000000_pilates_addon.sql).
 //
@@ -58,14 +62,16 @@ function fromServer(data) {
     hasAccess: Boolean(data?.has_access),
     trialEndsAt: data?.trial_ends_at || null,
     daysLeft: data?.status === "trial" ? daysBetween(data.server_now, data.trial_ends_at) : null,
+    // "stripe" | "revenuecat" | null: which store a paid subscription came from.
+    paidVia: data?.paid_via || null,
   };
 }
 
 const PREVIEW_ACCESS = {
-  trainer: { status: "trainer", hasAccess: true, trialEndsAt: null, daysLeft: null },
-  none: { status: "none", hasAccess: false, trialEndsAt: null, daysLeft: null },
-  trial: { status: "trial", hasAccess: true, trialEndsAt: null, daysLeft: 4 },
-  expired: { status: "trial_expired", hasAccess: false, trialEndsAt: null, daysLeft: null },
+  trainer: { status: "trainer", hasAccess: true, trialEndsAt: null, daysLeft: null, paidVia: null },
+  none: { status: "none", hasAccess: false, trialEndsAt: null, daysLeft: null, paidVia: null },
+  trial: { status: "trial", hasAccess: true, trialEndsAt: null, daysLeft: 4, paidVia: null },
+  expired: { status: "trial_expired", hasAccess: false, trialEndsAt: null, daysLeft: null, paidVia: null },
 };
 
 export function PilatesAccessProvider({ children }) {
@@ -121,6 +127,26 @@ export function PilatesAccessProvider({ children }) {
     setRemote({ userId, access: fromServer(data) });
   }, [isTrainer, userId]);
 
+  // Subscribe / Restore Purchases through the store for this platform. On success the access is
+  // re-read from Supabase, which the store's webhook will have updated. (A webhook can land a few
+  // seconds after the purchase; if that turns out to matter, have the provider call a server sync
+  // route before returning ok.) Trainers get the same result as members but nothing is bought.
+  const [purchasing, setPurchasing] = useState(false);
+  const [purchaseMessage, setPurchaseMessage] = useState(null);
+  const runPurchase = useCallback(
+    async (action) => {
+      setPurchaseMessage(null);
+      setPurchasing(true);
+      const result = await action();
+      setPurchasing(false);
+      if (result.ok) reload();
+      else setPurchaseMessage(result.message);
+    },
+    [reload]
+  );
+  const subscribe = useCallback(() => runPurchase(() => getPaymentProvider().purchase()), [runPurchase]);
+  const restorePurchases = useCallback(() => runPurchase(() => getPaymentProvider().restore()), [runPurchase]);
+
   let loading = false;
   let error = null;
   let access = null;
@@ -146,6 +172,11 @@ export function PilatesAccessProvider({ children }) {
     starting,
     startError,
     reload,
+    subscribe,
+    restorePurchases,
+    canRestore: getPaymentProvider().canRestore,
+    purchasing,
+    purchaseMessage,
   };
 
   return <PilatesAccessContext.Provider value={value}>{children}</PilatesAccessContext.Provider>;
