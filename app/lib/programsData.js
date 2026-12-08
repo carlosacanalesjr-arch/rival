@@ -1,3 +1,5 @@
+import { PILATES_LAUNCHED } from "@/app/lib/pilates/pilatesConfig";
+
 // Display order on the Browse tab.
 export const programCategories = [
   "Running",
@@ -34,6 +36,8 @@ export const freeChoiceLevelUpCategories = ["Public Safety Prep"];
 // they're on the way) but can't be opened, enrolled in, or trained — remove a category from
 // this list to launch it.
 export const comingSoonCategories = [
+  // Pilates launches with PILATES_LAUNCHED in app/lib/pilates/pilatesConfig.js.
+  ...(PILATES_LAUNCHED ? [] : ["Pilates"]),
   "HYROX",
   "DEKA",
   "Olympic Weightlifting",

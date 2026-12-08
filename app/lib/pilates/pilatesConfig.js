@@ -6,6 +6,14 @@
 // behind under the old slug.
 
 // ---------------------------------------------------------------------------------------------
+// LAUNCH SWITCH
+// ---------------------------------------------------------------------------------------------
+// false: members see the Pilates card with a "Coming soon" badge and can't open it or start a
+//        trial. Trainer accounts (app/lib/trainerAccess.js) still have full access.
+// true:  live for every signed-in member: 7-day free trial, then the paywall.
+export const PILATES_LAUNCHED = false;
+
+// ---------------------------------------------------------------------------------------------
 // Pricing (placeholders: no real payments are connected yet, see app/lib/pilates/payments/)
 // ---------------------------------------------------------------------------------------------
 export const PILATES_PRICING = {
