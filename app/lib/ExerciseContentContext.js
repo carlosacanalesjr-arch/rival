@@ -103,13 +103,20 @@ function emptyDay() {
 // `levelOverride` lets the admin editor pass an explicit level from its route instead of
 // relying on the athlete's enrolledLevel.
 export function useDayContent(program, week, day, baseDay, levelOverride) {
-  const ctx = useContext(ExerciseContentContext);
-  if (!ctx) {
-    throw new Error("useDayContent must be used within an ExerciseContentProvider");
-  }
-
   const levelKey = resolveLevelKey(program, levelOverride);
   const key = buildDayKey(program.id, levelKey, week, day);
+  return { ...useContentEntry(key, baseDay), levelKey };
+}
+
+// Same read/write API for any content entry addressed by its own key. Pilates classes use
+// this directly (key from pilatesClassKey); their entries also carry `focus` and `equipment`,
+// which setDay/mutateSection keep because they spread the whole entry.
+export function useContentEntry(key, baseDay) {
+  const ctx = useContext(ExerciseContentContext);
+  if (!ctx) {
+    throw new Error("useContentEntry must be used within an ExerciseContentProvider");
+  }
+
   const override = ctx.getDayOverride(key);
   const content = override || baseDay || emptyDay();
 
@@ -134,7 +141,6 @@ export function useDayContent(program, week, day, baseDay, levelOverride) {
   return {
     content,
     isOverridden: Boolean(override),
-    levelKey,
     key,
     setDay,
     resetDay,

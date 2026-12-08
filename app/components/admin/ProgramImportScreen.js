@@ -22,7 +22,9 @@ function slugify(name) {
 
 export default function ProgramImportScreen() {
   const router = useRouter();
-  const { programs, createProgram, overwriteProgramWeeks } = usePrograms();
+  const { programs: allPrograms, createProgram, overwriteProgramWeeks } = usePrograms();
+  // Pilates is organized by class type, not weeks, so it can't be a spreadsheet target.
+  const programs = allPrograms.filter((p) => p.kind !== "pilates");
   const { user } = useAuth();
 
   const [mode, setMode] = useState("create"); // "create" | "update"
