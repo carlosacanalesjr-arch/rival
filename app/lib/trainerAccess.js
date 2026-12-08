@@ -2,6 +2,9 @@
 // importable from both AuthContext.js (client, for showing admin UI) and app/lib/server/auth.js
 // (server). Server routes only ever check this against the email in the caller's *verified*
 // Supabase token, so claiming an admin email from the client doesn't grant access.
+//
+// The database has its own copy for Pilates content permissions: public.app_trainers
+// (supabase/migrations/20261210000000_pilates_content.sql). Add or remove a trainer in both.
 const TRAINER_EMAILS = new Set(["carlosa.canalesjr@gmail.com"]);
 
 export function isTrainerEmail(email) {

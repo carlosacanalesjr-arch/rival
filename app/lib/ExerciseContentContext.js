@@ -1,6 +1,12 @@
 "use client";
 
 import { createContext, useContext, useSyncExternalStore } from "react";
+import {
+  isPilatesContentKey,
+  usePilatesStoreState,
+  saveClassContent,
+  deleteClassContent,
+} from "@/app/lib/pilates/pilatesStore";
 
 // Persisted overlay for trainer-authored day/exercise content, layered on top of the
 // placeholder scaffolding in programsData.js at render time. Follows the same
@@ -110,18 +116,23 @@ export function useDayContent(program, week, day, baseDay, levelOverride) {
 
 // Same read/write API for any content entry addressed by its own key. Pilates classes use
 // this directly (key from pilatesClassKey); their entries also carry `focus` and `equipment`,
-// which setDay/mutateSection keep because they spread the whole entry.
+// which setDay/mutateSection keep because they spread the whole entry. Pilates entries are
+// stored in Supabase instead of localStorage, so members see them (app/lib/pilates/pilatesStore.js).
 export function useContentEntry(key, baseDay) {
   const ctx = useContext(ExerciseContentContext);
+  const pilates = usePilatesStoreState();
   if (!ctx) {
     throw new Error("useContentEntry must be used within an ExerciseContentProvider");
   }
 
-  const override = ctx.getDayOverride(key);
+  const remote = isPilatesContentKey(key);
+  const override = remote ? pilates.content[key] : ctx.getDayOverride(key);
   const content = override || baseDay || emptyDay();
 
-  const setDay = (nextDayContent) => ctx.setDayOverride(key, nextDayContent);
-  const resetDay = () => ctx.clearDayOverride(key);
+  const setDay = remote
+    ? (nextDayContent) => saveClassContent(key, { ...nextDayContent, updatedAt: new Date().toISOString() })
+    : (nextDayContent) => ctx.setDayOverride(key, nextDayContent);
+  const resetDay = remote ? () => deleteClassContent(key) : () => ctx.clearDayOverride(key);
 
   const mutateSection = (section, updater) => {
     const current = override || baseDay || emptyDay();

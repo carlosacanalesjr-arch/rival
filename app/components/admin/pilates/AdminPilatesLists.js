@@ -1,11 +1,72 @@
 "use client";
 
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContentEntry } from "@/app/lib/ExerciseContentContext";
 import { PILATES_CLASS_TYPES, PILATES_PRICING, getClassType, formatPrice } from "@/app/lib/pilates/pilatesConfig";
 import { buildBaseClass, classNumbers, pilatesClassKey } from "@/app/lib/pilates/pilatesContent";
 import { BackIcon } from "@/app/components/admin/AdminIcons";
+import { findLocalPilatesData, uploadLocalPilatesData } from "@/app/lib/pilates/pilatesStore";
+
+// "contentCount,mediaCount" for Pilates edits still saved in this browser (from before content
+// moved to Supabase). A string so useSyncExternalStore gets a stable snapshot.
+function readLocalCounts() {
+  const { content, media } = findLocalPilatesData();
+  return `${content.length},${media.length}`;
+}
+function subscribeStorage(cb) {
+  window.addEventListener("storage", cb);
+  return () => window.removeEventListener("storage", cb);
+}
+
+// One-time move of Pilates content entered before it was stored in Supabase. Hidden once there's
+// nothing left in this browser.
+function LocalContentImport() {
+  const counts = useSyncExternalStore(subscribeStorage, readLocalCounts, () => "0,0");
+  const [contentCount, mediaCount] = counts.split(",").map(Number);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+
+  if (contentCount + mediaCount === 0 && !result) return null;
+
+  if (result) {
+    return (
+      <div className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-foreground-secondary">
+        Uploaded {result.uploaded} item{result.uploaded === 1 ? "" : "s"}
+        {result.skipped > 0 && `, skipped ${result.skipped} already in Supabase`}
+        {result.failed > 0 && `, ${result.failed} failed (try again)`}.
+        {result.failed > 0 && (
+          <button onClick={() => setResult(null)} className="ml-2 font-bold text-rival-red">
+            Retry
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
+      <p className="text-xs font-bold text-amber-400">Content saved only in this browser</p>
+      <p className="mt-1 text-xs text-muted">
+        {contentCount} class{contentCount === 1 ? "" : "es"} and {mediaCount} video link/image
+        {mediaCount === 1 ? "" : "s"} were entered before Pilates content moved to Supabase. Members can&apos;t see
+        them until they&apos;re uploaded. Anything Supabase already has is left as is.
+      </p>
+      <button
+        onClick={async () => {
+          setBusy(true);
+          setResult(await uploadLocalPilatesData());
+          setBusy(false);
+        }}
+        disabled={busy}
+        className="mt-2 rounded-full bg-rival-red px-3.5 py-1.5 text-xs font-bold text-white disabled:opacity-60"
+      >
+        {busy ? "Uploading…" : "Upload to Supabase"}
+      </button>
+    </div>
+  );
+}
 
 // /admin/pilates: the class types. Pilates has no levels or weeks, so this replaces the usual
 // level -> week -> day steps with class type -> class.
@@ -29,6 +90,8 @@ export function AdminPilatesHome() {
         </Link>
       </div>
 
+      <LocalContentImport />
+
       <div className="mt-4 grid grid-cols-2 gap-2">
         {PILATES_CLASS_TYPES.map((t) => (
           <Link
@@ -48,6 +111,10 @@ export function AdminPilatesHome() {
         <p>
           <span className="font-bold text-foreground-secondary">Class types and class counts</span> are set in{" "}
           <code className="text-foreground-secondary">app/lib/pilates/pilatesConfig.js</code>.
+        </p>
+        <p className="mt-1.5">
+          <span className="font-bold text-foreground-secondary">Class content</span> (titles, focus, equipment,
+          exercises, videos, images) saves to Supabase as you edit, and members see it right away.
         </p>
         <p className="mt-1.5">
           <span className="font-bold text-foreground-secondary">Add-on price:</span>{" "}
