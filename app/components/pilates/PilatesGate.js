@@ -204,6 +204,12 @@ export default function PilatesGate({ children }) {
 
   if (loading) return loadingScreen;
 
+  // The database's own launch switch is still off (supabase/migrations/20261211000000_pilates_launch_gate.sql),
+  // even though the app's PILATES_LAUNCHED is on.
+  if (access?.status === "not_launched") {
+    return <ComingSoonScreen title="Pilates" category="Pilates" />;
+  }
+
   if (error) {
     return (
       <CenteredMessage>

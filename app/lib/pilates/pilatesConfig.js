@@ -11,6 +11,10 @@
 // false: members see the Pilates card with a "Coming soon" badge and can't open it or start a
 //        trial. Trainer accounts (app/lib/trainerAccess.js) still have full access.
 // true:  live for every signed-in member: 7-day free trial, then the paywall.
+//
+// The database has its own switch, which blocks trials and class content until it's on too. Run
+// this in the Supabase SQL Editor when you launch (see 20261211000000_pilates_launch_gate.sql):
+//   update public.app_settings set value = 'true' where key = 'pilates_launched';
 export const PILATES_LAUNCHED = false;
 
 // ---------------------------------------------------------------------------------------------
