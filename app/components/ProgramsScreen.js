@@ -473,7 +473,7 @@ export default function ProgramsScreen() {
           <div className="space-y-3 p-4">
             {programCategories.map((category) => {
               const categoryPrograms = programs.filter((p) => p.category === category);
-              // Coming-soon categories show even with no programs yet (e.g. Pilates).
+              // Coming-soon categories show even with no programs yet.
               if (categoryPrograms.length === 0 && !isComingSoon(category)) return null;
               return (
                 <CategoryDropdown
