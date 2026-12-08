@@ -34,7 +34,6 @@ export const freeChoiceLevelUpCategories = ["Public Safety Prep"];
 // they're on the way) but can't be opened, enrolled in, or trained — remove a category from
 // this list to launch it.
 export const comingSoonCategories = [
-  "Pilates",
   "HYROX",
   "DEKA",
   "Olympic Weightlifting",
