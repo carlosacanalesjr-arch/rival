@@ -47,6 +47,17 @@ export function isComingSoon(programOrCategory) {
   return comingSoonCategories.includes(category);
 }
 
+// Coming-soon categories a trainer/admin can still open, to review and add content before
+// launch. Everyone else sees the Coming Soon badge.
+export const trainerPreviewCategories = ["Pilates"];
+
+// isComingSoon, but false for a trainer previewing one of trainerPreviewCategories.
+export function isLockedFor(programOrCategory, isTrainer) {
+  const category = typeof programOrCategory === "string" ? programOrCategory : programOrCategory?.category;
+  if (!comingSoonCategories.includes(category)) return false;
+  return !(isTrainer && trainerPreviewCategories.includes(category));
+}
+
 // Generic placeholder day/exercise scaffolding, reused across not-yet-programmed weeks so
 // the image/video slots in the app have exercises to attach to before real programming is
 // written. Names are generic stand-ins, not real CPAT/PT-test content. Every week below
@@ -61,6 +72,30 @@ const PLACEHOLDER_TRAINING_DAYS = [1, 2, 3, 4].map((day) => ({
 }));
 
 export const programs = [
+  // Pilates isn't week-based: it opens its own class-type pages (app/programs/pilates/*), and
+  // its class types live in app/lib/pilates/pilatesConfig.js. `kind: "pilates"` marks it so
+  // the week-based screens (spreadsheet importer, etc.) leave it alone.
+  {
+    id: "pilates",
+    kind: "pilates",
+    title: "Pilates Studio",
+    category: "Pilates",
+    duration: 0,
+    shortDescription: "Mat, Reformer, Sculpt, Barre and more. Pick a class type and press play.",
+    fullDescription:
+      "On-demand Pilates classes split by class type instead of levels. Every class has a follow-along video, today's focus, the equipment you'll need, and the full exercise list.",
+    coach: {
+      name: "Carlos Canales",
+      initials: "CC",
+      title: "Personal Trainer",
+      bio: "Certified personal trainer. Classes built for strength, control, and mobility.",
+    },
+    enrolledCount: 0,
+    sessionsPerWeek: "Any time",
+    joined: false,
+    currentWeek: 0,
+    weeks: [],
+  },
   {
     id: "p1",
     title: "HYROX Beginner",

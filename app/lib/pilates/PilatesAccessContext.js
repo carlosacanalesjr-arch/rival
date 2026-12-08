@@ -1,0 +1,158 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { supabase } from "@/app/lib/supabase";
+import { useAuth } from "@/app/lib/AuthContext";
+import { isLockedFor } from "@/app/lib/programsData";
+
+// Who can see Pilates classes right now. Read once when the Pilates section opens
+// (app/programs/pilates/layout.js) from get_pilates_access() in Supabase, which works out trial
+// and subscription state with the database's clock (supabase/migrations/20261208000000_pilates_addon.sql).
+//
+// Trainers always have full access. They can also preview what a member sees (no trial yet,
+// mid-trial, trial over) without touching their own row: see PREVIEW_MODES.
+
+const PilatesAccessContext = createContext(null);
+
+// ---- Trainer preview mode, kept in sessionStorage so it survives moving between Pilates pages.
+export const PREVIEW_MODES = [
+  { key: "trainer", label: "Trainer" },
+  { key: "none", label: "No trial" },
+  { key: "trial", label: "In trial" },
+  { key: "expired", label: "Trial over" },
+];
+const PREVIEW_KEY = "rival_pilates_preview_v1";
+const previewListeners = new Set();
+
+function readPreview() {
+  try {
+    const v = sessionStorage.getItem(PREVIEW_KEY);
+    return PREVIEW_MODES.some((m) => m.key === v) ? v : "trainer";
+  } catch {
+    return "trainer";
+  }
+}
+function subscribePreview(cb) {
+  previewListeners.add(cb);
+  return () => previewListeners.delete(cb);
+}
+function writePreview(mode) {
+  try {
+    sessionStorage.setItem(PREVIEW_KEY, mode);
+  } catch {
+    // Unavailable storage: the mode just resets on the next page.
+  }
+  previewListeners.forEach((cb) => cb());
+}
+
+// Whole days left, rounded up, from two server timestamps (so the device clock doesn't matter).
+function daysBetween(fromIso, toIso) {
+  if (!fromIso || !toIso) return null;
+  const ms = new Date(toIso).getTime() - new Date(fromIso).getTime();
+  return Math.max(0, Math.ceil(ms / 86400000));
+}
+
+function fromServer(data) {
+  return {
+    status: data?.status || "none",
+    hasAccess: Boolean(data?.has_access),
+    trialEndsAt: data?.trial_ends_at || null,
+    daysLeft: data?.status === "trial" ? daysBetween(data.server_now, data.trial_ends_at) : null,
+  };
+}
+
+const PREVIEW_ACCESS = {
+  trainer: { status: "trainer", hasAccess: true, trialEndsAt: null, daysLeft: null },
+  none: { status: "none", hasAccess: false, trialEndsAt: null, daysLeft: null },
+  trial: { status: "trial", hasAccess: true, trialEndsAt: null, daysLeft: 4 },
+  expired: { status: "trial_expired", hasAccess: false, trialEndsAt: null, daysLeft: null },
+};
+
+export function PilatesAccessProvider({ children }) {
+  const { user, initializing } = useAuth();
+  const isTrainer = Boolean(user?.isTrainer);
+  const userId = user?.id || null;
+  // While Pilates is still Coming Soon, members never get past the Coming Soon screen, so there's
+  // nothing to look up.
+  const locked = isLockedFor("Pilates", isTrainer);
+
+  const previewMode = useSyncExternalStore(subscribePreview, readPreview, () => "trainer");
+
+  // { userId, access } or { userId, error } once loaded for the signed-in user.
+  const [remote, setRemote] = useState(null);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState(null);
+  const [reloadCount, setReloadCount] = useState(0);
+
+  useEffect(() => {
+    if (!userId || isTrainer || locked) return;
+    let cancelled = false;
+    supabase.rpc("get_pilates_access").then(({ data, error }) => {
+      if (cancelled) return;
+      if (error) {
+        console.error("Couldn't load Pilates access", error);
+        setRemote({ userId, error: "We couldn't check your Pilates access." });
+      } else {
+        setRemote({ userId, access: fromServer(data) });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, isTrainer, locked, reloadCount]);
+
+  const reload = useCallback(() => setReloadCount((n) => n + 1), []);
+
+  const startTrial = useCallback(async () => {
+    setStartError(null);
+    if (isTrainer) {
+      // Preview only: nothing is written for the trainer's own account.
+      writePreview("trial");
+      return;
+    }
+    setStarting(true);
+    const { data, error } = await supabase.rpc("start_pilates_trial");
+    setStarting(false);
+    if (error) {
+      console.error("Couldn't start Pilates trial", error);
+      setStartError("We couldn't start your trial. Please try again.");
+      return;
+    }
+    setRemote({ userId, access: fromServer(data) });
+  }, [isTrainer, userId]);
+
+  let loading = false;
+  let error = null;
+  let access = null;
+  if (initializing) loading = true;
+  else if (!userId || locked) access = null;
+  else if (isTrainer) access = PREVIEW_ACCESS[previewMode];
+  else if (remote?.userId !== userId) loading = true;
+  else if (remote.error) error = remote.error;
+  else access = remote.access;
+
+  const value = {
+    authLoading: initializing,
+    locked,
+    loading,
+    error,
+    signedIn: Boolean(userId),
+    isTrainer,
+    access,
+    previewMode,
+    isPreview: isTrainer && previewMode !== "trainer",
+    setPreviewMode: writePreview,
+    startTrial,
+    starting,
+    startError,
+    reload,
+  };
+
+  return <PilatesAccessContext.Provider value={value}>{children}</PilatesAccessContext.Provider>;
+}
+
+export function usePilatesAccess() {
+  const ctx = useContext(PilatesAccessContext);
+  if (!ctx) throw new Error("usePilatesAccess must be used within a PilatesAccessProvider");
+  return ctx;
+}

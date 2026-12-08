@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
 import { usePrograms } from "@/app/lib/ProgramsContext";
+import { useAuth } from "@/app/lib/AuthContext";
 import {
   programCategories,
   categoryDescriptions,
@@ -13,6 +14,7 @@ import {
   getEnrollmentStatus,
   getCompletionAction,
   isComingSoon,
+  isLockedFor,
 } from "@/app/lib/programsData";
 import { LEVEL_STYLES, LevelSelector, FocusSelector } from "@/app/components/LevelFocusSelectors";
 import ImageSlot from "@/app/components/ImageSlot";
@@ -173,7 +175,13 @@ function ProgramCard({ program, onOpen, onChangeLevel, onChangeFocus, allProgram
       {/* Skipped when the LevelBadge above is already showing "{level} · Completed ✓" —
           otherwise the card ends up with two separate "Completed" pills saying the same
           thing, one with the level and one without. */}
-      {!levelBadgeShown && (
+      {program.kind === "pilates" ? (
+        <div className="mt-3 flex items-center justify-end">
+          <span className="flex items-center gap-1 rounded-full bg-rival-red px-4 py-1.5 text-xs font-bold text-white">
+            View classes <span aria-hidden>→</span>
+          </span>
+        </div>
+      ) : !levelBadgeShown && (
         <div className="mt-3 flex items-center justify-end">
           <EnrollButton
             status={badgeStatus}
@@ -276,6 +284,7 @@ function MyProgramRow({ program, onOpen, allPrograms, onCompletionAction }) {
 
 function CategoryDropdown({
   category,
+  isTrainer,
   programsInCategory,
   isOpen,
   onToggle,
@@ -286,8 +295,11 @@ function CategoryDropdown({
   onCompletionAction,
 }) {
   // Coming-soon categories still show their header (so athletes see what's on the way) but
-  // don't expand — there's nothing enrollable inside yet.
-  const comingSoon = isComingSoon(category);
+  // don't expand — there's nothing enrollable inside yet. A trainer can open the ones in
+  // trainerPreviewCategories (Pilates) to review them; the badge stays so it's clear they
+  // aren't live yet.
+  const comingSoon = isLockedFor(category, isTrainer);
+  const trainerPreview = !comingSoon && isComingSoon(category);
   const handleToggle = comingSoon ? () => {} : onToggle;
 
   return (
@@ -342,6 +354,12 @@ function CategoryDropdown({
               Coming soon
             </span>
           ) : (
+            <div className="flex shrink-0 items-center gap-2">
+            {trainerPreview && (
+              <span className="rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[11px] font-bold text-white">
+                Coming soon · Trainer preview
+              </span>
+            )}
             <svg
               width="18"
               height="18"
@@ -353,6 +371,7 @@ function CategoryDropdown({
             >
               <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
+            </div>
           )}
         </div>
       </div>
@@ -381,6 +400,8 @@ const TABS = ["Browse", "My Programs"];
 export default function ProgramsScreen() {
   const router = useRouter();
   const { programs, updateEnrolledLevel, updateEnrolledFocus, levelUpProgram, continueProgram } = usePrograms();
+  const { user } = useAuth();
+  const isTrainer = Boolean(user?.isTrainer);
   const [activeTab, setActiveTab] = useState("Browse");
   const [openCategories, setOpenCategories] = useState(() => new Set());
 
@@ -458,6 +479,7 @@ export default function ProgramsScreen() {
                 <CategoryDropdown
                   key={category}
                   category={category}
+                  isTrainer={isTrainer}
                   programsInCategory={categoryPrograms}
                   isOpen={openCategories.has(category)}
                   onToggle={() => toggleCategory(category)}

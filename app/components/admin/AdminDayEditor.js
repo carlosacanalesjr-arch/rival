@@ -10,7 +10,7 @@ import VideoLinkField from "@/app/components/VideoLinkField";
 import ExerciseRowForm from "@/app/components/admin/ExerciseRowForm";
 import { BackIcon } from "@/app/components/admin/AdminIcons";
 
-const SECTIONS = [
+export const SECTIONS = [
   { key: "warmup", title: "Warm-Up" },
   { key: "exercises", title: "Exercises" },
   { key: "cooldown", title: "Cooldown" },
@@ -18,18 +18,18 @@ const SECTIONS = [
 
 // Explicit-save field, matching ExerciseRowForm's pattern — typing only updates local
 // draft state; nothing is written to the persisted override until Save is clicked.
-function DayLabelField({ label, onSave }) {
+export function DayLabelField({ label, onSave, title = "Day label", placeholder = "Optional day label" }) {
   const [value, setValue] = useState(label || "");
   const dirty = value !== (label || "");
 
   return (
     <div className="mt-3">
-      <label className="text-xs font-bold uppercase tracking-wide text-muted-2">Day label</label>
+      <label className="text-xs font-bold uppercase tracking-wide text-muted-2">{title}</label>
       <div className="mt-1 flex items-center gap-2">
         <input
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder="Optional day label"
+          placeholder={placeholder}
           className="min-w-0 flex-1 rounded-lg border border-border-subtle bg-surface px-2 py-1.5 text-sm text-foreground outline-none focus:border-rival-red"
         />
         {dirty && (
@@ -42,7 +42,7 @@ function DayLabelField({ label, onSave }) {
   );
 }
 
-function ExerciseSectionEditor({
+export function ExerciseSectionEditor({
   title,
   items,
   mediaKeyPrefix,
