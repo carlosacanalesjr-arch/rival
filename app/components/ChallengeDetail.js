@@ -818,7 +818,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
               {[
                 ["Join", "+1"],
                 [runningGoal ? "Log your first run" : "Submit a photo-backed result", "+1"],
-                ["Finish 1st / 2nd / 3rd", "+15 / +10 / +5"],
+                [runningGoal ? "Finish 1st / 2nd / 3rd and reach the goal" : "Finish 1st / 2nd / 3rd", "+15 / +10 / +5"],
               ].map(([label, value]) => (
                 <li key={label} className="flex items-center justify-between gap-4 px-4 py-3">
                   <span>{label}</span>
@@ -827,7 +827,9 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
               ))}
             </ul>
             <p className="mt-3 text-meta text-muted-2">
-              Placement bonuses are awarded when the challenge ends. Leaving removes the points you earned here.
+              Placement bonuses are awarded when the challenge ends
+              {runningGoal ? `, only to members who ran at least ${challenge.goalMiles} miles` : ""}. Leaving removes the
+              points you earned here.
             </p>
           </DetailSection>
         </div>

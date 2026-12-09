@@ -28,10 +28,12 @@ export async function GET(request, { params }) {
   const joined = participants.some((p) => p.challengeId === challenge.id && p.userId === caller.userId);
   if (!joined) return Response.json({ error: "Join this challenge to see the leaderboard." }, { status: 403 });
 
-  const entries = buildLeaderboard(challenge, participants, removed).map(({ userId, submittedAt: _s, ...e }) => ({
-    ...e,
-    isSelf: userId === caller.userId,
-    bonus: finalized ? PLACEMENT_BONUS[e.rank] || 0 : 0,
-  }));
+  const entries = buildLeaderboard(challenge, participants, removed).map(
+    ({ userId, submittedAt: _s, bonusEligible = true, ...e }) => ({
+      ...e,
+      isSelf: userId === caller.userId,
+      bonus: finalized && bonusEligible ? PLACEMENT_BONUS[e.rank] || 0 : 0,
+    })
+  );
   return Response.json({ finalized, entries });
 }
