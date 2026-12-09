@@ -17,7 +17,8 @@ import {
   SHOP_LAUNCHED,
   bestAffordableTier,
   canOpenCategory,
-  canSellInShop,
+  canManageProducts,
+  canOpenShopManage,
   canUseShop,
   discountFor,
   formatUsd,
@@ -40,13 +41,13 @@ function CenteredMessage({ children }) {
   return <div className="flex flex-col items-center gap-3 px-6 pt-24 text-center">{children}</div>;
 }
 
-function ManageLink() {
+function ManageLink({ user }) {
   return (
     <Link
       href="/shop/manage"
       className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-xs font-bold text-foreground hover:border-border-strong"
     >
-      Manage products &amp; ads
+      {canManageProducts(user) ? "Manage products & ads" : "Manage ad banners"}
     </Link>
   );
 }
@@ -60,9 +61,9 @@ function ComingSoon({ user }) {
         Soon you&apos;ll trade the points you earn from challenges and programs for discounts from our partners. Keep earning:
         your points will be waiting.
       </p>
-      {canSellInShop(user) && (
+      {canOpenShopManage(user) && (
         <div className="mt-2">
-          <ManageLink />
+          <ManageLink user={user} />
         </div>
       )}
     </CenteredMessage>
@@ -434,7 +435,7 @@ function ShopBody({ user }) {
       )}
       <div className="flex items-center justify-between gap-3 px-4 pt-5">
         <h1 className="text-display text-foreground">Shop</h1>
-        {canSellInShop(user) && <ManageLink />}
+        {canOpenShopManage(user) && <ManageLink user={user} />}
       </div>
       <p className="mt-1 px-4 text-body text-muted">Turn your points into partner discounts.</p>
 

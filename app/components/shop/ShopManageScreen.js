@@ -18,9 +18,25 @@ import {
   saveProduct,
   uploadShopImage,
 } from "@/app/lib/shop/shopData";
-import { DEFAULT_CATEGORY_ID, SHOP_CATEGORIES, canSellInShop, formatUsd, getCategory } from "@/app/lib/shop/shopConfig";
+import {
+  DEFAULT_CATEGORY_ID,
+  SHOP_CATEGORIES,
+  canManageAds,
+  canManageProducts,
+  canOpenShopManage,
+  formatUsd,
+  getCategory,
+} from "@/app/lib/shop/shopConfig";
 
-const SEGMENTS = ["Products", "Ad banner", "Check a code"];
+// Trainer/admin accounts manage products (and check members' codes for them) and ads. Business
+// accounts only upload ad banners: they can't add products to the Shop.
+function segmentsFor(user) {
+  return [
+    ...(canManageProducts(user) ? ["Products"] : []),
+    ...(canManageAds(user) ? ["Ad banner"] : []),
+    ...(canManageProducts(user) ? ["Check a code"] : []),
+  ];
+}
 const inputClass =
   "w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none";
 
@@ -458,19 +474,21 @@ function CodesPanel() {
   );
 }
 
-// /shop/manage: business accounts and trainers add Shop products and home-screen ad banners, and
-// check members' discount codes. Works before the Shop launches, so businesses can stock it.
+// /shop/manage: trainer/admin accounts add Shop products, check members' discount codes and add
+// ad banners. Business accounts add ad banners only.
 export default function ShopManageScreen() {
   const { user, initializing } = useAuth();
-  const [segment, setSegment] = useState(SEGMENTS[0]);
+  const [picked, setPicked] = useState(null);
+  const segments = user ? segmentsFor(user) : [];
+  const segment = segments.includes(picked) ? picked : segments[0];
 
   let body;
   if (initializing) body = <p className="pt-16 text-center text-sm text-muted-2">Loading…</p>;
-  else if (!user || !canSellInShop(user)) {
+  else if (!user || !canOpenShopManage(user)) {
     body = (
       <div className="pt-16 text-center">
         <p className="text-lg font-bold text-foreground">Business accounts only</p>
-        <p className="mt-1 text-sm text-muted-2">Only business accounts can add products and ads.</p>
+        <p className="mt-1 text-sm text-muted-2">Only business accounts can add ad banners.</p>
         <Link href="/shop" className="mt-4 inline-block text-sm font-bold text-rival-red">
           Back to the Shop
         </Link>
@@ -482,11 +500,19 @@ export default function ShopManageScreen() {
         <Link href="/shop" className="text-xs font-bold text-rival-red">
           ← Shop
         </Link>
-        <h1 className="mt-2 text-xl font-extrabold text-foreground">Manage Shop</h1>
-        <p className="mt-1 text-sm text-muted">Products, ad banners, and discount codes.</p>
-        <div className="mt-4">
-          <SegmentedControl options={SEGMENTS} selected={segment} onSelect={setSegment} />
-        </div>
+        <h1 className="mt-2 text-xl font-extrabold text-foreground">
+          {canManageProducts(user) ? "Manage Shop" : "Ad banners"}
+        </h1>
+        <p className="mt-1 text-sm text-muted">
+          {canManageProducts(user)
+            ? "Products, ad banners, and discount codes."
+            : "Promote your business on the home screen. To post a deal, use Explore."}
+        </p>
+        {segments.length > 1 && (
+          <div className="mt-4">
+            <SegmentedControl options={segments} selected={segment} onSelect={setPicked} />
+          </div>
+        )}
         <div className="mt-4">
           {segment === "Products" && <ProductsPanel user={user} />}
           {segment === "Ad banner" && <AdsPanel user={user} />}

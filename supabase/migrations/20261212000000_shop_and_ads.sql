@@ -1,6 +1,10 @@
 -- Shop products, sponsored ad banners, and their images.
 -- Paste this whole file into the Supabase SQL Editor and run it. Safe to run more than once.
 --
+-- NOTE: products are now trainer-only. This file still creates the original rules (business
+-- accounts could add products), so if you re-run it, run 20261214000000_shop_products_trainer_only.sql
+-- right after.
+--
 --   shop_products     products in the Shop tab (image, business, name, price, link)
 --   sponsored_ads     the home-screen ad banner (image, headline, discount text, "Shop now" link)
 --   storage: shop-media  the image files (public bucket; sellers upload into their own folder)

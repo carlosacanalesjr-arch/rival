@@ -16,7 +16,7 @@ export const SHOP_LAUNCHED = true;
 // The chips at the top of the Shop, in this order. Each has its own launch switch:
 //   launched: true   members can open it (once SHOP_LAUNCHED is on too)
 //   launched: false  members see a "Coming Soon" badge and can't open it. Trainer/admin accounts
-//                    can open it, and anyone who can sell can already add products to it.
+//                    can open it and add products to it ahead of launch.
 //
 // To add a category, add a line. `id` is what's saved on each product: lowercase letters, numbers
 // and dashes, at most 40 characters. No SQL is needed. Don't change an id once products use it
@@ -28,7 +28,6 @@ export const SHOP_CATEGORIES = [
   { id: "pilates", label: "Pilates", launched: false },
   // { id: "hyrox", label: "HYROX", launched: false },
   // { id: "public-safety-prep", label: "Public Safety Prep", launched: false },
-  // { id: "partner-deals", label: "Partner Deals", launched: false },
 ];
 
 // Where products go when no category is picked. Products added before categories existed are in
@@ -111,9 +110,20 @@ export function canUseShop(user) {
   return Boolean(user) && (SHOP_LAUNCHED || Boolean(user.isTrainer));
 }
 
-// Who can add products and ads.
-export function canSellInShop(user) {
+// Who can add, edit and remove Shop products (every category): trainer/admin accounts only.
+// The database enforces the same rule (supabase/migrations/20261214000000_shop_products_trainer_only.sql).
+export function canManageProducts(user) {
+  return Boolean(user) && Boolean(user.isTrainer);
+}
+
+// Who can upload home-screen ad banners: business accounts and trainer/admin accounts.
+export function canManageAds(user) {
   return Boolean(user) && (Boolean(user.isTrainer) || Boolean(user.isBusiness));
+}
+
+// Who can open /shop/manage at all.
+export function canOpenShopManage(user) {
+  return canManageProducts(user) || canManageAds(user);
 }
 
 // --- categories ---
