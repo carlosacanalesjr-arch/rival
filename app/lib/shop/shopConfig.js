@@ -24,7 +24,7 @@ export const SHOP_LAUNCHED = true;
 // Points and discounts work the same in every category.
 export const SHOP_CATEGORIES = [
   { id: "kairos-general", label: "Kairos General", launched: true },
-  { id: "running", label: "Running", launched: false },
+  { id: "running", label: "Running", launched: true },
   { id: "pilates", label: "Pilates", launched: false },
   // { id: "hyrox", label: "HYROX", launched: false },
   // { id: "public-safety-prep", label: "Public Safety Prep", launched: false },
