@@ -15,7 +15,7 @@
 // The database has its own switch, which blocks trials and class content until it's on too. Run
 // this in the Supabase SQL Editor when you launch (see 20261211000000_pilates_launch_gate.sql):
 //   update public.app_settings set value = 'true' where key = 'pilates_launched';
-export const PILATES_LAUNCHED = true;
+export const PILATES_LAUNCHED = false;
 
 // ---------------------------------------------------------------------------------------------
 // Pricing (placeholders: no real payments are connected yet, see app/lib/pilates/payments/)
