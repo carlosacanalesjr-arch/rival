@@ -1,4 +1,5 @@
-import { getVerifiedUser } from "@/app/lib/server/auth";
+import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
+import { avatarUrl } from "@/app/lib/avatar";
 import {
   getChallenge,
   getAllParticipants,
@@ -10,6 +11,21 @@ import {
 } from "@/app/lib/server/challengeStore";
 
 export const dynamic = "force-dynamic";
+
+// Profile photo URLs by user id, read as the caller so blocks apply (challenge_profiles in
+// supabase/migrations/20261215000000_profile_photos.sql). Best effort: on any failure the board
+// still loads, with initials.
+async function avatarsByUser(request, userIds) {
+  if (userIds.length === 0) return new Map();
+  try {
+    const { data, error } = await getUserSupabase(request).rpc("challenge_profiles", { ids: userIds });
+    if (error) throw error;
+    return new Map((data || []).map((row) => [row.id, avatarUrl(row.avatar_path)]));
+  } catch (err) {
+    console.error("Couldn't load leaderboard profile photos", err);
+    return new Map();
+  }
+}
 
 // Full ranked leaderboard — only for members who have joined this challenge.
 export async function GET(request, { params }) {
@@ -28,9 +44,12 @@ export async function GET(request, { params }) {
   const joined = participants.some((p) => p.challengeId === challenge.id && p.userId === caller.userId);
   if (!joined) return Response.json({ error: "Join this challenge to see the leaderboard." }, { status: 403 });
 
-  const entries = buildLeaderboard(challenge, participants, removed).map(
+  const board = buildLeaderboard(challenge, participants, removed);
+  const avatars = await avatarsByUser(request, board.filter((e) => e.userId).map((e) => e.userId));
+  const entries = board.map(
     ({ userId, submittedAt: _s, bonusEligible = true, ...e }) => ({
       ...e,
+      avatarUrl: (userId && avatars.get(userId)) || null,
       isSelf: userId === caller.userId,
       bonus: finalized && bonusEligible ? PLACEMENT_BONUS[e.rank] || 0 : 0,
     })

@@ -210,23 +210,31 @@ export async function getUnreadCount(userId) {
 // Seeded athletes (minus any an admin removed, minus the old local "You" placeholder rows) plus
 // every real participant with a non-disqualified result, ranked by score (higher is better);
 // ties go to whoever submitted first, seeded rows first.
+// Running mileage goals also list members who've joined but not logged a run yet, at 0 miles
+// (ties by join time). Every logged run is > 0 miles, so they always rank below anyone with runs,
+// and with no goal reached they never earn a placement bonus (earnsPlacementBonus).
 export function buildLeaderboard(challenge, participants, removedSeedKeys) {
   const seed = challenge.leaderboard
     .filter((e) => !e.isSelf && !removedSeedKeys.has(resultKey(challenge.id, e.id)))
     .map((e) => ({ id: e.id, userId: null, name: e.name, initials: e.initials, score: e.score, submittedAt: "", proof: null }));
 
+  const runningGoal = challenge.kind === "running-goal";
   const real = participants
-    .filter((p) => p.challengeId === challenge.id && p.score != null && !p.disqualified)
-    .map((p) => ({
-      id: realEntryId(p.userId),
-      userId: p.userId,
-      name: p.name,
-      initials: p.initials,
-      score: p.score,
-      submittedAt: p.submittedAt || "",
-      proof: { photoUrl: photoPath(challenge.id, p.userId), verification: p.verification },
-      bonusEligible: earnsPlacementBonus(challenge, p),
-    }));
+    .filter((p) => p.challengeId === challenge.id && (p.score != null || runningGoal) && !p.disqualified)
+    .map((p) => {
+      const hasResult = p.score != null;
+      return {
+        id: realEntryId(p.userId),
+        userId: p.userId,
+        name: p.name,
+        initials: p.initials,
+        score: hasResult ? p.score : 0,
+        submittedAt: (hasResult ? p.submittedAt : p.joinedAt) || "",
+        proof: hasResult ? { photoUrl: photoPath(challenge.id, p.userId), verification: p.verification } : null,
+        noResult: !hasResult, // nothing to flag yet
+        bonusEligible: earnsPlacementBonus(challenge, p),
+      };
+    });
 
   return [...seed, ...real]
     .sort((a, b) => b.score - a.score || a.submittedAt.localeCompare(b.submittedAt))
