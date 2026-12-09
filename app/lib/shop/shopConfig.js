@@ -25,7 +25,7 @@ export const SHOP_LAUNCHED = true;
 export const SHOP_CATEGORIES = [
   { id: "kairos-general", label: "Kairos General", launched: true },
   { id: "running", label: "Running", launched: true },
-  { id: "pilates", label: "Pilates", launched: false },
+  { id: "pilates", label: "Pilates", launched: true },
   // { id: "hyrox", label: "HYROX", launched: false },
   // { id: "public-safety-prep", label: "Public Safety Prep", launched: false },
 ];
