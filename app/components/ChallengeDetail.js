@@ -10,7 +10,13 @@ import { endsInLabel } from "@/app/lib/challengeDates";
 import { useAuth } from "@/app/lib/AuthContext";
 import { submitFlag, useMyFlags } from "@/app/lib/challengeFlags";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
-import { MAX_MILES_PER_RUN, formatMilesProgress } from "@/app/lib/runningGoals";
+import {
+  MAX_MILES_PER_RUN,
+  challengeToday,
+  formatMilesProgress,
+  formatRunDay,
+  isRunningGoalJoinClosed,
+} from "@/app/lib/runningGoals";
 
 // Raw file guard before downsizing; the upload itself is re-encoded to a ≤1600px JPEG below so it
 // fits comfortably in server storage (the result API caps photos at ~1MB).
@@ -131,6 +137,10 @@ function PhotoLightbox({ photoUrl, onClose }) {
 // Also the "Log a Run" screen for running mileage goals (one run's miles + its photo).
 function SubmitResultModal({ challenge, onClose, onSubmit }) {
   const runMode = challenge.kind === "running-goal";
+  // Running goals: the day of the run, any day of the challenge up to today (Central), including
+  // days before the member joined.
+  const lastRunDay = runMode ? [challenge.endDay, challengeToday()].sort()[0] : null;
+  const [runDate, setRunDate] = useState(lastRunDay);
   const [step, setStep] = useState("form"); // "form" | "analyzing" | "result"
   const [value, setValue] = useState("");
   const [photoUrl, setPhotoUrl] = useState(null);
@@ -162,7 +172,8 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
     value.trim().length > 0 &&
     !Number.isNaN(parsed) &&
     Boolean(photoUrl) &&
-    (!runMode || (parsed > 0 && parsed <= MAX_MILES_PER_RUN));
+    (!runMode ||
+      (parsed > 0 && parsed <= MAX_MILES_PER_RUN && Boolean(runDate) && runDate >= challenge.startDay && runDate <= lastRunDay));
 
   const runAnalysis = async (e) => {
     e.preventDefault();
@@ -181,11 +192,15 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
     const entered = parseFloat(value);
     setSaving(true);
     setSaveError(null);
-    const error = await onSubmit(entered, {
-      photoUrl,
-      verification: analysis.verification,
-      detectedValue: analysis.detectedValue,
-    });
+    const error = await onSubmit(
+      entered,
+      {
+        photoUrl,
+        verification: analysis.verification,
+        detectedValue: analysis.detectedValue,
+      },
+      runDate
+    );
     // onSubmit closes the modal on success; on failure it returns the message to show.
     if (error) {
       setSaveError(error);
@@ -228,6 +243,27 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
                 className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
               />
             </div>
+
+            {runMode && (
+              <div>
+                <label className="text-xs font-medium text-muted" htmlFor="run-date">
+                  Day of the run
+                </label>
+                <input
+                  id="run-date"
+                  type="date"
+                  required
+                  min={challenge.startDay}
+                  max={lastRunDay}
+                  value={runDate || ""}
+                  onChange={(e) => setRunDate(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground focus:border-rival-red focus:outline-none"
+                />
+                <p className="mt-0.5 text-meta text-muted-2">
+                  Any day from {formatRunDay(challenge.startDay)} to today counts, even before you joined.
+                </p>
+              </div>
+            )}
 
             <div>
               <p className="text-xs font-medium text-muted">
@@ -453,7 +489,7 @@ function FlagResultModal({ challenge, entry, onClose, onFlagged }) {
   );
 }
 
-function LeaveChallengeModal({ pointsEarned, onCancel, onLeave }) {
+function LeaveChallengeModal({ pointsEarned, rejoinNote, onCancel, onLeave }) {
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState(null);
   const handleLeave = async () => {
@@ -482,7 +518,7 @@ function LeaveChallengeModal({ pointsEarned, onCancel, onLeave }) {
         </h3>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           Are you sure you want to leave this challenge? Your progress and any submitted results for this challenge
-          will be removed.
+          will be removed.{rejoinNote ? ` ${rejoinNote}` : ""}
         </p>
         {pointsEarned > 0 && (
           <p className="mt-2 text-sm font-semibold text-foreground-secondary">
@@ -585,7 +621,7 @@ function RunningGoalProgress({ challenge, canEdit, onDeleteRun, onViewPhoto }) {
               <span className="min-w-0 flex-1">
                 <span className="block text-body font-semibold text-foreground">{run.miles} mi</span>
                 <span className="block text-meta text-muted-2">
-                  {new Date(run.at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                  {formatRunDay(run.date)}
                 </span>
               </span>
               <StatusPill verification={run.verification} />
@@ -669,9 +705,9 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
 
   const runningGoal = challenge.kind === "running-goal";
 
-  const handleSubmitResult = async (value, proof) => {
+  const handleSubmitResult = async (value, proof, runDate) => {
     if (runningGoal) {
-      const result = await logRun(challenge.id, value, proof);
+      const result = await logRun(challenge.id, value, runDate, proof);
       if (!result.ok) return result.error;
       setShowModal(false);
       showToast(
@@ -756,7 +792,16 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
           )}
 
           <dl className="mt-6 grid grid-cols-2 gap-3">
-            <Fact label="Ends" value={challenge.endDate} sub={endsInLabel(challenge)} accent />
+            {runningGoal ? (
+              <Fact
+                label="Dates"
+                value={challenge.dateRange}
+                sub={challenge.upcoming ? `Starts ${challenge.startLabel}` : endsInLabel(challenge)}
+                accent
+              />
+            ) : (
+              <Fact label="Ends" value={challenge.endDate} sub={endsInLabel(challenge)} accent />
+            )}
             <Fact label="Goal" value={challenge.goal} />
             <Fact label="Prize" value={challenge.prize} />
             <Fact label="Joined" value={challenge.participants.toLocaleString()} />
@@ -797,7 +842,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
               {(runningGoal
                 ? [
                     "After each run, take a screenshot of your watch or running app showing the distance.",
-                    "Tap Log a Run, enter the miles, and attach the screenshot.",
+                    "Tap Log a Run, enter the miles and the day you ran, and attach the screenshot.",
                     `Your runs add up toward ${challenge.goalMiles} miles. Reach it before ${challenge.endDate} ends to earn the completion badge.`,
                   ]
                 : [
@@ -818,9 +863,23 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
 
           <DetailSection title="Rules">
             <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
-              <li>
-                Complete it between {challenge.startDate} and {challenge.endDate}.
-              </li>
+              {runningGoal ? (
+                <>
+                  <li>
+                    Runs from {formatRunDay(challenge.startDay)} 12:00 AM to {formatRunDay(challenge.endDay)} 11:59 PM
+                    Central, the same for everyone.
+                  </li>
+                  <li>
+                    Join by {challenge.joinDeadline}. Runs from any day of the challenge count, even days before you
+                    joined. After that, Join signs you up for{" "}
+                    {challenge.period === "weekly" ? "next week, starting Monday" : "next month, starting on the 1st"}.
+                  </li>
+                </>
+              ) : (
+                <li>
+                  Complete it between {challenge.startDate} and {challenge.endDate}.
+                </li>
+              )}
               <li>
                 {runningGoal
                   ? `Every run you log adds to your total. Ranked by total miles. ${
@@ -961,7 +1020,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             </ul>
           )}
         </section>
-        {challenge.joined && canAct && (
+        {challenge.joined && !challenge.ended && !challenge.disqualified && (
           <div className="mt-10 flex justify-center px-4">
             <button
               onClick={() => setShowLeaveConfirm(true)}
@@ -996,6 +1055,13 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             This challenge ended {challenge.endDate}
             {challenge.myResult?.placement ? ` · You placed #${challenge.myResult.placement}` : ""}
           </p>
+        ) : challenge.joined && challenge.upcoming ? (
+          <div className="flex items-center gap-3">
+            <span className="btn btn-accent-outline pointer-events-none px-4">
+              <CheckIcon size={16} /> Joined
+            </span>
+            <span className="btn btn-secondary pointer-events-none flex-1 text-muted">Starts {challenge.startLabel}</span>
+          </div>
         ) : challenge.joined ? (
           <div className="flex items-center gap-3">
             <span className="btn btn-accent-outline pointer-events-none px-4">
@@ -1008,8 +1074,18 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
         ) : (
           <>
             {joinError && <p className="mb-2 text-center text-meta text-rival-red">{joinError}</p>}
-            <button onClick={handleJoin} disabled={joining || !challenge.open} className="btn btn-primary w-full">
-              {!user ? "Sign In to Join" : joining ? "Joining…" : challenge.open ? "Join Challenge" : "Not Open Yet"}
+            <button onClick={handleJoin} disabled={joining || !challenge.joinable} className="btn btn-primary w-full">
+              {!user
+                ? "Sign In to Join"
+                : joining
+                  ? "Joining…"
+                  : challenge.joinable
+                    ? challenge.upcoming
+                      ? `Join · Starts ${challenge.startLabel}`
+                      : "Join Challenge"
+                    : runningGoal && isRunningGoalJoinClosed(challenge)
+                      ? `Joining Closed ${challenge.joinDeadline}`
+                      : "Not Open Yet"}
             </button>
           </>
         )}
@@ -1035,6 +1111,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
       {showLeaveConfirm && (
         <LeaveChallengeModal
           pointsEarned={challenge.myResult?.pointsEarned ?? 0}
+          rejoinNote={runningGoal && !challenge.joinable ? `Joining closed ${challenge.joinDeadline}, so you can't rejoin.` : null}
           onCancel={() => setShowLeaveConfirm(false)}
           onLeave={handleLeave}
         />

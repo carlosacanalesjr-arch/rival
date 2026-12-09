@@ -2,7 +2,7 @@ import { getVerifiedUser } from "@/app/lib/server/auth";
 import { getChallenge, publicParticipation } from "@/app/lib/server/challengeStore";
 import { deleteRun, logRun, RunError } from "@/app/lib/server/runningGoalStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
-import { MAX_MILES_PER_RUN } from "@/app/lib/runningGoals";
+import { formatRunDay, isValidRunDate, MAX_MILES_PER_RUN } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,10 @@ async function load(request, params) {
   if (!challenge || challenge.kind !== "running-goal") {
     return { response: Response.json({ error: "Challenge not found" }, { status: 404 }) };
   }
-  if (!isChallengeOpen(challenge)) return { response: Response.json({ error: "This challenge has ended." }, { status: 409 }) };
+  if (!isChallengeOpen(challenge)) {
+    const error = Date.now() < challenge.startsAt ? `This challenge starts ${challenge.startLabel}.` : "This challenge has ended.";
+    return { response: Response.json({ error }, { status: 409 }) };
+  }
   return { caller, challenge };
 }
 
@@ -33,8 +36,9 @@ const handled = (fn) =>
     }
   });
 
-// Log a run toward a running goal: { miles, photoUrl, verification, detectedValue }.
-// The first run earns the +1 submission point.
+// Log a run toward a running goal: { miles, date, photoUrl, verification, detectedValue }.
+// `date` (YYYY-MM-DD) is the day the run happened: any day of the challenge window up to today,
+// including days before the member joined. The first run earns the +1 submission point.
 export async function POST(request, { params }) {
   const { response, caller, challenge } = await load(request, params);
   if (response) return response;
@@ -43,6 +47,12 @@ export async function POST(request, { params }) {
   const miles = Number(body.miles);
   if (!Number.isFinite(miles) || miles <= 0 || miles > MAX_MILES_PER_RUN) {
     return Response.json({ error: `Enter the miles for this run (up to ${MAX_MILES_PER_RUN}).` }, { status: 400 });
+  }
+  if (!isValidRunDate(challenge, body.date)) {
+    return Response.json(
+      { error: `Pick the day you ran, between ${formatRunDay(challenge.startDay)} and today.` },
+      { status: 400 }
+    );
   }
   if (typeof body.photoUrl !== "string" || !PHOTO_PATTERN.test(body.photoUrl)) {
     return Response.json({ error: "Attach a PNG, JPEG, WebP, or GIF photo" }, { status: 400 });
@@ -55,7 +65,7 @@ export async function POST(request, { params }) {
 
   return handled(() =>
     withUserLock(caller.userId, async () => {
-      const result = await logRun(challenge, caller.userId, { miles, photoUrl: body.photoUrl, verification, detectedValue });
+      const result = await logRun(challenge, caller.userId, { miles, date: body.date, photoUrl: body.photoUrl, verification, detectedValue });
       return Response.json(
         {
           participation: publicParticipation(result.participant),

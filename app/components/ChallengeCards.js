@@ -11,7 +11,8 @@ import { formatMilesProgress } from "@/app/lib/runningGoals";
 export default function ChallengeCards() {
   const router = useRouter();
   const { challenges: all } = useChallenges();
-  // Running mileage goals show here only once joined, and only while they're running.
+  // Running mileage goals show here only once joined (including next week's / month's, before
+  // they start), until they end.
   const challenges = all.filter((c) => c.kind !== "running-goal" || (c.joined && !c.ended));
 
   return (
@@ -47,7 +48,11 @@ export default function ChallengeCards() {
               </span>
               <div className="min-w-0">
                 <p className="truncate text-subheading text-foreground">{c.title}</p>
-                <p className="text-meta text-muted-2">{endsInLabel(c)}</p>
+                <p className="text-meta text-muted-2">
+                  {c.kind === "running-goal"
+                    ? `${c.dateRange} · ${c.upcoming ? `Starts ${c.startLabel}` : endsInLabel(c)}`
+                    : endsInLabel(c)}
+                </p>
               </div>
             </div>
             <p className="mt-3 line-clamp-2 text-body text-muted">{c.summary}</p>

@@ -16,8 +16,15 @@ import { zonedDate, zonedMidnight } from "@/app/lib/challengeTimeZone";
 export const WEEKLY_GOAL_MILES = [20, 30, 40, 50]; // Monday to Sunday
 export const MONTHLY_GOAL_MILES = [80, 120, 160, 200]; // calendar month
 
-// Weeks start Monday 00:00 and months on the 1st at 00:00 in CHALLENGE_TIME_ZONE
-// (app/lib/challengeTimeZone.js, shared by every challenge).
+// Every week runs Monday 12:00 AM to Sunday 11:59 PM, and every month the 1st 12:00 AM to the last
+// day 11:59 PM, in CHALLENGE_TIME_ZONE (app/lib/challengeTimeZone.js: Central). The window is the
+// same for everyone, whenever they join.
+
+// JOIN GRACE PERIOD: how many days into a week/month members can still join it. Members who join
+// in the grace period can log runs dated any day of the challenge, even days before they joined.
+// After it, Join signs them up for the next week/month instead (it starts the next Monday / 1st).
+export const WEEKLY_JOIN_GRACE_DAYS = 2; // Monday and Tuesday
+export const MONTHLY_JOIN_GRACE_DAYS = 7; // the 1st to the 7th
 
 // Limits on one logged run.
 export const MAX_MILES_PER_RUN = 100;
@@ -36,7 +43,10 @@ function addDays({ y, m, d }, days) {
   return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
 }
 const display = ({ y, m, d }) => `${SHORT_MONTHS[m - 1]} ${d}, ${y}`;
+const shortDay = ({ m, d }) => `${SHORT_MONTHS[m - 1]} ${d}`;
 const isoDay = ({ y, m, d }) => `${y}-${pad(m)}-${pad(d)}`;
+const midnight = (day) => zonedMidnight(day.y, day.m, day.d);
+const lastDayOfMonth = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
 // The Monday starting the week that `day` falls in.
 function weekStart(day) {
@@ -53,6 +63,15 @@ export const isRunningGoalId = (id) => typeof id === "string" && ID_PATTERN.test
 
 function build({ period, miles, start, end }) {
   const weekly = period === "week";
+  // Joining opens when the previous period's grace period ends (so Join can sign up early for
+  // this one) and closes when this one's grace period ends.
+  const graceDays = weekly ? WEEKLY_JOIN_GRACE_DAYS : MONTHLY_JOIN_GRACE_DAYS;
+  const previousStart = weekly
+    ? addDays(start, -7)
+    : start.m === 1
+      ? { y: start.y - 1, m: 12, d: 1 }
+      : { y: start.y, m: start.m - 1, d: 1 };
+  const lastGraceDay = addDays(start, graceDays - 1);
   const id = weekly ? `run-week-${miles}-${isoDay(start)}` : `run-month-${miles}-${start.y}-${pad(start.m)}`;
   const monthName = MONTHS[start.m - 1];
   return {
@@ -60,7 +79,7 @@ function build({ period, miles, start, end }) {
     kind: "running-goal",
     period: weekly ? "weekly" : "monthly",
     goalMiles: miles,
-    title: weekly ? `${miles} Miles This Week` : `${miles} Miles in ${monthName}`,
+    title: weekly ? `${miles} Miles in a Week` : `${miles} Miles in ${monthName}`,
     sub: `Running · ${weekly ? "Weekly" : "Monthly"} goal`,
     category: "Running",
     goal: `${miles} miles`,
@@ -69,17 +88,24 @@ function build({ period, miles, start, end }) {
       ? `Run ${miles} miles between Monday and Sunday. Log every run with its miles and a photo of your watch or app: they add up toward your goal.`
       : `Run ${miles} miles in ${monthName}. Log every run with its miles and a photo of your watch or app: they add up toward your goal.`,
     summary: weekly
-      ? `Run ${miles} miles this week. Every run you log adds up.`
+      ? `Run ${miles} miles from Monday to Sunday. Every run you log adds up.`
       : `Run ${miles} miles in ${monthName}. Every run you log adds up.`,
     startDate: display(start),
     endDate: display(end),
     postedDate: display(start),
     // Exact window in CHALLENGE_TIME_ZONE (challengeDates.js prefers these over the date strings).
-    startsAt: zonedMidnight(start.y, start.m, start.d),
-    endsAt: (() => {
-      const next = addDays(end, 1);
-      return zonedMidnight(next.y, next.m, next.d);
-    })(),
+    startsAt: midnight(start),
+    endsAt: midnight(addDays(end, 1)),
+    // Calendar days (YYYY-MM-DD, Central) a logged run's date must fall between.
+    startDay: isoDay(start),
+    endDay: isoDay(end),
+    // "Dec 7 – Dec 13": shown on the cards.
+    dateRange: `${shortDay(start)} – ${shortDay(end)}`,
+    startLabel: `${weekly ? "Mon, " : ""}${shortDay(start)}`,
+    joinOpensAt: midnight(addDays(previousStart, graceDays)),
+    joinClosesAt: midnight(addDays(start, graceDays)),
+    // The last day members can join, e.g. "Tue, Dec 8".
+    joinDeadline: `${new Date(Date.UTC(lastGraceDay.y, lastGraceDay.m - 1, lastGraceDay.d)).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}, ${shortDay(lastGraceDay)}`,
     prize: `${miles}-mile ${weekly ? "weekly" : "monthly"} completion badge`,
     // Completion badge wording (challengeBadges.js), still clear after the period is over.
     badgeTitle: weekly ? `${miles}-Mile Week` : `${miles}-Mile Month`,
@@ -113,21 +139,70 @@ export function getRunningGoalChallenge(id) {
   const month = Number(m);
   if (month < 1 || month > 12) return null;
   const start = { y: Number(y), m: month, d: 1 };
-  const lastDay = new Date(Date.UTC(start.y, month, 0)).getUTCDate();
-  return build({ period, miles, start, end: { y: start.y, m: month, d: lastDay } });
+  return build({ period, miles, start, end: { y: start.y, m: month, d: lastDayOfMonth(start.y, month) } });
 }
+
+const weekFrom = (monday, miles) => build({ period: "week", miles, start: monday, end: addDays(monday, 6) });
+const monthFrom = (y, m, miles) =>
+  build({ period: "month", miles, start: { y, m, d: 1 }, end: { y, m, d: lastDayOfMonth(y, m) } });
 
 // This week's and this month's challenges, weekly first, each by goal.
 export function currentRunningGoalChallenges(now = Date.now()) {
   const today = zonedDate(now);
   const monday = weekStart(today);
-  const lastDay = new Date(Date.UTC(today.y, today.m, 0)).getUTCDate();
   return [
-    ...WEEKLY_GOAL_MILES.map((miles) => build({ period: "week", miles, start: monday, end: addDays(monday, 6) })),
-    ...MONTHLY_GOAL_MILES.map((miles) =>
-      build({ period: "month", miles, start: { y: today.y, m: today.m, d: 1 }, end: { y: today.y, m: today.m, d: lastDay } })
-    ),
+    ...WEEKLY_GOAL_MILES.map((miles) => weekFrom(monday, miles)),
+    ...MONTHLY_GOAL_MILES.map((miles) => monthFrom(today.y, today.m, miles)),
   ];
+}
+
+// Next week's and next month's challenges (what Join signs up for after the grace period).
+export function nextRunningGoalChallenges(now = Date.now()) {
+  const today = zonedDate(now);
+  const nextMonday = addDays(weekStart(today), 7);
+  const [y, m] = today.m === 12 ? [today.y + 1, 1] : [today.y, today.m + 1];
+  return [
+    ...WEEKLY_GOAL_MILES.map((miles) => weekFrom(nextMonday, miles)),
+    ...MONTHLY_GOAL_MILES.map((miles) => monthFrom(y, m, miles)),
+  ];
+}
+
+// Can members join this running goal now? From the previous period's grace end to its own.
+export function isRunningGoalJoinable(challenge, now = Date.now()) {
+  return now >= challenge.joinOpensAt && now < challenge.joinClosesAt;
+}
+
+// Hasn't started yet (next week's / month's)?
+export const isRunningGoalUpcoming = (challenge, now = Date.now()) => now < challenge.startsAt;
+
+// Grace period over: too late to join.
+export const isRunningGoalJoinClosed = (challenge, now = Date.now()) => now >= challenge.joinClosesAt;
+
+// Today's date (YYYY-MM-DD) in the challenge time zone.
+export const challengeToday = (now = Date.now()) => isoDay(zonedDate(now));
+
+// Can a run dated `date` (YYYY-MM-DD) be logged to this challenge now? Any day inside the
+// challenge window counts (even before the member joined), but not a day that hasn't come yet.
+export function isValidRunDate(challenge, date, now = Date.now()) {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const [y, m, d] = date.split("-").map(Number);
+  if (isoDay(addDays({ y, m, d }, 0)) !== date) return false; // a real calendar day
+  return date >= challenge.startDay && date <= challenge.endDay && date <= challengeToday(now);
+}
+
+// The day a run counts for: its logged date, or (runs logged before dates existed) the Central
+// day it was logged.
+export const runDay = (run) => run.date || isoDay(zonedDate(Date.parse(run.at)));
+
+// "Mon, Dec 7" for a YYYY-MM-DD day.
+export function formatRunDay(date) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 // Miles rounded to hundredths, so 0.1 + 0.2 shows as 0.3.
