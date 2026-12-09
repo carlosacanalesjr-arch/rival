@@ -7,7 +7,8 @@
 // app/lib/server/pointsWallet.js — programs earn too, see app/lib/server/shopStore.js):
 //   +1 for joining a challenge, +1 for the first photo-backed result submitted to it
 //   (resubmitting never earns again). Nothing else while the challenge is open.
-//   When the challenge's end date passes: +15 / +10 / +5 for 1st / 2nd / 3rd.
+//   When the challenge's end date passes: +15 / +10 / +5 for 1st / 2nd / 3rd. Running mileage
+//   goals pay these only to members who reached the goal (see earnsPlacementBonus).
 //   Leaving removes every point earned from that challenge.
 //   A result marked invalid removes every point earned from that challenge, plus 1 penalty
 //   point; if the challenge is already finalized, everyone below moves up and placement
@@ -72,6 +73,13 @@ export function getChallenge(id) {
 export const runPhotoKey = (challengeId, userId, runId) => `${participantKey(challengeId, userId)}:${runId}`;
 export const runPhotoPath = (challengeId, userId, runId) =>
   `/api/challenges/photo/${encodeURIComponent(runPhotoKey(challengeId, userId, runId))}`;
+
+// Running mileage goals pay placement bonuses only to members who reached the goal. Everyone who
+// reached it has more miles than anyone who didn't, so the top 3 who reached it are always the
+// top 3 on the board: a rank stays a rank, it just pays nothing without the goal.
+export function earnsPlacementBonus(challenge, p) {
+  return challenge.kind !== "running-goal" || Boolean(p?.completedAt);
+}
 
 export function earnedPoints(p) {
   const pts = p?.points || {};
@@ -217,6 +225,7 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
       score: p.score,
       submittedAt: p.submittedAt || "",
       proof: { photoUrl: photoPath(challenge.id, p.userId), verification: p.verification },
+      bonusEligible: earnsPlacementBonus(challenge, p),
     }));
 
   return [...seed, ...real]
@@ -274,7 +283,7 @@ async function recomputePlacementsLocked(challenge) {
       const p = await getParticipant(challenge.id, userId);
       if (!p) return;
       const rank = p.disqualified ? null : rankByUser.get(userId) ?? null;
-      const desired = PLACEMENT_BONUS[rank] || 0;
+      const desired = earnsPlacementBonus(challenge, p) ? PLACEMENT_BONUS[rank] || 0 : 0;
       const current = p.points?.placement || 0;
       const placementRank = desired ? rank : null;
       if (desired === current && (p.placementRank ?? null) === placementRank) return;
