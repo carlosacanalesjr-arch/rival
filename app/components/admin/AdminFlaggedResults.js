@@ -65,7 +65,28 @@ function FlaggedResultCard({ result, priorPenalties, onReview }) {
         </div>
       </div>
 
-      {result.photoUrl ? (
+      {result.runs?.length > 0 ? (
+        <div className="mt-3">
+          <p className="text-[10px] font-bold uppercase tracking-wide text-muted-2">
+            {result.runs.length} logged run{result.runs.length === 1 ? "" : "s"}
+          </p>
+          <div className="mt-1.5 grid grid-cols-3 gap-2">
+            {result.runs.map((run) => (
+              <a key={run.photoUrl} href={run.photoUrl} target="_blank" rel="noreferrer" className="block">
+                {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
+                <img
+                  src={run.photoUrl}
+                  alt={`Run of ${run.miles} mi`}
+                  className="aspect-square w-full rounded-lg border border-border-subtle bg-background object-cover"
+                />
+                <span className="mt-0.5 block text-center text-[10px] text-muted-2">
+                  {run.miles} mi · {new Date(run.at).toLocaleDateString()}
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+      ) : result.photoUrl ? (
         <a href={result.photoUrl} target="_blank" rel="noreferrer" className="mt-3 block">
           {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
           <img

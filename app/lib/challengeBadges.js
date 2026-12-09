@@ -67,9 +67,9 @@ export function computeCompletionBadges({ challenges, completedChallengeIds }) {
     badges.push({
       id: `completion-${challenge.id}`,
       iconId: "completion",
-      title: `${challenge.title} — Completed`,
+      title: challenge.badgeTitle || `${challenge.title} — Completed`,
       emoji: "✅",
-      detail: `${challenge.category} · Goal: ${challenge.goal}`,
+      detail: challenge.badgeDetail || `${challenge.category} · Goal: ${challenge.goal}`,
       earned: true,
       kind: "completion",
     });

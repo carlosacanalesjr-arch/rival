@@ -7,6 +7,7 @@ import { getInitials } from "@/app/lib/initials";
 import { authFetch } from "@/app/lib/authFetch";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
+import { currentRunningGoalChallenges, getRunningGoalChallenge } from "@/app/lib/runningGoals";
 
 // Challenge definitions come from mockData.js; everything the signed-in user does with them
 // (join, submit, leave, points) is stored server-side via /api/challenges/* — see
@@ -64,10 +65,24 @@ export function ChallengesProvider({ children }) {
 
   const participations = useMemo(() => serverState.me?.participations || {}, [serverState.me]);
 
+  // Running mileage goals aren't in mockData.js: this week's and month's come from
+  // runningGoals.js, plus any past ones the member took part in (for results and badges).
+  // Recomputed when the server state changes, which also picks up a new week or month.
+  const definitions = useMemo(() => {
+    const current = currentRunningGoalChallenges();
+    const known = new Set([...seedChallenges, ...current].map((c) => c.id));
+    const past = Object.keys(participations)
+      .filter((id) => !known.has(id))
+      .map(getRunningGoalChallenge)
+      .filter(Boolean);
+    return [...seedChallenges, ...current, ...past];
+  }, [participations]);
+
   const challenges = useMemo(() => {
     const removed = new Set(serverState.removed);
-    return seedChallenges.map((c) => {
+    return definitions.map((c) => {
       const mine = participations[c.id] || null;
+      const runningGoal = c.kind === "running-goal";
       return {
         ...c,
         // `leaderboard` here is only the seeded rows (used by athlete profiles); the live,
@@ -76,13 +91,21 @@ export function ChallengesProvider({ children }) {
         joined: Boolean(mine),
         myResult: mine,
         disqualified: Boolean(mine?.disqualified),
-        progress: mine ? (mine.score != null ? 100 : 0) : c.progress,
+        progress: mine
+          ? runningGoal
+            ? Math.min(100, Math.round(((mine.score || 0) / c.goalMiles) * 100))
+            : mine.score != null
+              ? 100
+              : 0
+          : c.progress,
+        // Running goals: reached the goal (the completion badge).
+        completed: runningGoal ? Boolean(mine?.completedAt) && !mine?.disqualified : undefined,
         participants: c.participants + (serverState.counts[c.id] || 0),
         ended: isChallengeEnded(c),
         open: isChallengeOpen(c),
       };
     });
-  }, [participations, serverState.counts, serverState.removed]);
+  }, [definitions, participations, serverState.counts, serverState.removed]);
 
   const applyParticipation = (id, participation, points) => {
     setServerState((prev) => {
@@ -135,6 +158,19 @@ export function ChallengesProvider({ children }) {
     return result;
   };
 
+  // Running goals: log one run ({ miles, photoUrl, verification, detectedValue }) or delete one.
+  const logRun = async (id, miles, proof) => {
+    const result = await callApi(`/api/challenges/${id}/runs`, { method: "POST", body: { miles, ...proof } });
+    if (result.ok) applyParticipation(id, result.participation, result.points);
+    return result;
+  };
+
+  const deleteRun = async (id, runId) => {
+    const result = await callApi(`/api/challenges/${id}/runs?run=${encodeURIComponent(runId)}`, { method: "DELETE" });
+    if (result.ok) applyParticipation(id, result.participation, result.points);
+    return result;
+  };
+
   const markNotificationsRead = () =>
     setServerState((prev) => (prev.me ? { ...prev, me: { ...prev.me, unread: 0 } } : prev));
 
@@ -151,6 +187,8 @@ export function ChallengesProvider({ children }) {
         joinChallenge,
         leaveChallenge,
         submitResult,
+        logRun,
+        deleteRun,
         refresh,
         markNotificationsRead,
       }}

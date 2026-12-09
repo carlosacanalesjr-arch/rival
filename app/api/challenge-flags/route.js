@@ -2,7 +2,7 @@ import { getRedis, CHALLENGE_FLAGS_KEY, INVALID_RESULTS_KEY } from "@/app/lib/kv
 import { getVerifiedUser } from "@/app/lib/server/auth";
 import { withLock, lockedResponse } from "@/app/lib/server/locks";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
-import { getChallenge, getParticipant, userIdFromEntryId, photoPath } from "@/app/lib/server/challengeStore";
+import { getChallenge, getParticipant, userIdFromEntryId, photoPath, runPhotoPath } from "@/app/lib/server/challengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +79,10 @@ export async function POST(request) {
       athleteInitials: p.initials,
       score: p.score,
       photoUrl: photoPath(challengeId, targetUserId),
+      // Running goals: every logged run, so the admin can check each photo.
+      runs: Array.isArray(p.runs)
+        ? p.runs.map((r) => ({ miles: r.miles, at: r.at, photoUrl: runPhotoPath(challengeId, targetUserId, r.id) }))
+        : null,
     };
   } else {
     const seed = challenge.leaderboard.find((e) => e.id === entryId && !e.isSelf);

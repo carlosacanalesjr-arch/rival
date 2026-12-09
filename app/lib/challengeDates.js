@@ -2,6 +2,9 @@
 // Dates are stored as display strings ("Nov 30, 2026"). A challenge is open from the start of its
 // startDate through the END of its endDate (i.e. until midnight starting the next day), in the
 // runtime's local timezone — the server (UTC on Vercel) is the authority for joins/submits.
+// Challenges that carry exact `startsAt` / `endsAt` timestamps (ms) use those instead: the
+// running mileage goals do (app/lib/runningGoals.js), so their weeks and months turn over at
+// midnight in their own time zone for everyone.
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function parseDay(str) {
@@ -10,6 +13,7 @@ function parseDay(str) {
 }
 
 export function challengeEndsAt(challenge) {
+  if (Number.isFinite(challenge.endsAt)) return challenge.endsAt;
   const end = parseDay(challenge.endDate);
   return end == null ? null : end + DAY_MS;
 }
@@ -20,7 +24,7 @@ export function isChallengeEnded(challenge, now = Date.now()) {
 }
 
 export function isChallengeOpen(challenge, now = Date.now()) {
-  const start = parseDay(challenge.startDate);
+  const start = Number.isFinite(challenge.startsAt) ? challenge.startsAt : parseDay(challenge.startDate);
   return (start == null || now >= start) && !isChallengeEnded(challenge, now);
 }
 
