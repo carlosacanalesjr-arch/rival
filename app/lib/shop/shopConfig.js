@@ -49,7 +49,7 @@ export const MAX_DISCOUNT_PER_ORDER = 15;
 
 // One redemption per member per calendar month. The month is counted in this time zone.
 export const REDEMPTIONS_PER_MONTH = 1;
-export const REDEMPTION_TIME_ZONE = "UTC";
+export const REDEMPTION_TIME_ZONE = "America/Chicago"; // Central, like every challenge (challengeTimeZone.js)
 
 // A code expires this many days after it's created. If it's never used, its points go back to
 // the member's spendable balance.
