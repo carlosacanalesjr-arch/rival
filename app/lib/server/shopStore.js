@@ -265,38 +265,3 @@ export async function markCodeUsed(code) {
   await getRedis().hset(SHOP_CODES_KEY, { [record.code]: { ...record, status: undefined, usedAt } });
   return { ...record, status: "used", usedAt };
 }
-
-// --- test reset (trainer accounts only, see app/api/shop/reset-mine) -------------------------
-
-// Puts one member back to how they were before they used the Shop or earned program points:
-//   - takes back the program points they earned (from both balances, floored at 0)
-//   - forgets which program weeks and programs have paid out, so they can earn them again
-//   - deletes every code they redeemed, which also frees this month's redemption
-//   - resets spendable to the (now restored) lifetime total
-// Challenge points and the leaderboard history are left alone.
-export async function resetMemberShopData(userId) {
-  return withUserLock(userId, async () => {
-    const redis = getRedis();
-    const awardsKey = programAwardsKey(userId);
-    const awarded = (await redis.hkeys(awardsKey)) || [];
-    const programPoints = awarded.reduce(
-      (sum, k) => sum + (k.endsWith(":complete") ? PROGRAM_COMPLETE_POINTS : PROGRAM_WEEK_POINTS),
-      0
-    );
-    if (programPoints > 0) await addPoints(userId, -programPoints, { reason: "test_reset_program_points" });
-    await redis.del(awardsKey);
-
-    const codes = (await redis.hkeys(shopUserCodesKey(userId))) || [];
-    if (codes.length > 0) {
-      await redis.hdel(SHOP_CODES_KEY, ...codes);
-      await redis.hdel(SHOP_CODE_STATUS_KEY, ...codes);
-    }
-    await redis.del(shopUserCodesKey(userId));
-
-    // With no spendable value stored, the next read seeds it from the lifetime total.
-    await redis.hdel(POINTS_SPENDABLE_KEY, userId);
-    const { lifetime, spendable } = await getBalances(userId);
-    await logPoints(userId, { reason: "test_reset", delta: 0, codesRemoved: codes.length, programPointsRemoved: programPoints, spendable });
-    return { codesRemoved: codes.length, programPointsRemoved: programPoints, lifetime, spendable };
-  });
-}
