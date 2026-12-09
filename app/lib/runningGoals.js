@@ -1,3 +1,5 @@
+import { zonedDate, zonedMidnight } from "@/app/lib/challengeTimeZone";
+
 // Running mileage-goal challenges: settings and the code that builds each week's and month's
 // challenges. No "use client", so the server (which enforces every rule) and the app share it.
 //
@@ -14,8 +16,8 @@
 export const WEEKLY_GOAL_MILES = [20, 30, 40, 50]; // Monday to Sunday
 export const MONTHLY_GOAL_MILES = [80, 120, 160, 200]; // calendar month
 
-// Weeks start Monday 00:00 and months on the 1st at 00:00 in this time zone.
-export const RUNNING_TIME_ZONE = "America/Denver";
+// Weeks start Monday 00:00 and months on the 1st at 00:00 in CHALLENGE_TIME_ZONE
+// (app/lib/challengeTimeZone.js, shared by every challenge).
 
 // Limits on one logged run.
 export const MAX_MILES_PER_RUN = 100;
@@ -27,44 +29,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const SHORT_MONTHS = MONTHS.map((m) => m.slice(0, 3));
 const pad = (n) => String(n).padStart(2, "0");
-
-// The calendar date (y, m 1-12, d) it is in RUNNING_TIME_ZONE at `ms`.
-function zonedDate(ms) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: RUNNING_TIME_ZONE,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-  })
-    .formatToParts(new Date(ms))
-    .reduce((acc, p) => ({ ...acc, [p.type]: Number(p.value) }), {});
-  return { y: parts.year, m: parts.month, d: parts.day };
-}
-
-// How far RUNNING_TIME_ZONE is ahead of UTC at `ms`, in ms.
-function zoneOffset(ms) {
-  const p = new Intl.DateTimeFormat("en-US", {
-    timeZone: RUNNING_TIME_ZONE,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-  })
-    .formatToParts(new Date(ms))
-    .reduce((acc, x) => ({ ...acc, [x.type]: Number(x.value) }), {});
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000;
-}
-
-// The instant midnight starts on (y, m, d) in RUNNING_TIME_ZONE (DST-safe).
-function zonedMidnight(y, m, d) {
-  const guess = Date.UTC(y, m - 1, d);
-  let at = guess - zoneOffset(guess);
-  at = guess - zoneOffset(at);
-  return at;
-}
 
 // Plain calendar arithmetic on (y, m, d), independent of any time zone.
 function addDays({ y, m, d }, days) {
@@ -110,7 +74,7 @@ function build({ period, miles, start, end }) {
     startDate: display(start),
     endDate: display(end),
     postedDate: display(start),
-    // Exact window in RUNNING_TIME_ZONE (challengeDates.js prefers these over the date strings).
+    // Exact window in CHALLENGE_TIME_ZONE (challengeDates.js prefers these over the date strings).
     startsAt: zonedMidnight(start.y, start.m, start.d),
     endsAt: (() => {
       const next = addDays(end, 1);

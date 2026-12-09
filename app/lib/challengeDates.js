@@ -1,21 +1,32 @@
 // Challenge window helpers, shared by client UI and the /api/challenges routes (no "use client").
-// Dates are stored as display strings ("Nov 30, 2026"). A challenge is open from the start of its
-// startDate through the END of its endDate (i.e. until midnight starting the next day), in the
-// runtime's local timezone — the server (UTC on Vercel) is the authority for joins/submits.
-// Challenges that carry exact `startsAt` / `endsAt` timestamps (ms) use those instead: the
-// running mileage goals do (app/lib/runningGoals.js), so their weeks and months turn over at
-// midnight in their own time zone for everyone.
+// Dates are stored as display strings ("Nov 30, 2026"). A challenge is open from midnight starting
+// its startDate until midnight after its endDate, in CHALLENGE_TIME_ZONE (challengeTimeZone.js),
+// so the server and every member's device agree on it. Challenges that carry exact `startsAt` /
+// `endsAt` timestamps (ms) use those instead: the running mileage goals do (runningGoals.js).
+import { zonedMidnight } from "@/app/lib/challengeTimeZone";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// "Nov 30, 2026" -> the instant that day starts in CHALLENGE_TIME_ZONE, or null.
 function parseDay(str) {
-  const t = new Date(str).getTime();
-  return Number.isNaN(t) ? null : t;
+  const t = new Date(str);
+  if (Number.isNaN(t.getTime())) return null;
+  // Read the calendar date the string names (as parsed in this runtime), then place it in the
+  // challenge time zone.
+  return zonedMidnight(t.getFullYear(), t.getMonth() + 1, t.getDate());
+}
+
+// The instant the day after `str` starts in CHALLENGE_TIME_ZONE, or null (DST-safe: not +24h).
+function parseDayAfter(str) {
+  const t = new Date(str);
+  if (Number.isNaN(t.getTime())) return null;
+  const next = new Date(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate() + 1));
+  return zonedMidnight(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
 }
 
 export function challengeEndsAt(challenge) {
   if (Number.isFinite(challenge.endsAt)) return challenge.endsAt;
-  const end = parseDay(challenge.endDate);
-  return end == null ? null : end + DAY_MS;
+  return parseDayAfter(challenge.endDate);
 }
 
 export function isChallengeEnded(challenge, now = Date.now()) {
