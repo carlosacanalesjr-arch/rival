@@ -430,6 +430,56 @@ function CodesPanel() {
   );
 }
 
+// Trainer accounts only: undo your own Shop testing (codes, program points, spendable balance).
+function ResetMyTestDataPanel() {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
+
+  const reset = async () => {
+    if (
+      !window.confirm(
+        "Reset your own Shop test data? This deletes every code you've redeemed, takes back the program points you've earned, and sets your spendable points back to your lifetime total. Nobody else's account is touched."
+      )
+    )
+      return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await authFetch("/api/shop/reset-mine", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      setMessage(
+        res.ok
+          ? `Done. Removed ${data.codesRemoved} code${data.codesRemoved === 1 ? "" : "s"} and ${data.programPointsRemoved} program point${
+              data.programPointsRemoved === 1 ? "" : "s"
+            }. Lifetime: ${data.lifetime}, spendable: ${data.spendable}.`
+          : data.error || "Something went wrong."
+      );
+    } catch {
+      setMessage("Couldn't reach the server.");
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="mt-8 rounded-2xl border border-dashed border-border-subtle p-4">
+      <p className="text-sm font-extrabold text-foreground">Testing: reset my points and codes</p>
+      <p className="mt-1 text-[11px] text-muted-2">
+        Only trainer accounts see this. It resets your own account: your redeemed codes are deleted (so you can redeem again this
+        month), your program points are taken back (so you can earn them again), and your spendable points go back to your lifetime
+        total. Challenge points are not changed.
+      </p>
+      <button
+        onClick={reset}
+        disabled={busy}
+        className="mt-3 rounded-full border border-rival-red px-4 py-2 text-xs font-bold text-rival-red disabled:opacity-60"
+      >
+        {busy ? "Resetting…" : "Reset my test data"}
+      </button>
+      {message && <p className="mt-2 text-sm font-semibold text-foreground-secondary">{message}</p>}
+    </div>
+  );
+}
+
 // /shop/manage: business accounts and trainers add Shop products and home-screen ad banners, and
 // check members' discount codes. Works before the Shop launches, so businesses can stock it.
 export default function ShopManageScreen() {
@@ -464,6 +514,7 @@ export default function ShopManageScreen() {
           {segment === "Ad banner" && <AdsPanel user={user} />}
           {segment === "Check a code" && <CodesPanel />}
         </div>
+        {user.isTrainer && <ResetMyTestDataPanel />}
       </>
     );
   }
