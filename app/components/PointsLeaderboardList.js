@@ -72,7 +72,7 @@ function Message({ children }) {
   return <p className="px-4 py-6 text-center text-sm text-muted-2">{children}</p>;
 }
 
-// Rows for the global points leaderboard, shared by the home widget and /board. When the
+// Rows for the global points leaderboard, shared by the home widget and the Challenges page's Overall Rankings. When the
 // signed-in member is ranked but outside the rows shown, their own row is pinned underneath.
 export default function PointsLeaderboardList({ board }) {
   const { entries, me, loading, error, signedOut } = board;

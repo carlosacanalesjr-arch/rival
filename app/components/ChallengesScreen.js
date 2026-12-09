@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
-import ScrollFadeRow from "@/app/components/explore/ScrollFadeRow";
+import CardCarousel from "@/app/components/CardCarousel";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
 import { CHALLENGE_CATEGORIES } from "@/app/lib/mockData";
@@ -12,6 +12,7 @@ import FoundationScreen from "@/app/components/FoundationScreen";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
+import OverallRankings from "@/app/components/OverallRankings";
 
 // Single-session "do it once and log it" challenges — everything else (weekly or monthly
 // accumulation toward a distance/volume number, same progress-bar/leaderboard mechanic either
@@ -169,15 +170,15 @@ function ChallengeRow({ title, items, onOpen }) {
           {items.length} {items.length === 1 ? "challenge" : "challenges"}
         </span>
       </div>
-      <div className="mt-4 px-4">
+      <div className="mt-4">
         {items.length > 0 ? (
-          <ScrollFadeRow gapClass="gap-4">
+          <CardCarousel label={title}>
             {items.map((challenge) => (
               <ChallengeCard key={challenge.id} challenge={challenge} onOpen={onOpen} />
             ))}
-          </ScrollFadeRow>
+          </CardCarousel>
         ) : (
-          <div className="flex h-32 items-center justify-center rounded-3xl border border-dashed border-border-subtle text-meta text-muted-2">
+          <div className="mx-4 flex h-32 items-center justify-center rounded-3xl border border-dashed border-border-subtle text-meta text-muted-2">
             Coming soon
           </div>
         )}
@@ -261,6 +262,8 @@ export default function ChallengesScreen() {
             />
           </>
         )}
+
+        <OverallRankings />
       </main>
 
       <BottomNav wide />

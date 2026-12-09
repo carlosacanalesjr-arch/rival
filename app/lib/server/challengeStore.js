@@ -3,7 +3,8 @@
 // mockData.js; everything a real signed-in user does — join, submit, leave, earn/lose points —
 // lives in Redis (keys in app/lib/kv.js).
 //
-// Points rules:
+// Points rules (each change applies to both the lifetime and the spendable balance; see
+// app/lib/server/pointsWallet.js — programs earn too, see app/lib/server/shopStore.js):
 //   +1 for joining a challenge, +1 for the first photo-backed result submitted to it
 //   (resubmitting never earns again). Nothing else while the challenge is open.
 //   When the challenge's end date passes: +15 / +10 / +5 for 1st / 2nd / 3rd.
@@ -14,8 +15,8 @@
 //   Totals never go below 0.
 //
 // Concurrency:
-//   - Points totals change only through ADD_POINTS_SCRIPT, one atomic Lua script that applies a
-//     delta and floors at 0, so simultaneous updates to one user's total can't overwrite each
+//   - Points totals change only through pointsWallet.js's atomic Lua scripts, which apply a
+//     delta and floor at 0, so simultaneous updates to one user's total can't overwrite each
 //     other — even from different challenges.
 //   - Everything that reads then rewrites a participant record (join, submit, leave, invalidate,
 //     placement updates) runs under that user's lock (locks.js). That's what stops a double-tapped
@@ -36,11 +37,13 @@ import {
   notificationsKey,
   pointsSnapshotKey,
   POINTS_SNAPSHOT_INDEX_KEY,
+  POINTS_IDENTITY_KEY,
 } from "@/app/lib/kv";
 import { challenges } from "@/app/lib/mockData";
 import { isChallengeEnded } from "@/app/lib/challengeDates";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
+import { addToBothBalances, readBalances } from "@/app/lib/server/pointsWallet";
 
 export const JOIN_POINTS = 1;
 export const SUBMIT_POINTS = 1;
@@ -115,32 +118,45 @@ export async function getPointsTotal(userId) {
 
 // --- points + notifications -----------------------------------------------------------------
 
-// Atomically: total = max(0, total + delta). Returns { total, applied }.
-const ADD_POINTS_SCRIPT = `
-local cur = tonumber(redis.call("HGET", KEYS[1], ARGV[1])) or 0
-local nxt = cur + tonumber(ARGV[2])
-if nxt < 0 then nxt = 0 end
-redis.call("HSET", KEYS[1], ARGV[1], nxt)
-return {nxt, nxt - cur}`;
-
-// Applies `delta`, flooring the total at 0. Returns { total, applied } where `applied` is what
-// actually changed (e.g. -1 requested at a total of 0 applies 0).
-export async function addPoints(userId, delta, { reason, challenge = null } = {}) {
-  const redis = getRedis();
+// Applies `delta` to both the lifetime and the spendable balance (pointsWallet.js), each floored
+// at 0. Returns { total, applied, spendable } where `total` is the lifetime total and `applied` is
+// what actually changed in it (e.g. -1 requested at a total of 0 applies 0).
+export async function addPoints(userId, delta, { reason, challenge = null, program = null } = {}) {
   await migrateLegacyTotal(userId);
-  const [total, applied] = (await redis.eval(ADD_POINTS_SCRIPT, [POINTS_TOTALS_KEY], [userId, String(delta)])).map(Number);
-  const ledgerKey = pointsLedgerKey(userId);
-  await redis.lpush(ledgerKey, {
+  const { lifetime: total, lifetimeApplied: applied, spendable, spendableApplied, expired } = await addToBothBalances(
+    userId,
+    delta
+  );
+  if (expired > 0) await logPoints(userId, { reason: "spendable_expired", delta: 0, spendableDelta: -expired, total, spendable: 0 });
+  await logPoints(userId, {
     delta,
     applied,
     total,
+    spendableDelta: spendableApplied,
+    spendable,
     reason,
     challengeId: challenge?.id ?? null,
     challengeTitle: challenge?.title ?? null,
-    at: new Date().toISOString(),
+    programId: program?.id ?? null,
+    programTitle: program?.title ?? null,
   });
+  return { total, applied, spendable };
+}
+
+// Appends to the member's points history (newest first, last 200 kept).
+export async function logPoints(userId, entry) {
+  const redis = getRedis();
+  const ledgerKey = pointsLedgerKey(userId);
+  await redis.lpush(ledgerKey, { ...entry, at: new Date().toISOString() });
   await redis.ltrim(ledgerKey, 0, 199);
-  return { total, applied };
+}
+
+// Both balances, after seeding/expiry. Lifetime is what leaderboards show.
+export async function getBalances(userId) {
+  await migrateLegacyTotal(userId);
+  const { lifetime, spendable, expired } = await readBalances(userId);
+  if (expired > 0) await logPoints(userId, { reason: "spendable_expired", delta: 0, spendableDelta: -expired, total: lifetime, spendable });
+  return { lifetime, spendable };
 }
 
 // `action` is optional structured data the Notifications screen can act on, e.g.
@@ -435,15 +451,16 @@ async function snapshotAndGetBaseline(currentTotals, now = Date.now()) {
 
 // Every member with points > 0, highest first. Ties share a rank (1, 2, 2, 4) and are listed by
 // name. Each row carries `trend`: "up" / "down" (with `change` = places moved), "same", or "new"
-// (not ranked at the baseline), compared with about 24 hours ago — see snapshotAndGetBaseline. Names/initials come from the member's most recent challenge record — every member with
-// points has one, since points are only earned from challenges (and leaving one removes them).
+// (not ranked at the baseline), compared with about 24 hours ago — see snapshotAndGetBaseline. Names/initials come from the member's most recent challenge record, or for members who've
+// only earned from programs, the name saved with their program points.
 // Returns { entries: top `limit`, me: the caller's own row or null, players: total ranked }.
 export async function getPointsLeaderboard({ limit, callerId }) {
   const redis = getRedis();
-  const [totals, legacy, participants] = await Promise.all([
+  const [totals, legacy, participants, extraIdentities] = await Promise.all([
     redis.hgetall(POINTS_TOTALS_KEY),
     redis.hgetall(POINTS_KEY),
     getAllParticipants(),
+    redis.hgetall(POINTS_IDENTITY_KEY),
   ]);
 
   // Totals live in POINTS_TOTALS_KEY; members whose points haven't been touched since that key
@@ -456,10 +473,15 @@ export async function getPointsLeaderboard({ limit, callerId }) {
   const baseline = await snapshotAndGetBaseline(currentTotals);
   const pastRanks = baseline ? competitionRanks(baseline.totals) : null;
 
+  // Members who've only earned from programs have no challenge record; programs save their name
+  // in POINTS_IDENTITY_KEY instead. A challenge record, when there is one, wins.
   const identity = new Map();
+  for (const [userId, rec] of Object.entries(extraIdentities || {})) {
+    if (rec?.name) identity.set(userId, { name: rec.name, initials: rec.initials || "?", joinedAt: "" });
+  }
   for (const p of participants) {
     const prev = identity.get(p.userId);
-    if (!prev || (p.joinedAt || "") > prev.joinedAt) {
+    if (!prev || !prev.joinedAt || (p.joinedAt || "") > prev.joinedAt) {
       identity.set(p.userId, { name: p.name, initials: p.initials, joinedAt: p.joinedAt || "" });
     }
   }

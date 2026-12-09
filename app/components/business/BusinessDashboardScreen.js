@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useEvents } from "@/app/lib/EventsContext";
 import { useDeals } from "@/app/lib/DealsContext";
@@ -47,6 +48,16 @@ export default function BusinessDashboardScreen() {
     <div>
       <h1 className="text-xl font-extrabold text-foreground">Business Dashboard</h1>
       <p className="mt-1 text-sm text-muted">Post races, events, and deals for {user.businessName}.</p>
+      <Link
+        href="/shop/manage"
+        className="mt-3 flex items-center justify-between rounded-2xl border border-border-subtle bg-surface px-4 py-3 text-sm font-bold text-foreground hover:border-border-strong"
+      >
+        <span>
+          Shop products, ad banners &amp; discount codes
+          <span className="block text-[11px] font-normal text-muted-2">Sell to members for points discounts and promote on the home screen.</span>
+        </span>
+        <span className="text-rival-red">→</span>
+      </Link>
 
       <div className="mt-4">
         <SegmentedControl options={SEGMENTS} selected={segment} onSelect={setSegment} />

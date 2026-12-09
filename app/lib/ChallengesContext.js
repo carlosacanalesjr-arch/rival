@@ -86,7 +86,7 @@ export function ChallengesProvider({ children }) {
 
   const applyParticipation = (id, participation, points) => {
     setServerState((prev) => {
-      const me = prev.me || { participations: {}, points: 0, unread: 0 };
+      const me = prev.me || { participations: {}, points: 0, spendable: 0, unread: 0 };
       const next = { ...me.participations };
       if (participation) next[id] = participation;
       else delete next[id];
@@ -96,7 +96,14 @@ export function ChallengesProvider({ children }) {
           ...prev.counts,
           [id]: Math.max(0, (prev.counts[id] || 0) + (participation && !me.participations[id] ? 1 : !participation && me.participations[id] ? -1 : 0)),
         },
-        me: { ...me, participations: next, points: points ?? me.points },
+        // Earning/losing applies to both balances, so move spendable by the same amount (the Shop
+        // re-reads the exact figure from the server when it opens).
+        me: {
+          ...me,
+          participations: next,
+          points: points ?? me.points,
+          spendable: Math.max(0, (me.spendable ?? 0) + (points != null ? points - me.points : 0)),
+        },
       };
     });
     setVersion((v) => v + 1);
@@ -136,7 +143,9 @@ export function ChallengesProvider({ children }) {
       value={{
         challenges,
         loaded,
+        // Lifetime points (leaderboards, badges) and spendable points (Shop).
         points: serverState.me?.points ?? 0,
+        spendablePoints: serverState.me?.spendable ?? 0,
         unreadNotifications: serverState.me?.unread ?? 0,
         leaderboardVersion: version,
         joinChallenge,
@@ -185,7 +194,7 @@ export function useChallengeLeaderboard(challengeId, enabled) {
   return state;
 }
 
-// Global points leaderboard (home widget + /board): top `limit` members plus the caller's own row.
+// Global points leaderboard (home widget + Overall Rankings on the Challenges page): top `limit` members plus the caller's own row.
 // Refetches whenever the caller's points change, so their row moves right after they earn/lose.
 export function usePointsLeaderboard(limit) {
   const { user, initializing } = useAuth();

@@ -202,3 +202,24 @@ body {
 .animate-toast-in {
   animation: toast-in 0.2s ease-out;
 }
+
+/* Carousel "you can swipe" hint: the right arrow nudges a few times on a member's first visit. */
+@keyframes nudge-right {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(6px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .animate-nudge-right {
+    animation: nudge-right 0.75s ease-in-out 4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-nudge-right {
+    box-shadow: 0 0 0 3px var(--rival-red);
+  }
+}
