@@ -8,11 +8,11 @@ import CardCarousel from "@/app/components/CardCarousel";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
 import { CHALLENGE_CATEGORIES } from "@/app/lib/mockData";
-import FoundationScreen from "@/app/components/FoundationScreen";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
 import OverallRankings from "@/app/components/OverallRankings";
+import { formatMilesProgress } from "@/app/lib/runningGoals";
 
 // Single-session "do it once and log it" challenges — everything else (weekly or monthly
 // accumulation toward a distance/volume number, same progress-bar/leaderboard mechanic either
@@ -28,6 +28,7 @@ const DAILY_CHALLENGE_IDS = new Set([
 ]);
 
 function getCadence(challenge) {
+  if (challenge.kind === "running-goal") return challenge.period; // "weekly" | "monthly"
   if (DAILY_CHALLENGE_IDS.has(challenge.id) || challenge.id.startsWith("hyrox-combo-")) return "daily";
   return "monthly";
 }
@@ -151,6 +152,22 @@ function ChallengeCard({ challenge, onOpen }) {
         <p className="mt-3 text-meta text-muted-2">
           {formatDateRange(challenge.startDate, challenge.endDate)} · {challenge.participants.toLocaleString()} joined
         </p>
+        {challenge.kind === "running-goal" && challenge.joined && !challenge.disqualified && (
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-meta">
+              <span className="font-semibold text-foreground">
+                {formatMilesProgress(challenge.myResult?.score, challenge.goalMiles)}
+              </span>
+              {challenge.completed && <span className="font-semibold text-emerald-400">Goal reached 🏅</span>}
+            </div>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
+              <div
+                className={`h-full rounded-full ${challenge.completed ? "bg-emerald-500" : "bg-rival-red"}`}
+                style={{ width: `${challenge.progress}%` }}
+              />
+            </div>
+          </div>
+        )}
         <div className="mt-auto pt-5">
           <ChallengeJoinButton challenge={challenge} className="w-full" />
         </div>
@@ -197,16 +214,18 @@ export default function ChallengesScreen() {
   );
   const [selectedCategory, setSelectedCategory] = useState(categoriesWithItems[0] ?? CHALLENGE_CATEGORIES[0]);
 
-  // Running no longer browses a list of challenges — it's a single locked daily calendar
-  // (see FoundationScreen) — so its dropdown row reads "Foundation" instead of an item count.
-  const counts = Object.fromEntries(
-    categoriesWithItems.map((category) => [
-      category,
-      category === "Running" ? "Foundation" : challenges.filter((c) => c.category === category).length,
-    ])
+  // Running shows only this week's and this month's mileage goals (runningGoals.js). The old
+  // seeded Running challenges in mockData.js stay for athlete profiles but aren't listed, and
+  // neither are past goals (their results open from the member's profile badges).
+  const listed = challenges.filter(
+    (c) => c.category !== "Running" || (c.kind === "running-goal" && !c.ended)
   );
-  const items = challenges.filter((c) => c.category === selectedCategory);
+  const counts = Object.fromEntries(
+    categoriesWithItems.map((category) => [category, listed.filter((c) => c.category === category).length])
+  );
+  const items = listed.filter((c) => c.category === selectedCategory);
   const dailyItems = items.filter((c) => getCadence(c) === "daily");
+  const weeklyItems = items.filter((c) => getCadence(c) === "weekly");
   const monthlyItems = items.filter((c) => getCadence(c) === "monthly");
   const isRunning = selectedCategory === "Running";
 
@@ -251,7 +270,10 @@ export default function ChallengesScreen() {
         </div>
 
         {isRunning ? (
-          <FoundationScreen />
+          <>
+            <ChallengeRow title="Weekly Challenges" items={weeklyItems} onOpen={openChallenge} />
+            <ChallengeRow title="Monthly Challenges" items={monthlyItems} onOpen={openChallenge} />
+          </>
         ) : (
           <>
             <ChallengeRow title="Daily Challenges" items={dailyItems} onOpen={openChallenge} />

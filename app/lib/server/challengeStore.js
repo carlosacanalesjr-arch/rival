@@ -40,6 +40,7 @@ import {
   POINTS_IDENTITY_KEY,
 } from "@/app/lib/kv";
 import { challenges } from "@/app/lib/mockData";
+import { getRunningGoalChallenge, isRunningGoalId } from "@/app/lib/runningGoals";
 import { isChallengeEnded } from "@/app/lib/challengeDates";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
@@ -60,9 +61,17 @@ export const participantKey = (challengeId, userId) => `${challengeId}:${userId}
 export const photoPath = (challengeId, userId) =>
   `/api/challenges/photo/${encodeURIComponent(participantKey(challengeId, userId))}`;
 
+// Seeded challenges from mockData.js, or a running mileage goal for any week/month
+// (app/lib/runningGoals.js builds those from their id).
 export function getChallenge(id) {
-  return challenges.find((c) => c.id === id) || null;
+  return challenges.find((c) => c.id === id) || getRunningGoalChallenge(id);
 }
+
+// Running goals keep one photo per logged run, plus a copy of the newest under photoPath() so the
+// leaderboard thumbnail and flag reviews work the same as every other challenge.
+export const runPhotoKey = (challengeId, userId, runId) => `${participantKey(challengeId, userId)}:${runId}`;
+export const runPhotoPath = (challengeId, userId, runId) =>
+  `/api/challenges/photo/${encodeURIComponent(runPhotoKey(challengeId, userId, runId))}`;
 
 export function earnedPoints(p) {
   const pts = p?.points || {};
@@ -81,6 +90,21 @@ export function publicParticipation(p) {
     disqualified: Boolean(p.disqualified),
     pointsEarned: earnedPoints(p),
     placement: p.placementRank ?? null,
+    // Running goals only: every logged run (newest first) and when the goal was reached.
+    ...(Array.isArray(p.runs)
+      ? {
+          runs: [...p.runs]
+            .sort((a, b) => b.at.localeCompare(a.at))
+            .map((r) => ({
+              id: r.id,
+              miles: r.miles,
+              verification: r.verification,
+              at: r.at,
+              photoUrl: runPhotoPath(p.challengeId, p.userId, r.id),
+            })),
+          completedAt: p.completedAt ?? null,
+        }
+      : {}),
   };
 }
 
@@ -277,7 +301,12 @@ async function recomputePlacementsLocked(challenge) {
 // finalizes each challenge. Never throws — a page load shouldn't fail over bonus bookkeeping.
 export async function finalizeEndedChallenges() {
   const redis = getRedis();
-  const ended = challenges.filter((c) => isChallengeEnded(c));
+  // Running goals aren't in mockData.js: find the ones anybody joined from the participant keys
+  // (`${challengeId}:${userId}`).
+  const participantKeys = (await redis.hkeys(PARTICIPANTS_KEY)) || [];
+  const runningIds = [...new Set(participantKeys.map((k) => k.split(":")[0]).filter(isRunningGoalId))];
+  const runningGoals = runningIds.map(getRunningGoalChallenge).filter(Boolean);
+  const ended = [...challenges, ...runningGoals].filter((c) => isChallengeEnded(c));
   if (ended.length === 0) return;
   const [finalized, dirty] = await Promise.all([redis.hgetall(FINALIZED_KEY), redis.hkeys(PLACEMENTS_DIRTY_KEY)]);
   const dirtySet = new Set(dirty || []);
@@ -387,7 +416,7 @@ export async function removeParticipant(challenge, p) {
   }
   const key = participantKey(challenge.id, p.userId);
   await redis.hdel(PARTICIPANTS_KEY, key);
-  await redis.hdel(RESULT_PHOTOS_KEY, key);
+  await redis.hdel(RESULT_PHOTOS_KEY, key, ...(p.runs || []).map((r) => runPhotoKey(challenge.id, p.userId, r.id)));
   return { total };
 }
 

@@ -6,10 +6,13 @@ import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import { endsInLabel } from "@/app/lib/challengeDates";
 import CardCarousel from "@/app/components/CardCarousel";
+import { formatMilesProgress } from "@/app/lib/runningGoals";
 
 export default function ChallengeCards() {
   const router = useRouter();
-  const { challenges } = useChallenges();
+  const { challenges: all } = useChallenges();
+  // Running mileage goals show here only once joined, and only while they're running.
+  const challenges = all.filter((c) => c.kind !== "running-goal" || (c.joined && !c.ended));
 
   return (
     <section className="mt-8">
@@ -48,7 +51,11 @@ export default function ChallengeCards() {
               </div>
             </div>
             <p className="mt-3 line-clamp-2 text-body text-muted">{c.summary}</p>
-            <p className="mt-3 text-meta text-muted-2">{c.participants.toLocaleString()} joined</p>
+            <p className="mt-3 text-meta text-muted-2">
+              {c.kind === "running-goal" && c.joined && !c.disqualified
+                ? `${formatMilesProgress(c.myResult?.score, c.goalMiles)}${c.completed ? " · Goal reached 🏅" : ""}`
+                : `${c.participants.toLocaleString()} joined`}
+            </p>
             <div className="mt-auto pt-4">
               <ChallengeJoinButton challenge={c} size="sm" className="w-full" />
             </div>

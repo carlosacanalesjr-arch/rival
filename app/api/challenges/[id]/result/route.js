@@ -29,6 +29,8 @@ export async function POST(request, { params }) {
 
   const challenge = getChallenge((await params).id);
   if (!challenge) return Response.json({ error: "Challenge not found" }, { status: 404 });
+  // Running goals add up logged runs instead (app/api/challenges/[id]/runs).
+  if (challenge.kind === "running-goal") return Response.json({ error: "Log a run instead." }, { status: 400 });
 
   const body = (await request.json().catch(() => null)) || {};
   const score = Number(body.score);

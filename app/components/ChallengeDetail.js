@@ -10,6 +10,7 @@ import { endsInLabel } from "@/app/lib/challengeDates";
 import { useAuth } from "@/app/lib/AuthContext";
 import { submitFlag, useMyFlags } from "@/app/lib/challengeFlags";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
+import { MAX_MILES_PER_RUN, formatMilesProgress } from "@/app/lib/runningGoals";
 
 // Raw file guard before downsizing; the upload itself is re-encoded to a ≤1600px JPEG below so it
 // fits comfortably in server storage (the result API caps photos at ~1MB).
@@ -127,7 +128,9 @@ function PhotoLightbox({ photoUrl, onClose }) {
   );
 }
 
+// Also the "Log a Run" screen for running mileage goals (one run's miles + its photo).
 function SubmitResultModal({ challenge, onClose, onSubmit }) {
+  const runMode = challenge.kind === "running-goal";
   const [step, setStep] = useState("form"); // "form" | "analyzing" | "result"
   const [value, setValue] = useState("");
   const [photoUrl, setPhotoUrl] = useState(null);
@@ -154,7 +157,12 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
       .catch(() => setPhotoError("Couldn't read that image. Try another one."));
   };
 
-  const canSubmit = value.trim().length > 0 && !Number.isNaN(parseFloat(value)) && Boolean(photoUrl);
+  const parsed = parseFloat(value);
+  const canSubmit =
+    value.trim().length > 0 &&
+    !Number.isNaN(parsed) &&
+    Boolean(photoUrl) &&
+    (!runMode || (parsed > 0 && parsed <= MAX_MILES_PER_RUN));
 
   const runAnalysis = async (e) => {
     e.preventDefault();
@@ -195,7 +203,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center">
       <div className="w-full max-w-md rounded-t-2xl border border-border-subtle bg-surface p-5 sm:rounded-2xl">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-foreground">Submit Result</h3>
+          <h3 className="text-base font-bold text-foreground">{runMode ? "Log a Run" : "Submit Result"}</h3>
           <button onClick={onClose} aria-label="Close" className="text-muted hover:text-foreground">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" />
@@ -208,7 +216,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
           <form onSubmit={runAnalysis} className="mt-4 space-y-4">
             <div>
               <label className="text-xs font-medium text-muted" htmlFor="result-value">
-                Your result ({challenge.unit})
+                {runMode ? "Miles for this run" : `Your result (${challenge.unit})`}
               </label>
               <input
                 id="result-value"
@@ -216,7 +224,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
                 inputMode="decimal"
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
-                placeholder="e.g. 12.4"
+                placeholder={runMode ? "e.g. 5.2" : "e.g. 12.4"}
                 className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
               />
             </div>
@@ -226,7 +234,9 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
                 Proof photo <span className="text-muted-3">(required)</span>
               </p>
               <p className="mt-0.5 text-meta text-muted-2">
-                A photo or screenshot of your app, watch, or machine display showing your result.
+                {runMode
+                  ? "A screenshot of your watch or running app showing this run's distance."
+                  : "A photo or screenshot of your app, watch, or machine display showing your result."}
               </p>
               <input type="file" accept="image/*" id="proof-photo" className="hidden" onChange={handleFile} />
               {photoUrl ? (
@@ -260,7 +270,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
               disabled={!canSubmit}
               className="btn btn-primary w-full"
             >
-              Submit Result
+              {runMode ? "Log Run" : "Submit Result"}
             </button>
           </form>
         )}
@@ -501,9 +511,85 @@ function LeaveChallengeModal({ pointsEarned, onCancel, onLeave }) {
   );
 }
 
+// Running mileage goals: "24.5 / 30 mi" progress, the completion badge, and every logged run.
+function RunningGoalProgress({ challenge, canEdit, onDeleteRun, onViewPhoto }) {
+  const total = challenge.myResult?.score || 0;
+  const runs = challenge.myResult?.runs || [];
+  const left = Math.max(0, Math.round((challenge.goalMiles - total) * 100) / 100);
+  return (
+    <div>
+      <div className="flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-label uppercase text-muted-2">Your progress</p>
+          <p className="mt-1 text-subheading text-foreground">{formatMilesProgress(total, challenge.goalMiles)}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-label uppercase text-muted-2">Points</p>
+          <p className="mt-1 text-subheading text-rival-red">{challenge.myResult?.pointsEarned ?? 0}</p>
+        </div>
+      </div>
+      <div
+        className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-surface-raised"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={challenge.goalMiles}
+        aria-valuenow={total}
+        aria-label="Miles toward your goal"
+      >
+        <div
+          className={`h-full rounded-full transition-all ${challenge.completed ? "bg-emerald-500" : "bg-rival-red"}`}
+          style={{ width: `${challenge.progress}%` }}
+        />
+      </div>
+      {challenge.completed ? (
+        <p className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-meta font-semibold text-emerald-400">
+          <span aria-hidden>🏅</span> Goal reached: {challenge.goalMiles}-mile completion badge earned
+        </p>
+      ) : (
+        <p className="mt-2 text-meta text-muted-2">{left} mi to go</p>
+      )}
+
+      {runs.length > 0 && (
+        <ul className="mt-4 divide-y divide-border-subtle border-t border-border-subtle">
+          {runs.map((run) => (
+            <li key={run.id} className="flex items-center gap-3 py-2.5">
+              <button
+                type="button"
+                onClick={() => onViewPhoto(run.photoUrl)}
+                className="shrink-0 overflow-hidden rounded-md border border-border-subtle"
+                aria-label="View run photo"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
+                <img src={run.photoUrl} alt="" loading="lazy" className="h-9 w-9 object-cover" />
+              </button>
+              <span className="min-w-0 flex-1">
+                <span className="block text-body font-semibold text-foreground">{run.miles} mi</span>
+                <span className="block text-meta text-muted-2">
+                  {new Date(run.at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                </span>
+              </span>
+              <StatusPill verification={run.verification} />
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteRun(run)}
+                  aria-label={`Delete ${run.miles} mi run`}
+                  className="min-h-8 rounded-full px-2 text-label text-muted-2 hover:bg-rival-red/10 hover:text-rival-red"
+                >
+                  Delete
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function ChallengeDetail({ id, openSubmit = false }) {
   const router = useRouter();
-  const { challenges, loaded, joinChallenge, leaveChallenge, submitResult } = useChallenges();
+  const { challenges, loaded, joinChallenge, leaveChallenge, submitResult, logRun, deleteRun } = useChallenges();
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [flagTarget, setFlagTarget] = useState(null);
   const { user } = useAuth();
@@ -561,11 +647,33 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
     showToast("You left this challenge", "neutral");
   };
 
+  const runningGoal = challenge.kind === "running-goal";
+
   const handleSubmitResult = async (value, proof) => {
+    if (runningGoal) {
+      const result = await logRun(challenge.id, value, proof);
+      if (!result.ok) return result.error;
+      setShowModal(false);
+      showToast(
+        result.goalReached
+          ? "Goal reached · badge earned 🏅"
+          : result.earned
+            ? "Run logged · +1 point"
+            : "Run logged"
+      );
+      return;
+    }
     const result = await submitResult(challenge.id, value, proof);
     if (!result.ok) return result.error;
     setShowModal(false);
     showToast(result.earned ? "Result submitted · +1 point" : "Result updated");
+  };
+
+  const handleDeleteRun = async (run) => {
+    if (!window.confirm(`Delete your ${run.miles} mi run? It comes off your total.`)) return;
+    const result = await deleteRun(challenge.id, run.id);
+    if (!result.ok) showToast(result.error, "neutral");
+    else showToast("Run deleted", "neutral");
   };
 
   const canAct = challenge.open && !challenge.disqualified;
@@ -606,6 +714,8 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                   <AlertIcon size={16} className="mt-1 text-rival-red" />
                   Your result was marked invalid after review and removed from the leaderboard.
                 </p>
+              ) : runningGoal ? (
+                <RunningGoalProgress challenge={challenge} canEdit={challenge.open} onDeleteRun={handleDeleteRun} onViewPhoto={setLightboxUrl} />
               ) : (
                 <div className="flex items-center justify-between gap-4">
                   <div className="min-w-0">
@@ -662,13 +772,20 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             )}
           </DetailSection>
 
-          <DetailSection title="How to Submit">
+          <DetailSection title={runningGoal ? "How to Log Runs" : "How to Submit"}>
             <ol className="space-y-4">
-              {[
-                "Finish the workout and take a photo or screenshot that clearly shows your result.",
-                `Tap Submit Results and enter your result in ${challenge.unit}.`,
-                "Attach your photo. Matching photos are confirmed instantly; anything else goes to review.",
-              ].map((step, i) => (
+              {(runningGoal
+                ? [
+                    "After each run, take a screenshot of your watch or running app showing the distance.",
+                    "Tap Log a Run, enter the miles, and attach the screenshot.",
+                    `Your runs add up toward ${challenge.goalMiles} miles. Reach it before ${challenge.endDate} ends to earn the completion badge.`,
+                  ]
+                : [
+                    "Finish the workout and take a photo or screenshot that clearly shows your result.",
+                    `Tap Submit Results and enter your result in ${challenge.unit}.`,
+                    "Attach your photo. Matching photos are confirmed instantly; anything else goes to review.",
+                  ]
+              ).map((step, i) => (
                 <li key={i} className="flex gap-3">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rival-red/10 text-meta font-bold text-rival-red">
                     {i + 1}
@@ -684,7 +801,13 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
               <li>
                 Complete it between {challenge.startDate} and {challenge.endDate}.
               </li>
-              <li>Ranked by {challenge.unit}. A new submission replaces your previous one.</li>
+              <li>
+                {runningGoal
+                  ? `Every run you log adds to your total. Ranked by total miles. ${
+                      challenge.period === "weekly" ? "A new week starts every Monday." : "A new month starts on the 1st."
+                    }`
+                  : `Ranked by ${challenge.unit}. A new submission replaces your previous one.`}
+              </li>
               <li>Every result needs photo proof, and any member can flag one that looks wrong.</li>
               <li>Invalid results are removed and lose all points from this challenge, plus 1.</li>
             </ul>
@@ -694,7 +817,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             <ul className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface">
               {[
                 ["Join", "+1"],
-                ["Submit a photo-backed result", "+1"],
+                [runningGoal ? "Log your first run" : "Submit a photo-backed result", "+1"],
                 ["Finish 1st / 2nd / 3rd", "+15 / +10 / +5"],
               ].map(([label, value]) => (
                 <li key={label} className="flex items-center justify-between gap-4 px-4 py-3">
@@ -859,7 +982,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
               <CheckIcon size={16} /> Joined
             </span>
             <button onClick={() => setShowModal(true)} className="btn btn-primary flex-1">
-              Submit Results
+              {runningGoal ? "Log a Run" : "Submit Results"}
             </button>
           </div>
         ) : (

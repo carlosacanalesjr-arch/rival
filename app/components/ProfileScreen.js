@@ -235,7 +235,14 @@ export default function ProfileScreen({ id }) {
     : null;
 
   const challengeBadges = [
-    ...computeCompletionBadges({ challenges, completedChallengeIds: athlete.completedChallengeIds }),
+    ...computeCompletionBadges({
+      challenges,
+      // Your own profile also gets a badge for every running mileage goal you've reached.
+      completedChallengeIds: [
+        ...athlete.completedChallengeIds,
+        ...(isSelf ? challenges.filter((c) => c.kind === "running-goal" && c.completed).map((c) => c.id) : []),
+      ],
+    }),
     ...computeStreakBadges(athlete.streaks),
     ...(foundationBadge ? [foundationBadge] : []),
   ];

@@ -29,7 +29,7 @@ export default function ChallengeJoinButton({ challenge, size = "md", className 
     label = challenge.joined ? "View Results" : "Ended";
     variant = "btn-secondary text-muted";
   } else if (challenge.joined) {
-    label = "Submit Results";
+    label = challenge.kind === "running-goal" ? "Log a Run" : "Submit Results";
     variant = "btn-accent-outline";
   }
 

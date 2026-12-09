@@ -1,0 +1,85 @@
+import { getVerifiedUser } from "@/app/lib/server/auth";
+import { getChallenge, publicParticipation } from "@/app/lib/server/challengeStore";
+import { deleteRun, logRun, RunError } from "@/app/lib/server/runningGoalStore";
+import { isChallengeOpen } from "@/app/lib/challengeDates";
+import { MAX_MILES_PER_RUN } from "@/app/lib/runningGoals";
+import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
+
+export const dynamic = "force-dynamic";
+
+// Same photo rules as the result route: raster only, downsized by the app first.
+const PHOTO_PATTERN = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const MAX_PHOTO_CHARS = 1_400_000;
+const VERIFICATIONS = new Set(["confirmed", "needs_review"]);
+
+async function load(request, params) {
+  const caller = await getVerifiedUser(request);
+  if (!caller) return { response: Response.json({ error: "Sign in to log runs" }, { status: 401 }) };
+  const challenge = getChallenge((await params).id);
+  if (!challenge || challenge.kind !== "running-goal") {
+    return { response: Response.json({ error: "Challenge not found" }, { status: 404 }) };
+  }
+  if (!isChallengeOpen(challenge)) return { response: Response.json({ error: "This challenge has ended." }, { status: 409 }) };
+  return { caller, challenge };
+}
+
+const handled = (fn) =>
+  lockedResponse(async () => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof RunError) return Response.json({ error: err.message }, { status: err.status });
+      throw err;
+    }
+  });
+
+// Log a run toward a running goal: { miles, photoUrl, verification, detectedValue }.
+// The first run earns the +1 submission point.
+export async function POST(request, { params }) {
+  const { response, caller, challenge } = await load(request, params);
+  if (response) return response;
+
+  const body = (await request.json().catch(() => null)) || {};
+  const miles = Number(body.miles);
+  if (!Number.isFinite(miles) || miles <= 0 || miles > MAX_MILES_PER_RUN) {
+    return Response.json({ error: `Enter the miles for this run (up to ${MAX_MILES_PER_RUN}).` }, { status: 400 });
+  }
+  if (typeof body.photoUrl !== "string" || !PHOTO_PATTERN.test(body.photoUrl)) {
+    return Response.json({ error: "Attach a PNG, JPEG, WebP, or GIF photo" }, { status: 400 });
+  }
+  if (body.photoUrl.length > MAX_PHOTO_CHARS) {
+    return Response.json({ error: "Photo is too large. Try a smaller image." }, { status: 413 });
+  }
+  const verification = VERIFICATIONS.has(body.verification) ? body.verification : "needs_review";
+  const detectedValue = Number.isFinite(Number(body.detectedValue)) ? Number(body.detectedValue) : null;
+
+  return handled(() =>
+    withUserLock(caller.userId, async () => {
+      const result = await logRun(challenge, caller.userId, { miles, photoUrl: body.photoUrl, verification, detectedValue });
+      return Response.json(
+        {
+          participation: publicParticipation(result.participant),
+          points: result.total,
+          earned: result.earned,
+          goalReached: result.newlyReached,
+        },
+        { status: 201 }
+      );
+    })
+  );
+}
+
+// Delete one of your runs: ?run=<id>.
+export async function DELETE(request, { params }) {
+  const { response, caller, challenge } = await load(request, params);
+  if (response) return response;
+  const runId = new URL(request.url).searchParams.get("run") || "";
+  if (!/^[0-9a-f]{8}$/.test(runId)) return Response.json({ error: "Run not found." }, { status: 404 });
+
+  return handled(() =>
+    withUserLock(caller.userId, async () => {
+      const result = await deleteRun(challenge, caller.userId, runId);
+      return Response.json({ participation: publicParticipation(result.participant), points: result.total });
+    })
+  );
+}
