@@ -6,6 +6,7 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { useTheme } from "@/app/lib/ThemeContext";
 import { supabase } from "@/app/lib/supabase";
 import SportInterestsChecklist from "@/app/components/SportInterestsChecklist";
+import ProfilePhotoSection from "@/app/components/ProfilePhotoSection";
 import { Field, ChipGroup } from "@/app/components/authFormKit";
 import { PRIMARY_SPORT_OPTIONS, SKILL_LEVEL_OPTIONS } from "@/app/lib/sportOptions";
 
@@ -131,6 +132,12 @@ export default function SettingsScreen() {
 
       <main className="mx-auto w-full max-w-md flex-1 px-6 py-6">
         <AppearanceSection />
+
+        {user && !user.isBusiness && (
+          <div className="mt-8">
+            <ProfilePhotoSection user={user} />
+          </div>
+        )}
 
         <div className="mt-8">
           {!user ? (

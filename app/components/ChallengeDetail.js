@@ -511,6 +511,26 @@ function LeaveChallengeModal({ pointsEarned, onCancel, onLeave }) {
   );
 }
 
+// A leaderboard member's profile photo, or their initials when they have none (or it won't load).
+function LeaderboardAvatar({ entry }) {
+  const [failed, setFailed] = useState(false);
+  const showPhoto = entry.avatarUrl && !failed;
+  return (
+    <span
+      className={`flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-raised text-xs font-bold text-foreground ${
+        entry.isSelf ? "ring-2 ring-rival-red" : ""
+      }`}
+    >
+      {showPhoto ? (
+        // eslint-disable-next-line @next/next/no-img-element -- runtime user upload from Supabase Storage
+        <img src={entry.avatarUrl} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+      ) : (
+        entry.initials
+      )}
+    </span>
+  );
+}
+
 // Running mileage goals: "24.5 / 30 mi" progress, the completion badge, and every logged run.
 function RunningGoalProgress({ challenge, canEdit, onDeleteRun, onViewPhoto }) {
   const total = challenge.myResult?.score || 0;
@@ -888,9 +908,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                   >
                     {entry.rank}
                   </span>
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-raised text-xs font-bold text-foreground">
-                    {entry.initials}
-                  </span>
+                  <LeaderboardAvatar entry={entry} />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5 truncate text-body font-medium text-foreground">
                       {entry.name}
@@ -922,7 +940,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                       <span className="ml-1 text-meta font-normal text-muted-2">{challenge.unit}</span>
                     </span>
                     {/* No flagging your own result; flagging needs a signed-in account to dedupe on. */}
-                    {!entry.isSelf && user?.email &&
+                    {!entry.isSelf && !entry.noResult && user?.email &&
                       (flaggedKeys.has(resultKey(challenge.id, entry.id)) ? (
                         <span className="flex items-center gap-1 text-label text-muted-3">
                           <FlagIcon size={12} /> Flagged
