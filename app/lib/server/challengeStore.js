@@ -41,7 +41,7 @@ import {
   POINTS_IDENTITY_KEY,
 } from "@/app/lib/kv";
 import { challenges } from "@/app/lib/mockData";
-import { getRunningGoalChallenge, isRunningGoalId } from "@/app/lib/runningGoals";
+import { getRunningGoalChallenge, isRunningGoalId, runDay } from "@/app/lib/runningGoals";
 import { isChallengeEnded } from "@/app/lib/challengeDates";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
@@ -98,14 +98,15 @@ export function publicParticipation(p) {
     disqualified: Boolean(p.disqualified),
     pointsEarned: earnedPoints(p),
     placement: p.placementRank ?? null,
-    // Running goals only: every logged run (newest first) and when the goal was reached.
+    // Running goals only: every logged run (most recent run day first) and when the goal was reached.
     ...(Array.isArray(p.runs)
       ? {
           runs: [...p.runs]
-            .sort((a, b) => b.at.localeCompare(a.at))
+            .sort((a, b) => runDay(b).localeCompare(runDay(a)) || b.at.localeCompare(a.at))
             .map((r) => ({
               id: r.id,
               miles: r.miles,
+              date: runDay(r),
               verification: r.verification,
               at: r.at,
               photoUrl: runPhotoPath(p.challengeId, p.userId, r.id),

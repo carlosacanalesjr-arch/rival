@@ -150,7 +150,8 @@ function ChallengeCard({ challenge, onOpen }) {
         <p className="truncate text-subheading text-foreground">{challenge.title}</p>
         <p className="mt-1.5 line-clamp-2 text-body text-muted">{challenge.summary}</p>
         <p className="mt-3 text-meta text-muted-2">
-          {formatDateRange(challenge.startDate, challenge.endDate)} · {challenge.participants.toLocaleString()} joined
+          {challenge.kind === "running-goal" ? challenge.dateRange : formatDateRange(challenge.startDate, challenge.endDate)} ·{" "}
+          {challenge.participants.toLocaleString()} joined
         </p>
         {challenge.kind === "running-goal" && challenge.joined && !challenge.disqualified && (
           <div className="mt-3">
@@ -214,12 +215,22 @@ export default function ChallengesScreen() {
   );
   const [selectedCategory, setSelectedCategory] = useState(categoriesWithItems[0] ?? CHALLENGE_CATEGORIES[0]);
 
-  // Running shows only this week's and this month's mileage goals (runningGoals.js). The old
-  // seeded Running challenges in mockData.js stay for athlete profiles but aren't listed, and
-  // neither are past goals (their results open from the member's profile badges).
-  const listed = challenges.filter(
-    (c) => c.category !== "Running" || (c.kind === "running-goal" && !c.ended)
-  );
+  // Running shows one card per mileage goal (runningGoals.js): this week's / month's while the
+  // member is in it or can still join it (the grace period), otherwise next week's / month's, so
+  // Join signs up for the one starting next Monday / the 1st. The old seeded Running challenges in
+  // mockData.js stay for athlete profiles but aren't listed, and neither are past goals (their
+  // results open from the member's profile badges).
+  const listed = challenges.filter((c) => {
+    if (c.category !== "Running") return true;
+    if (c.kind !== "running-goal" || c.ended) return false;
+    const current = !c.upcoming && c.open;
+    if (current) return c.joined || c.joinable;
+    // Next period: only once this period's card for the same goal is no longer shown.
+    const now = challenges.find(
+      (o) => o.kind === "running-goal" && o.period === c.period && o.goalMiles === c.goalMiles && !o.upcoming && o.open
+    );
+    return !now || !(now.joined || now.joinable);
+  });
   const counts = Object.fromEntries(
     categoriesWithItems.map((category) => [category, listed.filter((c) => c.category === category).length])
   );

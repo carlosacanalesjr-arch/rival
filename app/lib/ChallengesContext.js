@@ -7,7 +7,13 @@ import { getInitials } from "@/app/lib/initials";
 import { authFetch } from "@/app/lib/authFetch";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
-import { currentRunningGoalChallenges, getRunningGoalChallenge } from "@/app/lib/runningGoals";
+import {
+  currentRunningGoalChallenges,
+  getRunningGoalChallenge,
+  isRunningGoalJoinable,
+  isRunningGoalUpcoming,
+  nextRunningGoalChallenges,
+} from "@/app/lib/runningGoals";
 
 // Challenge definitions come from mockData.js; everything the signed-in user does with them
 // (join, submit, leave, points) is stored server-side via /api/challenges/* — see
@@ -65,11 +71,12 @@ export function ChallengesProvider({ children }) {
 
   const participations = useMemo(() => serverState.me?.participations || {}, [serverState.me]);
 
-  // Running mileage goals aren't in mockData.js: this week's and month's come from
-  // runningGoals.js, plus any past ones the member took part in (for results and badges).
-  // Recomputed when the server state changes, which also picks up a new week or month.
+  // Running mileage goals aren't in mockData.js: this and next week's and month's come from
+  // runningGoals.js (next ones are what Join signs up for after the grace period), plus any past
+  // ones the member took part in (for results and badges). Recomputed when the server state
+  // changes, which also picks up a new week or month.
   const definitions = useMemo(() => {
-    const current = currentRunningGoalChallenges();
+    const current = [...currentRunningGoalChallenges(), ...nextRunningGoalChallenges()];
     const known = new Set([...seedChallenges, ...current].map((c) => c.id));
     const past = Object.keys(participations)
       .filter((id) => !known.has(id))
@@ -103,6 +110,10 @@ export function ChallengesProvider({ children }) {
         participants: c.participants + (serverState.counts[c.id] || 0),
         ended: isChallengeEnded(c),
         open: isChallengeOpen(c),
+        // Running goals: signed up but the week/month hasn't started yet.
+        upcoming: runningGoal && isRunningGoalUpcoming(c),
+        // Whether Join works right now (running goals: only until the grace period ends).
+        joinable: runningGoal ? isRunningGoalJoinable(c) : isChallengeOpen(c),
       };
     });
   }, [definitions, participations, serverState.counts, serverState.removed]);
@@ -158,9 +169,10 @@ export function ChallengesProvider({ children }) {
     return result;
   };
 
-  // Running goals: log one run ({ miles, photoUrl, verification, detectedValue }) or delete one.
-  const logRun = async (id, miles, proof) => {
-    const result = await callApi(`/api/challenges/${id}/runs`, { method: "POST", body: { miles, ...proof } });
+  // Running goals: log one run (miles, the day it happened, and { photoUrl, verification,
+  // detectedValue }) or delete one.
+  const logRun = async (id, miles, date, proof) => {
+    const result = await callApi(`/api/challenges/${id}/runs`, { method: "POST", body: { miles, date, ...proof } });
     if (result.ok) applyParticipation(id, result.participation, result.points);
     return result;
   };

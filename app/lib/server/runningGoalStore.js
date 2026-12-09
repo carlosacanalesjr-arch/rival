@@ -2,7 +2,8 @@
 // from app/api/** route handlers.
 //
 // A participant record for a running goal is a normal challenge participant (challengeStore.js)
-// plus `runs: [{ id, miles, verification, detectedValue, at }]` and `completedAt`. Its `score` is
+// plus `runs: [{ id, miles, date, verification, detectedValue, at }]` and `completedAt`. `date` is
+// the day the run happened (YYYY-MM-DD, Central); `at` is when it was logged. Its `score` is
 // the total of its runs, so the leaderboard, placement bonuses, flags and invalid-result penalties
 // all work exactly as for every other challenge.
 //
@@ -72,14 +73,14 @@ async function settle(challenge, p, runs) {
 }
 
 // Adds one run. Returns { participant, earned, total, newlyReached }.
-export async function logRun(challenge, userId, { miles, photoUrl, verification, detectedValue }) {
+export async function logRun(challenge, userId, { miles, date, photoUrl, verification, detectedValue }) {
   const p = await getParticipant(challenge.id, userId);
   if (!p) throw new RunError("Join this challenge first");
   if (p.disqualified) throw new RunError("Your result for this challenge was removed after review.");
   const runs = Array.isArray(p.runs) ? p.runs : [];
   if (runs.length >= MAX_RUNS_PER_CHALLENGE) throw new RunError("You've logged the most runs this challenge allows.");
 
-  const run = { id: randomUUID().slice(0, 8), miles: roundMiles(miles), verification, detectedValue, at: new Date().toISOString() };
+  const run = { id: randomUUID().slice(0, 8), miles: roundMiles(miles), date, verification, detectedValue, at: new Date().toISOString() };
   await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, run.id)]: photoUrl });
 
   const firstRun = !p.points?.submit;

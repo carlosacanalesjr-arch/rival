@@ -9,7 +9,8 @@ import {
   publicParticipation,
   JOIN_POINTS,
 } from "@/app/lib/server/challengeStore";
-import { isChallengeOpen } from "@/app/lib/challengeDates";
+import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
+import { isRunningGoalJoinClosed, isRunningGoalJoinable } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,20 @@ export async function POST(request, { params }) {
         return Response.json({ error: "Your result for this challenge was removed after review." }, { status: 409 });
       }
       if (existing) return Response.json({ participation: publicParticipation(existing) });
-      if (!isChallengeOpen(challenge)) return Response.json({ error: "This challenge isn't open." }, { status: 409 });
+      if (challenge.kind === "running-goal") {
+        // Running goals: joinable until the grace period ends (Tuesday / the 7th), and from
+        // then on the next week's / month's challenge is the one to join.
+        if (!isRunningGoalJoinable(challenge)) {
+          const closed = isRunningGoalJoinClosed(challenge);
+          const next = challenge.period === "weekly" ? "next week's" : "next month's";
+          return Response.json(
+            { error: closed ? `Joining closed ${challenge.joinDeadline}. Join ${next} challenge instead.` : "This challenge isn't open to join yet." },
+            { status: 409 },
+          );
+        }
+      } else if (!isChallengeOpen(challenge)) {
+        return Response.json({ error: "This challenge isn't open." }, { status: 409 });
+      }
 
       const participant = {
         challengeId: challenge.id,
@@ -68,7 +82,8 @@ export async function DELETE(request, { params }) {
       if (!p) return { error: "You haven't joined this challenge", status: 404 };
       if (p.disqualified) return { error: "This result was removed after review.", status: 409 };
       // After the end date, placements are final — leaving would silently re-rank everyone.
-      if (!isChallengeOpen(challenge)) return { error: "This challenge has ended.", status: 409 };
+      // (Before the start is fine: someone signed up for next week's running goal can back out.)
+      if (isChallengeEnded(challenge)) return { error: "This challenge has ended.", status: 409 };
       return removeParticipant(challenge, p);
     });
     if (outcome.error) return Response.json({ error: outcome.error }, { status: outcome.status });
