@@ -18,7 +18,7 @@ import {
   saveProduct,
   uploadShopImage,
 } from "@/app/lib/shop/shopData";
-import { canSellInShop, formatUsd } from "@/app/lib/shop/shopConfig";
+import { DEFAULT_CATEGORY_ID, SHOP_CATEGORIES, canSellInShop, formatUsd, getCategory } from "@/app/lib/shop/shopConfig";
 
 const SEGMENTS = ["Products", "Ad banner", "Check a code"];
 const inputClass =
@@ -81,7 +81,14 @@ function RowActions({ item, onEdit, onToggle, onDelete }) {
 
 // ---- Products ---------------------------------------------------------------------------------
 
-const emptyProduct = (user) => ({ business_name: user.businessName || "", name: "", price: "", description: "", link_url: "" });
+const emptyProduct = (user) => ({
+  business_name: user.businessName || "",
+  name: "",
+  price: "",
+  description: "",
+  link_url: "",
+  category: DEFAULT_CATEGORY_ID,
+});
 
 function ProductsPanel({ user }) {
   const [items, setItems] = useState(null);
@@ -112,6 +119,7 @@ function ProductsPanel({ user }) {
       price: (p.price_cents / 100).toFixed(2),
       description: p.description || "",
       link_url: p.link_url || "",
+      category: p.category,
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -124,6 +132,7 @@ function ProductsPanel({ user }) {
     if (!form.business_name.trim() || !form.name.trim()) return setMessage("Add the business name and product name.");
     if (!Number.isFinite(price) || price <= 0) return setMessage("Enter a price, like 24.99.");
     if (link.error) return setMessage(link.error);
+    if (!getCategory(form.category)) return setMessage("Pick a category.");
     if (!editing && !image) return setMessage("Add a product image.");
 
     setBusy(true);
@@ -137,6 +146,7 @@ function ProductsPanel({ user }) {
           description: form.description.trim() || null,
           link_url: link.value,
           image_url: imageUrl,
+          category: form.category,
         },
         editing?.id
       );
@@ -181,6 +191,24 @@ function ProductsPanel({ user }) {
             </div>
           </div>
         </div>
+        <Field
+          label="Category"
+          hint={
+            getCategory(form.category)?.launched === false
+              ? "This category is Coming Soon: members won't see the product until it launches."
+              : "Where the product shows up in the Shop."
+          }
+        >
+          <select className={inputClass} value={form.category} onChange={set("category")}>
+            {!getCategory(form.category) && <option value={form.category}>Pick a category</option>}
+            {SHOP_CATEGORIES.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+                {c.launched ? "" : " (Coming Soon)"}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field label="Business name">
           <input className={inputClass} value={form.business_name} onChange={set("business_name")} maxLength={80} />
         </Field>
@@ -219,7 +247,7 @@ function ProductsPanel({ user }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-bold text-foreground">{p.name}</p>
               <p className="truncate text-[11px] text-muted-2">
-                {p.business_name} · {formatUsd(p.price_cents / 100)}
+                {p.business_name} · {formatUsd(p.price_cents / 100)} · {getCategory(p.category)?.label || "No category"}
                 {!p.active && " · hidden"}
               </p>
             </div>

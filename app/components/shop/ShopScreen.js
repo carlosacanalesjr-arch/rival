@@ -13,8 +13,10 @@ import {
   DISCOUNT_TIERS,
   MAX_DISCOUNT_PER_ORDER,
   REDEMPTIONS_PER_MONTH,
+  SHOP_CATEGORIES,
   SHOP_LAUNCHED,
   bestAffordableTier,
+  canOpenCategory,
   canSellInShop,
   canUseShop,
   discountFor,
@@ -343,6 +345,48 @@ function RedeemSheet({ product, state, onClose, onRedeemed }) {
   );
 }
 
+// Category chips. Members can't open categories that haven't launched: those show a Coming Soon
+// badge. Trainer/admin accounts can open every category.
+function CategoryChips({ user, selected, onSelect }) {
+  return (
+    <div role="tablist" aria-label="Shop categories" className="mt-6 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+      {SHOP_CATEGORIES.map((c) => {
+        const canOpen = canOpenCategory(user, c);
+        const active = selected === c.id;
+        return (
+          <button
+            key={c.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            aria-disabled={!canOpen}
+            disabled={!canOpen}
+            onClick={() => onSelect(c.id)}
+            className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
+              active
+                ? "border-rival-red bg-rival-red text-white"
+                : canOpen
+                  ? "border-border-subtle bg-surface text-foreground hover:border-border-strong"
+                  : "cursor-not-allowed border-border-subtle bg-surface text-muted-2"
+            }`}
+          >
+            {c.label}
+            {!c.launched && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${
+                  active ? "bg-white/20 text-white" : "bg-amber-500/15 text-amber-400"
+                }`}
+              >
+                Coming Soon
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function ShopBody({ user }) {
   const { refresh: refreshChallenges } = useChallenges();
   const [state, setState] = useState(null);
@@ -350,6 +394,9 @@ function ShopBody({ user }) {
   const [products, setProducts] = useState(null);
   const [productsError, setProductsError] = useState(null);
   const [open, setOpen] = useState(null);
+  const [category, setCategory] = useState(() => (SHOP_CATEGORIES.find((c) => canOpenCategory(user, c)) || SHOP_CATEGORIES[0]).id);
+  const selectedCategory = SHOP_CATEGORIES.find((c) => c.id === category);
+  const shown = canOpenCategory(user, category) ? products?.filter((p) => p.category === category) : [];
 
   const loadState = useCallback(async () => {
     try {
@@ -405,18 +452,25 @@ function ShopBody({ user }) {
         </section>
       )}
 
-      <section className="mt-6">
-        <h2 className="px-4 text-heading text-foreground">Products</h2>
+      <CategoryChips user={user} selected={category} onSelect={setCategory} />
+      {selectedCategory && !selectedCategory.launched && (
+        <p className="mx-4 mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-400">
+          Trainer preview · members see {selectedCategory.label} as Coming Soon until its launch switch is on.
+        </p>
+      )}
+
+      <section className="mt-4">
+        <h2 className="px-4 text-heading text-foreground">{selectedCategory?.label || "Products"}</h2>
         {productsError && <p className="px-4 pt-3 text-sm text-rival-red">{productsError}</p>}
         {!products && !productsError && <p className="px-4 pt-3 text-sm text-muted-2">Loading…</p>}
-        {products?.length === 0 && (
+        {shown?.length === 0 && (
           <p className="mx-4 mt-3 rounded-2xl border border-dashed border-border-subtle p-6 text-center text-sm text-muted-2">
-            No products yet. Check back soon.
+            No products here yet. Check back soon.
           </p>
         )}
-        {products?.length > 0 && (
+        {shown?.length > 0 && (
           <div className="mt-3 grid grid-cols-2 gap-3 px-4">
-            {products.map((p) => (
+            {shown.map((p) => (
               <ProductCard key={p.id} product={p} balance={state?.spendable ?? 0} onOpen={setOpen} />
             ))}
           </div>

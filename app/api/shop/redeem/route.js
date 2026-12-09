@@ -1,7 +1,7 @@
 import { getUserSupabase, getVerifiedUser, unauthorized } from "@/app/lib/server/auth";
 import { memberCode, redeem, RedeemError } from "@/app/lib/server/shopStore";
 import { lockedResponse } from "@/app/lib/server/locks";
-import { SHOP_LAUNCHED, getTier } from "@/app/lib/shop/shopConfig";
+import { SHOP_LAUNCHED, canOpenCategory, getTier } from "@/app/lib/shop/shopConfig";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +23,7 @@ export async function POST(request) {
   // Read as the caller, through the same row-level security as the app.
   const { data: product, error } = await getUserSupabase(request)
     .from("shop_products")
-    .select("id, owner_id, business_name, name, price_cents, link_url, active")
+    .select("id, owner_id, business_name, name, price_cents, link_url, category, active")
     .eq("id", body.productId)
     .maybeSingle();
   if (error) {
@@ -31,6 +31,10 @@ export async function POST(request) {
     return Response.json({ error: "We couldn't load that product. Try again." }, { status: 502 });
   }
   if (!product || !product.active) return Response.json({ error: "This product isn't available." }, { status: 404 });
+  // Categories that haven't launched (SHOP_CATEGORIES) are open to trainer/admin accounts only.
+  if (!canOpenCategory({ isTrainer: caller.isAdmin }, product.category)) {
+    return Response.json({ error: "This category is coming soon." }, { status: 403 });
+  }
 
   return lockedResponse(async () => {
     try {
