@@ -8,7 +8,7 @@
 //        accounts (app/lib/trainerAccess.js) have full access. Business accounts can still add
 //        products and ads at /shop/manage.
 // true:  live for every signed-in member.
-export const SHOP_LAUNCHED = false;
+export const SHOP_LAUNCHED = true;
 
 // ---------------------------------------------------------------------------------------------
 // Discount tiers: spend `points` spendable points for `percent` off one order. Keep them sorted
