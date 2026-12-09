@@ -11,6 +11,30 @@
 export const SHOP_LAUNCHED = true;
 
 // ---------------------------------------------------------------------------------------------
+// CATEGORIES
+// ---------------------------------------------------------------------------------------------
+// The chips at the top of the Shop, in this order. Each has its own launch switch:
+//   launched: true   members can open it (once SHOP_LAUNCHED is on too)
+//   launched: false  members see a "Coming Soon" badge and can't open it. Trainer/admin accounts
+//                    can open it and add products to it ahead of launch.
+//
+// To add a category, add a line. `id` is what's saved on each product: lowercase letters, numbers
+// and dashes, at most 40 characters. No SQL is needed. Don't change an id once products use it
+// (those products would drop out of the Shop); change the label instead.
+// Points and discounts work the same in every category.
+export const SHOP_CATEGORIES = [
+  { id: "kairos-general", label: "Kairos General", launched: true },
+  { id: "running", label: "Running", launched: false },
+  { id: "pilates", label: "Pilates", launched: false },
+  // { id: "hyrox", label: "HYROX", launched: false },
+  // { id: "public-safety-prep", label: "Public Safety Prep", launched: false },
+];
+
+// Where products go when no category is picked. Products added before categories existed are in
+// it too (the database fills it in for them).
+export const DEFAULT_CATEGORY_ID = "kairos-general";
+
+// ---------------------------------------------------------------------------------------------
 // Discount tiers: spend `points` spendable points for `percent` off one order. Keep them sorted
 // from cheapest to most expensive.
 // ---------------------------------------------------------------------------------------------
@@ -86,7 +110,32 @@ export function canUseShop(user) {
   return Boolean(user) && (SHOP_LAUNCHED || Boolean(user.isTrainer));
 }
 
-// Who can add products and ads.
-export function canSellInShop(user) {
+// Who can add, edit and remove Shop products (every category): trainer/admin accounts only.
+// The database enforces the same rule (supabase/migrations/20261214000000_shop_products_trainer_only.sql).
+export function canManageProducts(user) {
+  return Boolean(user) && Boolean(user.isTrainer);
+}
+
+// Who can upload home-screen ad banners: business accounts and trainer/admin accounts.
+export function canManageAds(user) {
   return Boolean(user) && (Boolean(user.isTrainer) || Boolean(user.isBusiness));
+}
+
+// Who can open /shop/manage at all.
+export function canOpenShopManage(user) {
+  return canManageProducts(user) || canManageAds(user);
+}
+
+// --- categories ---
+
+export function getCategory(id) {
+  return SHOP_CATEGORIES.find((c) => c.id === id) || null;
+}
+
+// Whether this user can open a category's products (and redeem them). Unknown ids (a category
+// removed from SHOP_CATEGORIES) stay closed to everyone.
+export function canOpenCategory(user, categoryOrId) {
+  const category = typeof categoryOrId === "string" ? getCategory(categoryOrId) : categoryOrId;
+  if (!category || !user) return false;
+  return category.launched || Boolean(user.isTrainer);
 }

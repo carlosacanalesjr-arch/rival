@@ -53,8 +53,8 @@ export default function BusinessDashboardScreen() {
         className="mt-3 flex items-center justify-between rounded-2xl border border-border-subtle bg-surface px-4 py-3 text-sm font-bold text-foreground hover:border-border-strong"
       >
         <span>
-          Shop products, ad banners &amp; discount codes
-          <span className="block text-[11px] font-normal text-muted-2">Sell to members for points discounts and promote on the home screen.</span>
+          Ad banners
+          <span className="block text-[11px] font-normal text-muted-2">Promote your business on the home screen.</span>
         </span>
         <span className="text-rival-red">→</span>
       </Link>

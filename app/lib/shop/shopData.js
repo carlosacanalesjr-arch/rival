@@ -7,7 +7,8 @@ import { supabase } from "@/app/lib/supabase";
 // business accounts and trainers add; owners and trainers change; members read active rows.
 
 const BUCKET = "shop-media";
-const PRODUCT_COLUMNS = "id, owner_id, business_name, name, description, price_cents, image_url, link_url, active, created_at";
+const PRODUCT_COLUMNS =
+  "id, owner_id, business_name, name, description, price_cents, image_url, link_url, category, active, created_at";
 const AD_COLUMNS = "id, owner_id, business_name, image_url, headline, discount_text, link_url, active, created_at";
 
 // Uploads a cropped image into the caller's own folder and returns its public URL.
