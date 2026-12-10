@@ -8,6 +8,7 @@ import {
   NOTIFICATION_PREF_DEFAULTS,
   NOTIFICATION_PREF_OPTIONS,
   prefsFromRow,
+  isMissingTableError,
 } from "@/app/lib/notificationPrefs";
 
 function Toggle({ checked, disabled, onChange, label }) {
@@ -35,6 +36,8 @@ export default function NotificationSettingsSection({ user }) {
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState(null);
   const [error, setError] = useState("");
+  // The table doesn't exist until its SQL is run: hide the section until then.
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,7 +48,9 @@ export default function NotificationSettingsSection({ user }) {
         .eq("user_id", user.id)
         .maybeSingle();
       if (cancelled) return;
-      if (fetchError) {
+      if (isMissingTableError(fetchError)) {
+        setUnavailable(true);
+      } else if (fetchError) {
         console.error("Failed to load notification settings:", fetchError);
         setError("Couldn't load your notification settings right now.");
       } else {
@@ -76,6 +81,7 @@ export default function NotificationSettingsSection({ user }) {
     setSavingKey(null);
   };
 
+  if (unavailable) return null;
   return (
     <section>
       <h2 className="text-lg font-extrabold text-foreground">Notifications</h2>

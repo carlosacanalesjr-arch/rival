@@ -1,0 +1,22 @@
+-- Which migrations has this database already had? Read-only: paste into the Supabase SQL Editor
+-- and run. Each row checks for something that migration creates; "missing" means run that file
+-- (in the order listed). agreements.sql is a copy of 20261207000000_agreement_acceptances.sql:
+-- run one or the other, never both.
+select migration, case when applied then 'applied' else 'MISSING' end as status
+from (values
+  (1,  '20261203000000_stories.sql',                   to_regclass('public.stories') is not null),
+  (2,  '20261207000000_agreement_acceptances.sql',     to_regclass('public.agreement_acceptances') is not null),
+  (3,  '20261208000000_pilates_addon.sql',             to_regclass('public.pilates_subscriptions') is not null),
+  (4,  '20261209000000_pilates_entitlements.sql',      to_regclass('public.pilates_entitlements') is not null),
+  (5,  '20261210000000_pilates_content.sql',           to_regclass('public.pilates_class_content') is not null),
+  (6,  '20261211000000_pilates_launch_gate.sql',       to_regprocedure('public.pilates_is_launched()') is not null),
+  (7,  '20261212000000_shop_and_ads.sql',              to_regclass('public.sponsored_ads') is not null),
+  (8,  '20261213000000_shop_categories.sql',           exists (select 1 from information_schema.columns
+                                                         where table_schema = 'public' and table_name = 'shop_products' and column_name = 'category')),
+  (9,  '20261214000000_shop_products_trainer_only.sql', exists (select 1 from pg_policies
+                                                         where schemaname = 'public' and tablename = 'shop_products' and policyname = 'Trainers can add products')),
+  (10, '20261215000000_profile_photos.sql',            exists (select 1 from information_schema.columns
+                                                         where table_schema = 'public' and table_name = 'profiles' and column_name = 'avatar_path')),
+  (11, '20261216000000_notification_preferences.sql',  to_regclass('public.notification_preferences') is not null)
+) as m(n, migration, applied)
+order by n;

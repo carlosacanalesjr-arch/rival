@@ -2,7 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { avatarUrl } from "@/app/lib/avatar";
-import { fetchAvatarPath, uploadProfilePhoto, removeProfilePhoto, ProfilePhotoError } from "@/app/lib/profilePhoto";
+import {
+  fetchAvatarPath,
+  uploadProfilePhoto,
+  removeProfilePhoto,
+  ProfilePhotoError,
+  isMissingAvatarColumn,
+} from "@/app/lib/profilePhoto";
 
 const initialsOf = (name) =>
   (name || "?")
@@ -19,14 +25,18 @@ export default function ProfilePhotoSection({ user }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Hidden until the profile photos SQL is run.
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     fetchAvatarPath(user.id)
       .then((p) => !cancelled && setPath(p))
       .catch((err) => {
+        if (cancelled) return;
+        if (isMissingAvatarColumn(err)) return setUnavailable(true);
         console.error("Failed to load profile photo:", err);
-        if (!cancelled) setError("Couldn't load your profile photo right now.");
+        setError("Couldn't load your profile photo right now.");
       })
       .finally(() => !cancelled && setLoading(false));
     return () => {
@@ -64,6 +74,7 @@ export default function ProfilePhotoSection({ user }) {
     }
   };
 
+  if (unavailable) return null;
   const src = avatarUrl(path);
   return (
     <section>

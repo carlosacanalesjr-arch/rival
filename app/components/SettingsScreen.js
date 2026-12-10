@@ -135,13 +135,13 @@ export default function SettingsScreen() {
         <AppearanceSection />
 
         {user && !user.isBusiness && (
-          <div className="mt-8">
+          <div className="mt-8 empty:hidden">
             <ProfilePhotoSection user={user} />
           </div>
         )}
 
         {user && !user.isBusiness && (
-          <div className="mt-8">
+          <div className="mt-8 empty:hidden">
             <NotificationSettingsSection user={user} />
           </div>
         )}

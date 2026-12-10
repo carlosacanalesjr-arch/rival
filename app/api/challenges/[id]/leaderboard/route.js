@@ -19,6 +19,8 @@ async function avatarsByUser(request, userIds) {
   if (userIds.length === 0) return new Map();
   try {
     const { data, error } = await getUserSupabase(request).rpc("challenge_profiles", { ids: userIds });
+    // Not created until the profile photos SQL is run: initials for everyone, nothing to log.
+    if (error?.code === "PGRST202" || error?.code === "42883") return new Map();
     if (error) throw error;
     return new Map((data || []).map((row) => [row.id, avatarUrl(row.avatar_path)]));
   } catch (err) {
