@@ -54,6 +54,10 @@ export const notificationsKey = (userId) => `rival:notifications:${userId}`;
 // dueJoinReminders in runningGoals.js, e.g. "week-2026-12-14"), so it's sent once. Expires after
 // that week/month has started.
 export const joinReminderSentKey = (userId, key) => `rival:join-reminder-sent:${userId}:${key}`;
+// Set once a member has been sent the daily challenge reminder for a challenge on a given day
+// (YYYY-MM-DD, Central), so it's sent at most once a day. Expires after two days.
+export const dailyReminderSentKey = (userId, challengeId, day) =>
+  `rival:daily-reminder-sent:${userId}:${challengeId}:${day}`;
 // `${storyId}:${userId}` set once a tagged user has been notified, so re-calling the tag
 // notification endpoint for the same story can't notify them again. Expires after the story does.
 export const storyTagNotifiedKey = (storyId, userId) => `rival:story-tag-notified:${storyId}:${userId}`;

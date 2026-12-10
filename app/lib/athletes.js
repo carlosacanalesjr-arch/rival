@@ -50,10 +50,10 @@ export const athletes = {
       }),
     ],
     // Every id here is a challenge where "You" is joined with progress 100 in mockData.js —
-    // i.e. already hit the goal through the existing photo-proof submit flow — one from each
-    // of the four consolidated distance sports plus HYROX's single-discipline 8K.
-    challengeIds: ["wk-hyrox-8k", "wk-run-5", "wk-row-5", "wk-skierg-5", "wk-bike-10", "mo-bike-50"],
-    completedChallengeIds: ["wk-hyrox-8k", "wk-run-5", "wk-row-5", "wk-skierg-5", "wk-bike-10", "mo-bike-50"],
+    // i.e. already hit the goal through the existing photo-proof submit flow — HYROX's
+    // single-discipline 8K plus the distance sports still in mockData.js.
+    challengeIds: ["wk-hyrox-8k", "wk-row-5", "wk-skierg-5", "wk-bike-10", "mo-bike-50"],
+    completedChallengeIds: ["wk-hyrox-8k", "wk-row-5", "wk-skierg-5", "wk-bike-10", "mo-bike-50"],
     // Current consecutive-week streak per sport — see streaks.js. Spans all three tiers
     // (Running: past tier 1, Biking: past tier 2, SkiErg: past tier 3) plus one still building
     // toward its first tier (Rowing) for a good demo spread.
@@ -139,10 +139,10 @@ export const athletes = {
         lawEnforcementCycle: 0,
       }),
     ],
-    // Maya's cleared both Run 10 and Monthly 20 (completion badges); mo-row-50 she's active on
-    // but hasn't hit the 50km goal yet (her score is 42km) — no completion badge for that one.
-    challengeIds: ["wk-run-10", "mo-run-20", "mo-row-50"],
-    completedChallengeIds: ["wk-run-10", "mo-run-20"],
+    // mo-row-50 she's active on but hasn't hit the 50km goal yet (her score is 42km) — no
+    // completion badge for that one.
+    challengeIds: ["mo-row-50"],
+    completedChallengeIds: [],
     // Strong, long-running Running streak (past the 12-week top tier); a modest Rowing
     // streak just past its first tier; no Biking/SkiErg engagement.
     streaks: { Running: 12, Biking: 0, Rowing: 4, SkiErg: 0 },

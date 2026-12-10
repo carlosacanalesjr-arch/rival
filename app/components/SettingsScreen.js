@@ -7,6 +7,7 @@ import { useTheme } from "@/app/lib/ThemeContext";
 import { supabase } from "@/app/lib/supabase";
 import SportInterestsChecklist from "@/app/components/SportInterestsChecklist";
 import ProfilePhotoSection from "@/app/components/ProfilePhotoSection";
+import NotificationSettingsSection from "@/app/components/NotificationSettingsSection";
 import { Field, ChipGroup } from "@/app/components/authFormKit";
 import { PRIMARY_SPORT_OPTIONS, SKILL_LEVEL_OPTIONS } from "@/app/lib/sportOptions";
 
@@ -136,6 +137,12 @@ export default function SettingsScreen() {
         {user && !user.isBusiness && (
           <div className="mt-8">
             <ProfilePhotoSection user={user} />
+          </div>
+        )}
+
+        {user && !user.isBusiness && (
+          <div className="mt-8">
+            <NotificationSettingsSection user={user} />
           </div>
         )}
 

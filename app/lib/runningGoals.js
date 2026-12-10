@@ -74,22 +74,21 @@ function build({ period, miles, start, end }) {
       : { y: start.y, m: start.m - 1, d: 1 };
   const id = weekly ? `run-week-${miles}-${isoDay(start)}` : `run-month-${miles}-${start.y}-${pad(start.m)}`;
   const monthName = MONTHS[start.m - 1];
+  const description = weekly
+    ? `Run ${miles} total miles Monday–Sunday. Log each run with your miles and a photo.`
+    : `Run ${miles} total miles this month. Log each run with your miles and a photo.`;
   return {
     id,
     kind: "running-goal",
     period: weekly ? "weekly" : "monthly",
     goalMiles: miles,
-    title: weekly ? `${miles} Miles in a Week` : `${miles} Miles in ${monthName}`,
+    title: weekly ? `Weekly ${miles}-Mile Run` : `Monthly ${miles}-Mile Run`,
     sub: `Running · ${weekly ? "Weekly" : "Monthly"} goal`,
     category: "Running",
     goal: `${miles} miles`,
     duration: weekly ? "1 Week" : "1 Month",
-    description: weekly
-      ? `Run ${miles} miles between Monday and Sunday. Log every run with its miles and a photo of your watch or app: they add up toward your goal.`
-      : `Run ${miles} miles in ${monthName}. Log every run with its miles and a photo of your watch or app: they add up toward your goal.`,
-    summary: weekly
-      ? `Run ${miles} miles from Monday to Sunday. Every run you log adds up.`
-      : `Run ${miles} miles in ${monthName}. Every run you log adds up.`,
+    description,
+    summary: description,
     startDate: display(start),
     endDate: display(end),
     postedDate: display(start),
