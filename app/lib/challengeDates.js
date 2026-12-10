@@ -34,9 +34,19 @@ export function isChallengeEnded(challenge, now = Date.now()) {
   return endsAt != null && now >= endsAt;
 }
 
+function challengeStartsAt(challenge) {
+  return Number.isFinite(challenge.startsAt) ? challenge.startsAt : parseDay(challenge.startDate);
+}
+
 export function isChallengeOpen(challenge, now = Date.now()) {
-  const start = Number.isFinite(challenge.startsAt) ? challenge.startsAt : parseDay(challenge.startDate);
+  const start = challengeStartsAt(challenge);
   return (start == null || now >= start) && !isChallengeEnded(challenge, now);
+}
+
+// Hasn't started yet?
+export function isChallengeNotStarted(challenge, now = Date.now()) {
+  const start = challengeStartsAt(challenge);
+  return start != null && now < start;
 }
 
 // "Ends today" / "Ends in 3 days" / "Ended"

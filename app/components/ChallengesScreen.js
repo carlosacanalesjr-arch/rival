@@ -217,19 +217,20 @@ export default function ChallengesScreen() {
 
   // Running shows next week's / month's card for every mileage goal (runningGoals.js), since
   // joining closes the moment a week/month starts and Join signs up for the one starting next
-  // Monday / the 1st. This week's / month's card shows too while the member is in it. The old
-  // seeded Running challenges in mockData.js stay for athlete profiles but aren't listed, and
-  // neither are past goals (their results open from the member's profile badges).
+  // Monday / the 1st. This week's / month's card shows too while the member is in it.
+  // Ended challenges move to Past Challenges (for Running, only the ones the member was in).
   const listed = challenges.filter((c) => {
+    if (c.ended) return false;
     if (c.category !== "Running") return true;
-    if (c.kind !== "running-goal" || c.ended) return false;
     if (c.upcoming) return true;
     return c.open && (c.joined || c.joinable);
   });
+  const past = challenges.filter((c) => c.ended && (c.category !== "Running" || c.joined));
   const counts = Object.fromEntries(
     categoriesWithItems.map((category) => [category, listed.filter((c) => c.category === category).length])
   );
   const items = listed.filter((c) => c.category === selectedCategory);
+  const pastItems = past.filter((c) => c.category === selectedCategory);
   const dailyItems = items.filter((c) => getCadence(c) === "daily");
   const weeklyItems = items.filter((c) => getCadence(c) === "weekly");
   const monthlyItems = items.filter((c) => getCadence(c) === "monthly");
@@ -290,6 +291,7 @@ export default function ChallengesScreen() {
             />
           </>
         )}
+        {pastItems.length > 0 && <ChallengeRow title="Past Challenges" items={pastItems} onOpen={openChallenge} />}
 
         <OverallRankings />
       </main>
