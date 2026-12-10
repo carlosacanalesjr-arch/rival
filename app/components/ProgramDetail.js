@@ -434,7 +434,8 @@ export default function ProgramDetail({ id }) {
         ) : (
           <button
             onClick={() => {
-              toggleEnroll(program.id);
+              // Progress is saved to the member's account, so starting needs one.
+              if (toggleEnroll(program.id)?.needsLogin) return router.push("/login");
               router.push(`/programs/${program.id}/train`);
             }}
             className="w-full rounded-full bg-rival-red py-3 text-sm font-extrabold tracking-wide text-white hover:bg-red-600"
