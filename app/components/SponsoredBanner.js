@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { sponsoredAd } from "@/app/lib/mockData";
 import { fetchActiveAds } from "@/app/lib/shop/shopData";
 
 const DISMISS_KEY = "rival_ad_dismissed_v1";
@@ -62,11 +61,11 @@ function ImageBanner({ ad, onDismiss }) {
   );
 }
 
-// The original text banner: used when there's no ad with an image.
+// Text banner: used when an ad has no image.
 function TextBanner({ ad, onDismiss }) {
-  const brand = ad?.business_name || sponsoredAd.brand;
-  const tagline = ad ? [ad.discount_text, ad.headline].filter(Boolean).join(" · ") : sponsoredAd.tagline;
-  const badge = ad ? brand.slice(0, 2).toUpperCase() : sponsoredAd.badge;
+  const brand = ad.business_name;
+  const tagline = [ad.discount_text, ad.headline].filter(Boolean).join(" · ");
+  const badge = (brand || "?").slice(0, 2).toUpperCase();
   const button = "shrink-0 rounded-full bg-rival-red px-4 py-2 text-xs font-bold text-white transition hover:bg-red-600";
   return (
     <section className="mx-4 mt-4 overflow-hidden rounded-2xl border border-border-subtle bg-surface">
@@ -82,14 +81,10 @@ function TextBanner({ ad, onDismiss }) {
           <p className="truncate text-sm font-semibold text-foreground">{brand}</p>
           {tagline && <p className="line-clamp-2 text-xs text-muted">{tagline}</p>}
         </div>
-        {ad ? (
-          ad.link_url && (
-            <a href={ad.link_url} target="_blank" rel="noopener noreferrer sponsored" className={button}>
-              Shop now
-            </a>
-          )
-        ) : (
-          <button className={button}>{sponsoredAd.cta}</button>
+        {ad.link_url && (
+          <a href={ad.link_url} target="_blank" rel="noopener noreferrer sponsored" className={button}>
+            Shop now
+          </a>
         )}
       </div>
     </section>
@@ -97,7 +92,8 @@ function TextBanner({ ad, onDismiss }) {
 }
 
 // Home-screen ad. Shows one active ad from /shop/manage (picked at random when there are several);
-// with no image it falls back to the text banner. Dismissing hides it for the rest of the session.
+// with no image it falls back to the text banner, and with no active ads it shows nothing.
+// Dismissing hides it for the rest of the session.
 export default function SponsoredBanner() {
   const [ad, setAd] = useState(null);
   const [dismissed, setDismissed] = useState(false);
@@ -133,7 +129,7 @@ export default function SponsoredBanner() {
     }
   };
 
-  if (dismissed) return null;
+  if (dismissed || !ad) return null;
   if (ad?.image_url) return <ImageBanner ad={ad} onDismiss={dismiss} />;
   return <TextBanner ad={ad} onDismiss={dismiss} />;
 }

@@ -49,9 +49,8 @@ export default function BottomNav({ wide = false }) {
   const router = useRouter();
   const pathname = usePathname();
 
-  // Profile's href points at "/profile/you" (there's no separate "my profile" route in this
-  // mock app), but the tab should still read as active on any athlete's profile page —
-  // otherwise viewing someone else's profile (e.g. /profile/maya) left no tab highlighted.
+  // Profile's href points at "/profile/you" (there's no separate "my profile" route), but the
+  // tab should still read as active on any /profile/* page.
   const isItemActive = (item) => {
     if (item.href === "/") return pathname === "/";
     if (item.key === "profile") return pathname.startsWith("/profile");

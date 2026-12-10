@@ -14,23 +14,11 @@ import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
 import OverallRankings from "@/app/components/OverallRankings";
 import { formatMilesProgress } from "@/app/lib/runningGoals";
 
-// Single-session "do it once and log it" challenges — everything else (weekly or monthly
-// accumulation toward a distance/volume number, same progress-bar/leaderboard mechanic either
-// way) is a Monthly challenge regardless of its actual 1-week/1-month `duration` field. The
-// HYROX combos are matched by id prefix since there are 17 of them; the rest are one-offs
-// named explicitly since there's exactly one per category today.
-const DAILY_CHALLENGE_IDS = new Set([
-  "c3", // Iron Grip
-  "hyrox-simulation",
-  "oly-new-snatch-pr",
-  "deka-fit-finisher",
-  "public-safety-foundation-finisher",
-]);
-
+// Running goals say whether they're weekly or monthly. Any other challenge is Monthly unless it
+// sets `cadence: "daily"` (single-session "do it once and log it" challenges).
 function getCadence(challenge) {
   if (challenge.kind === "running-goal") return challenge.period; // "weekly" | "monthly"
-  if (DAILY_CHALLENGE_IDS.has(challenge.id) || challenge.id.startsWith("hyrox-combo-")) return "daily";
-  return "monthly";
+  return challenge.cadence === "daily" ? "daily" : "monthly";
 }
 
 function ChevronIcon({ open }) {

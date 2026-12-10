@@ -1,9 +1,8 @@
 "use client";
 
 import { createContext, useContext, useSyncExternalStore } from "react";
-import { seedDeals } from "@/app/lib/exploreSeedData";
 
-// Mirrors EventsContext.js exactly — same seed-then-persist localStorage pattern, same
+// Mirrors EventsContext.js exactly — same persist-to-localStorage pattern, same
 // report/block shape, just for deals instead of events. Kept as a fully separate store (not
 // a shared "listings" context) since the request asked for two distinct Contexts.
 const DealsContext = createContext(null);
@@ -11,7 +10,13 @@ const STORAGE_KEY = "rival_deals_v1";
 const HIDDEN_DEALS_KEY = "rival_deals_hidden_v1";
 
 let cachedRaw;
-let cachedDeals = seedDeals;
+// Sample deals this app used to start with. Devices that opened Explore back then still have
+// them saved, so they're filtered out of what's stored (real posts have generated ids).
+const DEMO_DEAL_IDS = new Set(["dl1", "dl2"]);
+const NO_DEALS = [];
+const withoutDemo = (list) => (Array.isArray(list) ? list.filter((item) => !DEMO_DEAL_IDS.has(item?.id)) : NO_DEALS);
+
+let cachedDeals = NO_DEALS;
 const listeners = new Set();
 
 function readRaw() {
@@ -27,16 +32,16 @@ function getSnapshot() {
   if (raw !== cachedRaw) {
     cachedRaw = raw;
     try {
-      cachedDeals = raw ? JSON.parse(raw) : seedDeals;
+      cachedDeals = raw ? withoutDemo(JSON.parse(raw)) : NO_DEALS;
     } catch {
-      cachedDeals = seedDeals;
+      cachedDeals = NO_DEALS;
     }
   }
   return cachedDeals;
 }
 
 function getServerSnapshot() {
-  return seedDeals;
+  return NO_DEALS;
 }
 
 function subscribe(callback) {

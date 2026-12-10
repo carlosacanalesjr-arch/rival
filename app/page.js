@@ -3,7 +3,6 @@ import StoriesRow from "@/app/components/StoriesRow";
 import SponsoredBanner from "@/app/components/SponsoredBanner";
 import ChallengeCards from "@/app/components/ChallengeCards";
 import Leaderboard from "@/app/components/Leaderboard";
-import ActivityFeed from "@/app/components/ActivityFeed";
 import BottomNav from "@/app/components/BottomNav";
 
 export default function Home() {
@@ -15,7 +14,6 @@ export default function Home() {
         <SponsoredBanner />
         <ChallengeCards />
         <Leaderboard />
-        <ActivityFeed />
       </main>
       <BottomNav />
     </div>
