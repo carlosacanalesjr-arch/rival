@@ -50,6 +50,10 @@ export const pointsLedgerKey = (userId) => `rival:points-ledger:${userId}`;
 export const pointsSnapshotKey = (hour) => `rival:points-snapshot:${hour}`;
 export const POINTS_SNAPSHOT_INDEX_KEY = "rival:points-snapshot-index";
 export const notificationsKey = (userId) => `rival:notifications:${userId}`;
+// Set once a member has been sent the Running join reminder for a week/month (`key` from
+// dueJoinReminders in runningGoals.js, e.g. "week-2026-12-14"), so it's sent once. Expires after
+// that week/month has started.
+export const joinReminderSentKey = (userId, key) => `rival:join-reminder-sent:${userId}:${key}`;
 // `${storyId}:${userId}` set once a tagged user has been notified, so re-calling the tag
 // notification endpoint for the same story can't notify them again. Expires after the story does.
 export const storyTagNotifiedKey = (storyId, userId) => `rival:story-tag-notified:${storyId}:${userId}`;

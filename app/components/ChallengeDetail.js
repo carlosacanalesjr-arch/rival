@@ -870,9 +870,9 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                     Central, the same for everyone.
                   </li>
                   <li>
-                    Join by {challenge.joinDeadline}. Runs from any day of the challenge count, even days before you
-                    joined. After that, Join signs you up for{" "}
-                    {challenge.period === "weekly" ? "next week, starting Monday" : "next month, starting on the 1st"}.
+                    Join any time before it starts. Joining closes at {challenge.startLabel} 12:00 AM Central, and
+                    after that you can join{" "}
+                    {challenge.period === "weekly" ? "next week's challenge, starting Monday" : "next month's challenge, starting on the 1st"}.
                   </li>
                 </>
               ) : (
@@ -1084,7 +1084,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                       ? `Join · Starts ${challenge.startLabel}`
                       : "Join Challenge"
                     : runningGoal && isRunningGoalJoinClosed(challenge)
-                      ? `Joining Closed ${challenge.joinDeadline}`
+                      ? "Joining Closed"
                       : "Not Open Yet"}
             </button>
           </>
@@ -1111,7 +1111,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
       {showLeaveConfirm && (
         <LeaveChallengeModal
           pointsEarned={challenge.myResult?.pointsEarned ?? 0}
-          rejoinNote={runningGoal && !challenge.joinable ? `Joining closed ${challenge.joinDeadline}, so you can't rejoin.` : null}
+          rejoinNote={runningGoal && !challenge.joinable ? "Joining closed when this challenge started, so you can't rejoin." : null}
           onCancel={() => setShowLeaveConfirm(false)}
           onLeave={handleLeave}
         />

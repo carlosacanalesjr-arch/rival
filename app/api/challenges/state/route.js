@@ -6,13 +6,15 @@ import {
   getBalances,
   getUnreadCount,
   finalizeEndedChallenges,
+  sendDueJoinReminders,
 } from "@/app/lib/server/challengeStore";
 
 export const dynamic = "force-dynamic";
 
 // One call the app makes on load: real participant counts per challenge, seeded results an
 // admin removed, and — for a signed-in caller — their own participations, points, and unread
-// notification count. Also the lazy trigger for awarding placement bonuses on ended challenges.
+// notification count. Also the lazy trigger for awarding placement bonuses on ended challenges and
+// for sending the caller any Running join reminder that's due.
 export async function GET(request) {
   await finalizeEndedChallenges();
 
@@ -33,6 +35,8 @@ export async function GET(request) {
     for (const p of participants) {
       if (p.userId === caller.userId) participations[p.challengeId] = publicParticipation(p);
     }
+    // Before counting unread, so a reminder sent now shows on the bell right away.
+    await sendDueJoinReminders(caller.userId, new Set(Object.keys(participations)));
     const [{ lifetime, spendable }, unread] = await Promise.all([getBalances(caller.userId), getUnreadCount(caller.userId)]);
     // `points` is the lifetime total (leaderboards, badges); `spendable` is what the Shop can spend.
     me = { participations, points: lifetime, spendable, unread };

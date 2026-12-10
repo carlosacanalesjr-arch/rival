@@ -40,7 +40,7 @@ function formatTimestamp(iso) {
   return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-// Server-stored notifications (result reviews, placement bonuses). Opening this screen marks
+// Server-stored notifications (result reviews, placement bonuses, Running join reminders). Opening this screen marks
 // everything read (see useNotifications), so the bell's badge clears here too.
 export default function NotificationsScreen() {
   const { user, initializing } = useAuth();
@@ -86,6 +86,14 @@ export default function NotificationsScreen() {
               </div>
               <p className="mt-1 text-sm leading-relaxed text-muted">{n.body}</p>
               {n.action?.type === "story_tag" && user && <RemoveStoryTagButton userId={user.id} storyId={n.action.storyId} />}
+              {n.action?.type === "open_challenges" && (
+                <Link
+                  href="/challenges"
+                  className="mt-2 inline-flex min-h-9 items-center rounded-full border border-border-subtle px-3 text-xs font-semibold text-foreground"
+                >
+                  View challenges
+                </Link>
+              )}
               <p className="mt-2 text-[11px] text-muted-2">{formatTimestamp(n.createdAt)}</p>
             </article>
           ))}
