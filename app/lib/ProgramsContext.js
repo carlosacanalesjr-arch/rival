@@ -1,72 +1,63 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { programs as initialPrograms } from "@/app/lib/programsData";
+import { programs as initialPrograms, getActiveWeeks, getDaysForWeek } from "@/app/lib/programsData";
 import { useAuth } from "@/app/lib/AuthContext";
-import { authFetch } from "@/app/lib/authFetch";
+import {
+  ENROLLMENT_DEFAULTS,
+  loadEnrolledCounts,
+  loadEnrollments,
+  pickEnrollment,
+  saveEnrollment,
+} from "@/app/lib/programProgress";
 
 const ProgramsContext = createContext(null);
 
-// A member's enrollment and progress for one program. Saved to the server after every change
-// (app/api/programs/state, app/lib/server/programEnrollmentStore.js) and loaded back on sign-in,
-// so it survives reloads and follows the member across devices.
-const ENROLLMENT_DEFAULTS = {
-  joined: false,
-  currentWeek: 0,
-  completedDays: {},
-  enrolledLevel: null,
-  enrolledFocus: null,
-  roundsCompletedAtLevel: 0,
-  hasCompletedLevel: false,
-};
-
-const pickEnrollment = (p) => ({
-  joined: Boolean(p.joined),
-  currentWeek: p.currentWeek || 0,
-  completedDays: p.completedDays || {},
-  enrolledLevel: p.enrolledLevel ?? null,
-  enrolledFocus: p.enrolledFocus ?? null,
-  roundsCompletedAtLevel: p.roundsCompletedAtLevel || 0,
-  hasCompletedLevel: Boolean(p.hasCompletedLevel),
-});
+// Each member's enrollment and progress per program (level, focus, current week and day,
+// completed days and exercises, start and completion dates) is saved to Supabase after every
+// change (app/lib/programProgress.js) and loaded back on sign-in, so it survives refreshes,
+// logging out and switching devices. Until the program_enrollments migration is run, progress
+// lasts for the current session only.
 
 const RETRY_MS = 2000;
 
-// Saves one program's enrollment and progress to the member's account. `updatedAt` only ever
-// grows, so the server can always tell the newest save. One retry on failure, with whatever
-// the program looks like by then (only if nothing newer was sent meanwhile).
+// The next day to do in the member's current week (the first one not checked off).
+function currentDayOf(p) {
+  const week = getActiveWeeks(p).find((w) => w.week === p.currentWeek);
+  if (!week) return 1;
+  const done = new Set(p.completedDays?.[p.currentWeek] || []);
+  const next = getDaysForWeek(p, week).find((d) => !done.has(d.day));
+  return Math.min(Math.max(next?.day ?? 1, 1), 7);
+}
+
+// Saves one program's progress for the signed-in member. `updatedAt` only ever grows, so the
+// database can always tell the newest save. One retry on failure, with whatever the program
+// looks like by then (only if nothing newer was sent meanwhile).
 async function saveToServer(program, refs, attempt = 1) {
-  const { userIdRef, lastChangeRef, programsRef, mergeSaved } = refs;
+  const { userIdRef, lastChangeRef, programsRef, mergeSaved, storageRef } = refs;
   const userId = userIdRef.current;
-  if (!userId) return;
+  if (!userId || storageRef.current === "unavailable") return;
   const updatedAt = Math.max(Date.now(), (lastChangeRef.current[program.id] || 0) + 1);
   lastChangeRef.current[program.id] = updatedAt;
-  const enrollment = { ...pickEnrollment(program), updatedAt };
-  try {
-    const res = await authFetch("/api/programs/state", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ programId: program.id, enrollment }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    if (userIdRef.current !== userId) return;
-    const fields = { enrolledCount: data.enrolledCount ?? program.enrolledCount };
+  const result = await saveEnrollment(userId, program.id, pickEnrollment(program), updatedAt);
+  if (userIdRef.current !== userId) return;
+  if (result.status === "unavailable") {
+    storageRef.current = "unavailable";
+    return;
+  }
+  if (result.status === "ok") {
     // Another device saved something newer: show that instead.
-    if (data.record && data.record.updatedAt > updatedAt) {
-      lastChangeRef.current[program.id] = data.record.updatedAt;
-      Object.assign(fields, pickEnrollment(data.record));
+    if (result.saved.updatedAt > updatedAt) {
+      lastChangeRef.current[program.id] = result.saved.updatedAt;
+      mergeSaved(program.id, pickEnrollment(result.saved));
     }
-    mergeSaved(program.id, fields);
-  } catch (err) {
-    console.error("Couldn't save program progress", err);
-    // One retry, with whatever this program looks like by then (only if nothing newer was sent).
-    if (attempt === 1 && lastChangeRef.current[program.id] === updatedAt) {
-      setTimeout(() => {
-        const latest = programsRef.current.find((p) => p.id === program.id);
-        if (latest && lastChangeRef.current[program.id] === updatedAt) saveToServer(latest, refs, 2);
-      }, RETRY_MS);
-    }
+    return;
+  }
+  if (attempt === 1 && lastChangeRef.current[program.id] === updatedAt) {
+    setTimeout(() => {
+      const latest = programsRef.current.find((p) => p.id === program.id);
+      if (latest && lastChangeRef.current[program.id] === updatedAt) saveToServer(latest, refs, 2);
+    }, RETRY_MS);
   }
 }
 
@@ -78,6 +69,9 @@ export function ProgramsProvider({ children }) {
   const userIdRef = useRef(null);
   // programId -> updatedAt of the newest change made on this device (to ignore older data).
   const lastChangeRef = useRef({});
+  // "unavailable" once we know the program_enrollments table doesn't exist yet: then progress
+  // stays in this session only and nothing is sent.
+  const storageRef = useRef("unknown");
 
   const apply = useCallback((list) => {
     programsRef.current = list;
@@ -95,27 +89,24 @@ export function ProgramsProvider({ children }) {
     const userId = user?.id ?? null;
     userIdRef.current = userId;
     lastChangeRef.current = {};
+    storageRef.current = "unknown";
     let cancelled = false;
     (async () => {
-      let data = null;
-      try {
-        const res = await authFetch("/api/programs/state");
-        if (res.ok) data = await res.json();
-        else console.error("Couldn't load program progress", res.status);
-      } catch (err) {
-        console.error("Couldn't load program progress", err);
-      }
+      const [counts, saved] = await Promise.all([
+        loadEnrolledCounts(),
+        userId ? loadEnrollments(userId) : Promise.resolve({ status: "ok", byProgram: {} }),
+      ]);
       if (cancelled) return;
-      const counts = data?.counts || {};
-      const mine = data?.mine || {};
+      if (saved.status === "unavailable") storageRef.current = "unavailable";
+      const byProgram = saved.byProgram || {};
       apply(
         programsRef.current.map((p) => {
-          const next = { ...p, enrolledCount: counts[p.id] ?? p.enrolledCount ?? 0 };
+          const next = { ...p, enrolledCount: counts[p.id] ?? 0 };
           if (!userId) return { ...next, ...ENROLLMENT_DEFAULTS };
-          const saved = mine[p.id];
+          const mine = byProgram[p.id];
           // A change made on this device while loading wins over what was saved before it.
-          if (!saved || (lastChangeRef.current[p.id] || 0) > saved.updatedAt) return next;
-          return { ...next, ...pickEnrollment(saved) };
+          if (!mine || (lastChangeRef.current[p.id] || 0) > mine.updatedAt) return next;
+          return { ...next, ...pickEnrollment(mine) };
         })
       );
     })();
@@ -124,13 +115,14 @@ export function ProgramsProvider({ children }) {
     };
   }, [user?.id, initializing, apply]);
 
-  const save = (program) => saveToServer(program, { userIdRef, lastChangeRef, programsRef, mergeSaved });
+  const save = (program) => saveToServer(program, { userIdRef, lastChangeRef, programsRef, mergeSaved, storageRef });
 
   // Changes one program's record and saves it.
   const update = (id, fn) => {
     const current = programsRef.current.find((p) => p.id === id);
     if (!current) return;
-    const next = fn(current);
+    const changed = fn(current);
+    const next = { ...changed, currentDay: currentDayOf(changed) };
     apply(programsRef.current.map((p) => (p.id === id ? next : p)));
     save(next);
   };
@@ -146,6 +138,9 @@ export function ProgramsProvider({ children }) {
         joined,
         currentWeek: joined ? 1 : 0,
         completedDays: joined ? {} : p.completedDays,
+        completedExercises: joined ? {} : p.completedExercises,
+        startedAt: joined ? new Date().toISOString() : p.startedAt,
+        completedAt: joined ? null : p.completedAt,
         enrolledCount: joined ? p.enrolledCount + 1 : Math.max(0, p.enrolledCount - 1),
       };
     });
@@ -167,9 +162,34 @@ export function ProgramsProvider({ children }) {
       const completedDays = { ...(p.completedDays || {}), [weekNumber]: Array.from(existing) };
 
       const justFinishedCurrentWeek = !wasComplete && existing.size >= totalDaysInWeek && weekNumber === p.currentWeek;
-      const currentWeek = justFinishedCurrentWeek ? Math.min(p.currentWeek + 1, p.duration) : p.currentWeek;
+      const finishedProgram = justFinishedCurrentWeek && p.currentWeek >= p.duration;
+      const currentWeek = justFinishedCurrentWeek && !finishedProgram ? p.currentWeek + 1 : p.currentWeek;
+      // Finishing the last day of the last week completes the program (the repeat / level-up
+      // prompt and the "Completed" badge). Unchecking a day of that week undoes it.
+      let { completedAt, hasCompletedLevel } = p;
+      if (finishedProgram) {
+        completedAt = new Date().toISOString();
+        hasCompletedLevel = true;
+      } else if (wasComplete && completedAt && weekNumber === p.duration) {
+        completedAt = null;
+      }
 
-      return { ...p, completedDays, currentWeek };
+      return { ...p, completedDays, currentWeek, completedAt, hasCompletedLevel };
+    });
+  };
+
+  // Checks an exercise off (or back on) for a day. `exerciseKey` is "<section>:<index>", e.g.
+  // "exercises:0" (ExerciseBreakdown.js). Days are still completed with their own check.
+  const toggleExerciseComplete = (id, weekNumber, dayNumber, exerciseKey) => {
+    update(id, (p) => {
+      const slot = `${weekNumber}:${dayNumber}`;
+      const done = new Set(p.completedExercises?.[slot] || []);
+      if (done.has(exerciseKey)) done.delete(exerciseKey);
+      else done.add(exerciseKey);
+      const completedExercises = { ...(p.completedExercises || {}) };
+      if (done.size) completedExercises[slot] = Array.from(done);
+      else delete completedExercises[slot];
+      return { ...p, completedExercises };
     });
   };
 
@@ -191,6 +211,9 @@ export function ProgramsProvider({ children }) {
       joined: true,
       currentWeek: 1,
       completedDays: {},
+      completedExercises: {},
+      startedAt: new Date().toISOString(),
+      completedAt: null,
       roundsCompletedAtLevel: 0,
       hasCompletedLevel: true,
     }));
@@ -203,6 +226,9 @@ export function ProgramsProvider({ children }) {
       joined: true,
       currentWeek: 1,
       completedDays: {},
+      completedExercises: {},
+      startedAt: new Date().toISOString(),
+      completedAt: null,
       roundsCompletedAtLevel: (p.roundsCompletedAtLevel || 0) + 1,
       hasCompletedLevel: true,
     }));
@@ -227,6 +253,7 @@ export function ProgramsProvider({ children }) {
         levelUpProgram,
         continueProgram,
         toggleDayComplete,
+        toggleExerciseComplete,
         createProgram,
         overwriteProgramWeeks,
       }}

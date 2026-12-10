@@ -76,10 +76,6 @@ export const POINTS_IDENTITY_KEY = "rival:points-identity";
 // `${programId}:w${week}` / `${programId}:complete` fields, one hash per member: what programs
 // have already earned, so each week and each program pays out once.
 export const programAwardsKey = (userId) => `rival:program-awards:${userId}`;
-// programId -> that member's saved enrollment and progress (programEnrollmentStore.js)
-export const programEnrollmentsKey = (userId) => `rival:program-enrollments:${userId}`;
-// Set of the user ids currently enrolled in a program; its size is the program's enrolled count.
-export const programMembersKey = (programId) => `rival:program-members:${programId}`;
 // code -> redemption record (JSON)
 export const SHOP_CODES_KEY = "rival:shop-codes";
 // code -> "active" | "used" | "refunded". Plain strings, so a status change and its refund can run
