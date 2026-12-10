@@ -118,7 +118,6 @@ export const programs = [
     sessionsPerWeek: "3-4 sessions/week",
     joined: false,
     currentWeek: 0,
-    hasCompletedLevel: true,
     // Real draft programming (pilot for the placeholder-content rollout) — first pass,
     // not yet reviewed/adjusted by a coach. Foundation (wk 1-4): station technique + easy
     // running, light loads. Build (wk 5-8): compromised running + increasing station loads.
@@ -1137,7 +1136,6 @@ export const programs = [
     sessionsPerWeek: "3-4 sessions/week",
     joined: false,
     currentWeek: 0,
-    hasCompletedLevel: true,
     weeks: [
       {
         week: 1,
@@ -1420,8 +1418,6 @@ export const programs = [
     sessionsPerWeek: "4-5 sessions/week",
     joined: false,
     currentWeek: 0,
-    roundsCompletedAtLevel: 2,
-    hasCompletedLevel: true,
     weeks: [
       {
         week: 1,
@@ -1797,8 +1793,6 @@ export const programs = [
     sessionsPerWeek: "4-5 sessions/week",
     joined: false,
     currentWeek: 0,
-    roundsCompletedAtLevel: 1,
-    hasCompletedLevel: true,
     weeks: [
       {
         week: 1,
@@ -2466,10 +2460,16 @@ export function getCompletedDays(program, weekNumber) {
   return program.completedDays?.[weekNumber] || [];
 }
 
-// "not-enrolled" | "enrolled" | "completed"
+// Which exercises ("<section>:<index>") are checked off for a given week and day.
+export function getCompletedExercises(program, weekNumber, dayNumber) {
+  return program.completedExercises?.[`${weekNumber}:${dayNumber}`] || [];
+}
+
+// "not-enrolled" | "enrolled" | "completed". Completed once every day of the last week is done
+// (completedAt is set then, in ProgramsContext.js), not merely on reaching the last week.
 export function getEnrollmentStatus(program) {
   if (!program.joined) return "not-enrolled";
-  if (program.currentWeek >= program.duration) return "completed";
+  if (program.completedAt) return "completed";
   return "enrolled";
 }
 
