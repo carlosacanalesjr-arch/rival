@@ -36,12 +36,13 @@ import {
   CHALLENGE_FLAGS_KEY,
   pointsLedgerKey,
   notificationsKey,
+  joinReminderSentKey,
   pointsSnapshotKey,
   POINTS_SNAPSHOT_INDEX_KEY,
   POINTS_IDENTITY_KEY,
 } from "@/app/lib/kv";
 import { challenges } from "@/app/lib/mockData";
-import { getRunningGoalChallenge, isRunningGoalId, runDay } from "@/app/lib/runningGoals";
+import { dueJoinReminders, getRunningGoalChallenge, isRunningGoalId, runDay } from "@/app/lib/runningGoals";
 import { isChallengeEnded } from "@/app/lib/challengeDates";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
@@ -193,12 +194,27 @@ export async function getBalances(userId) {
 }
 
 // `action` is optional structured data the Notifications screen can act on, e.g.
-// { type: "story_tag", storyId } renders a "Remove tag" button.
+// { type: "story_tag", storyId } renders a "Remove tag" button, and { type: "open_challenges" } a
+// "View challenges" link.
 export async function notify(userId, { title, body, action }) {
   const id = `nt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   await getRedis().hset(notificationsKey(userId), {
     [id]: { id, title, body, ...(action ? { action } : {}), read: false, createdAt: new Date().toISOString() },
   });
+}
+
+// Running join reminders (runningGoals.js dueJoinReminders): in the days before a week/month
+// starts, a member who hasn't joined any of its challenges gets one in-app reminder. Sent lazily
+// when the member opens the app (the challenges state call), so there's no scheduled job.
+// `joinedIds` is a Set of the challenge ids the member has joined.
+export async function sendDueJoinReminders(userId, joinedIds, now = Date.now()) {
+  for (const reminder of dueJoinReminders(now)) {
+    if (reminder.challengeIds.some((id) => joinedIds.has(id))) continue;
+    // Claim it first so two app loads at once can't both send it.
+    const first = await getRedis().set(joinReminderSentKey(userId, reminder.key), 1, { nx: true, ex: 60 * 60 * 24 * 10 });
+    if (!first) continue;
+    await notify(userId, { title: reminder.title, body: reminder.body, action: { type: "open_challenges" } });
+  }
 }
 
 export async function getUnreadCount(userId) {

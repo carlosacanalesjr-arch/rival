@@ -20,11 +20,13 @@ export const MONTHLY_GOAL_MILES = [80, 120, 160, 200]; // calendar month
 // day 11:59 PM, in CHALLENGE_TIME_ZONE (app/lib/challengeTimeZone.js: Central). The window is the
 // same for everyone, whenever they join.
 
-// JOIN GRACE PERIOD: how many days into a week/month members can still join it. Members who join
-// in the grace period can log runs dated any day of the challenge, even days before they joined.
-// After it, Join signs them up for the next week/month instead (it starts the next Monday / 1st).
-export const WEEKLY_JOIN_GRACE_DAYS = 2; // Monday and Tuesday
-export const MONTHLY_JOIN_GRACE_DAYS = 7; // the 1st to the 7th
+// JOINING: a week's/month's challenges can be joined any time before they start, and joining
+// closes the moment they start (Monday 12:00 AM / the 1st 12:00 AM). Once a period starts, Join
+// signs members up for the next one (it opens as soon as the current one starts).
+
+// JOIN REMINDER: how many days before a week/month starts members who haven't joined any of its
+// challenges get an in-app reminder (3 = Friday for weekly, 3 days before the 1st for monthly).
+export const JOIN_REMINDER_DAYS_BEFORE_START = 3;
 
 // Limits on one logged run.
 export const MAX_MILES_PER_RUN = 100;
@@ -63,15 +65,13 @@ export const isRunningGoalId = (id) => typeof id === "string" && ID_PATTERN.test
 
 function build({ period, miles, start, end }) {
   const weekly = period === "week";
-  // Joining opens when the previous period's grace period ends (so Join can sign up early for
-  // this one) and closes when this one's grace period ends.
-  const graceDays = weekly ? WEEKLY_JOIN_GRACE_DAYS : MONTHLY_JOIN_GRACE_DAYS;
+  // Joining opens when the previous period starts (so Join can sign up early for this one) and
+  // closes when this one starts.
   const previousStart = weekly
     ? addDays(start, -7)
     : start.m === 1
       ? { y: start.y - 1, m: 12, d: 1 }
       : { y: start.y, m: start.m - 1, d: 1 };
-  const lastGraceDay = addDays(start, graceDays - 1);
   const id = weekly ? `run-week-${miles}-${isoDay(start)}` : `run-month-${miles}-${start.y}-${pad(start.m)}`;
   const monthName = MONTHS[start.m - 1];
   return {
@@ -102,10 +102,10 @@ function build({ period, miles, start, end }) {
     // "Dec 7 – Dec 13": shown on the cards.
     dateRange: `${shortDay(start)} – ${shortDay(end)}`,
     startLabel: `${weekly ? "Mon, " : ""}${shortDay(start)}`,
-    joinOpensAt: midnight(addDays(previousStart, graceDays)),
-    joinClosesAt: midnight(addDays(start, graceDays)),
-    // The last day members can join, e.g. "Tue, Dec 8".
-    joinDeadline: `${new Date(Date.UTC(lastGraceDay.y, lastGraceDay.m - 1, lastGraceDay.d)).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}, ${shortDay(lastGraceDay)}`,
+    joinOpensAt: midnight(previousStart),
+    joinClosesAt: midnight(start),
+    // When members who haven't joined get the reminder (JOIN_REMINDER_DAYS_BEFORE_START).
+    remindAt: midnight(addDays(start, -JOIN_REMINDER_DAYS_BEFORE_START)),
     prize: `${miles}-mile ${weekly ? "weekly" : "monthly"} completion badge`,
     // Completion badge wording (challengeBadges.js), still clear after the period is over.
     badgeTitle: weekly ? `${miles}-Mile Week` : `${miles}-Mile Month`,
@@ -156,7 +156,7 @@ export function currentRunningGoalChallenges(now = Date.now()) {
   ];
 }
 
-// Next week's and next month's challenges (what Join signs up for after the grace period).
+// Next week's and next month's challenges (open to join until they start).
 export function nextRunningGoalChallenges(now = Date.now()) {
   const today = zonedDate(now);
   const nextMonday = addDays(weekStart(today), 7);
@@ -167,7 +167,7 @@ export function nextRunningGoalChallenges(now = Date.now()) {
   ];
 }
 
-// Can members join this running goal now? From the previous period's grace end to its own.
+// Can members join this running goal now? From the previous period's start until its own.
 export function isRunningGoalJoinable(challenge, now = Date.now()) {
   return now >= challenge.joinOpensAt && now < challenge.joinClosesAt;
 }
@@ -175,8 +175,33 @@ export function isRunningGoalJoinable(challenge, now = Date.now()) {
 // Hasn't started yet (next week's / month's)?
 export const isRunningGoalUpcoming = (challenge, now = Date.now()) => now < challenge.startsAt;
 
-// Grace period over: too late to join.
+// Started: too late to join.
 export const isRunningGoalJoinClosed = (challenge, now = Date.now()) => now >= challenge.joinClosesAt;
+
+// Join reminders due right now: one per upcoming week/month that is within
+// JOIN_REMINDER_DAYS_BEFORE_START days of starting. `key` names that week/month (so each member
+// gets each reminder once), and `challengeIds` are its challenges: members already in any of them
+// don't need reminding.
+export function dueJoinReminders(now = Date.now()) {
+  const upcoming = nextRunningGoalChallenges(now);
+  return ["weekly", "monthly"].flatMap((period) => {
+    const set = upcoming.filter((c) => c.period === period);
+    const first = set[0];
+    if (!first || now < first.remindAt || now >= first.startsAt) return [];
+    const weekly = period === "weekly";
+    const monthName = MONTHS[Number(first.startDay.slice(5, 7)) - 1];
+    return [
+      {
+        key: `${weekly ? "week" : "month"}-${first.startDay}`,
+        title: weekly ? "Weekly running challenges" : `${monthName} running challenges`,
+        body: weekly
+          ? "Next week's challenges start Monday — join now!"
+          : `${monthName}'s challenges start on the 1st — join now!`,
+        challengeIds: set.map((c) => c.id),
+      },
+    ];
+  });
+}
 
 // Today's date (YYYY-MM-DD) in the challenge time zone.
 export const challengeToday = (now = Date.now()) => isoDay(zonedDate(now));

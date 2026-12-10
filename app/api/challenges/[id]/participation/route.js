@@ -36,13 +36,13 @@ export async function POST(request, { params }) {
       }
       if (existing) return Response.json({ participation: publicParticipation(existing) });
       if (challenge.kind === "running-goal") {
-        // Running goals: joinable until the grace period ends (Tuesday / the 7th), and from
-        // then on the next week's / month's challenge is the one to join.
+        // Running goals: joinable until they start (Monday / the 1st, 12:00 AM Central), and
+        // from then on the next week's / month's challenge is the one to join.
         if (!isRunningGoalJoinable(challenge)) {
           const closed = isRunningGoalJoinClosed(challenge);
           const next = challenge.period === "weekly" ? "next week's" : "next month's";
           return Response.json(
-            { error: closed ? `Joining closed ${challenge.joinDeadline}. Join ${next} challenge instead.` : "This challenge isn't open to join yet." },
+            { error: closed ? `Joining closed when this challenge started. Join ${next} challenge instead.` : "This challenge isn't open to join yet." },
             { status: 409 },
           );
         }

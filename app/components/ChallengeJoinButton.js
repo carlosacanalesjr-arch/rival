@@ -12,7 +12,7 @@ import { useChallenges } from "@/app/lib/ChallengesContext";
 //   - Joined → "Submit Results": opens the detail page with the submit screen already up
 //     (ChallengeDetail reads `?submit=1`).
 //   - Ended or removed after review → a muted button that just opens the detail page.
-//   - Running goals: Join on next week's / month's card (shown after the grace period) signs up
+//   - Running goals: Join on next week's / month's card (open until it starts) signs up
 //     for it ("Join Next Week"); once joined, a muted "Starts Mon, Dec 14" until it starts.
 // Leaving is deliberately NOT available here — that lives on the detail page behind a
 // confirmation, since it deletes the athlete's results and points.

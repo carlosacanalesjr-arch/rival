@@ -72,7 +72,7 @@ export function ChallengesProvider({ children }) {
   const participations = useMemo(() => serverState.me?.participations || {}, [serverState.me]);
 
   // Running mileage goals aren't in mockData.js: this and next week's and month's come from
-  // runningGoals.js (next ones are what Join signs up for after the grace period), plus any past
+  // runningGoals.js (next ones are open to join until they start), plus any past
   // ones the member took part in (for results and badges). Recomputed when the server state
   // changes, which also picks up a new week or month.
   const definitions = useMemo(() => {
@@ -112,7 +112,7 @@ export function ChallengesProvider({ children }) {
         open: isChallengeOpen(c),
         // Running goals: signed up but the week/month hasn't started yet.
         upcoming: runningGoal && isRunningGoalUpcoming(c),
-        // Whether Join works right now (running goals: only until the grace period ends).
+        // Whether Join works right now (running goals: only until they start).
         joinable: runningGoal ? isRunningGoalJoinable(c) : isChallengeOpen(c),
       };
     });
