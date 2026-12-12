@@ -14,6 +14,9 @@
 //   point; if the challenge is already finalized, everyone below moves up and placement
 //   bonuses are re-awarded to match.
 //   Totals never go below 0.
+//   Strength (app/lib/strengthChallenges.js): training challenges earn nothing and have no
+//   leaderboard. Competitive ones follow the rules above, except placement bonuses go only to
+//   results an admin approved (reviewStatus "approved", /admin/strength).
 //
 // Concurrency:
 //   - Points totals change only through pointsWallet.js's atomic Lua scripts, which apply a
@@ -48,6 +51,7 @@ import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
 import { addToBothBalances, readBalances } from "@/app/lib/server/pointsWallet";
+import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
 
 export const JOIN_POINTS = 1;
 export const SUBMIT_POINTS = 1;
@@ -79,9 +83,15 @@ export const runPhotoPath = (challengeId, userId, runId) =>
 // Running mileage goals pay placement bonuses only to members who reached the goal. Everyone who
 // reached it has more miles than anyone who didn't, so the top 3 who reached it are always the
 // top 3 on the board: a rank stays a rank, it just pays nothing without the goal.
+// Strength: training challenges never pay; competitive ones pay only results an admin approved.
 export function earnsPlacementBonus(challenge, p) {
+  if (isTrainingChallenge(challenge)) return false;
+  if (isCompetitiveStrength(challenge)) return p?.reviewStatus === "approved";
   return challenge.kind !== "running-goal" || Boolean(p?.completedAt);
 }
+
+// Photo key for one logged run (running goals) or log (Strength training challenges).
+export const logPhotoPath = (challengeId, userId, logId) => runPhotoPath(challengeId, userId, logId);
 
 export function earnedPoints(p) {
   const pts = p?.points || {};
@@ -116,6 +126,23 @@ export function publicParticipation(p) {
           completedAt: p.completedAt ?? null,
         }
       : {}),
+    // Strength training challenges: every log (most recent day first) and when it was completed.
+    ...(Array.isArray(p.logs)
+      ? {
+          logs: [...p.logs]
+            .sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at))
+            .map((l) => ({
+              id: l.id,
+              value: l.value,
+              date: l.date,
+              at: l.at,
+              photoUrl: logPhotoPath(p.challengeId, p.userId, l.id),
+            })),
+          completedAt: p.completedAt ?? null,
+        }
+      : {}),
+    // Strength competitive challenges: the submitted video and the admin's review.
+    ...(p.videoPath ? { hasVideo: true, videoSeconds: p.videoSeconds ?? null, reviewStatus: p.reviewStatus ?? null } : {}),
   };
 }
 
@@ -226,7 +253,7 @@ export async function sendDueDailyReminders(userId, records, now = Date.now()) {
   const day = challengeToday(now);
   const due = [];
   for (const p of records) {
-    if (p.score != null || p.disqualified) continue;
+    if (p.score != null || p.disqualified || p.logs?.length) continue;
     const challenge = getChallenge(p.challengeId);
     if (!challenge || !isChallengeOpen(challenge, now)) continue;
     // Claim it first so two app loads at once can't both send it.
@@ -235,12 +262,20 @@ export async function sendDueDailyReminders(userId, records, now = Date.now()) {
   }
   if (due.length === 0) return;
 
-  const verb = (c) => (c.kind === "running-goal" ? "Log your first run" : "Submit your result");
+  const verb = (c) =>
+    c.kind === "running-goal" ? "Log your first run" : isTrainingChallenge(c) ? "Log your first set" : "Submit your result";
   if (due.length === 1) {
     const [c] = due;
     await notify(userId, {
       title: `${verb(c)}: ${c.title}`,
-      body: c.kind === "running-goal" ? "Every run you log counts toward your goal." : "Submit a photo-backed result before the challenge ends.",
+      body:
+        c.kind === "running-goal"
+          ? "Every run you log counts toward your goal."
+          : isTrainingChallenge(c)
+            ? "Log your progress to keep yourself accountable."
+            : isCompetitiveStrength(c)
+              ? "Submit your video before the challenge ends."
+              : "Submit a photo-backed result before the challenge ends.",
       action: { type: "open_challenge", challengeId: c.id },
     });
   } else {
@@ -282,7 +317,11 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
         initials: p.initials,
         score: hasResult ? p.score : 0,
         submittedAt: (hasResult ? p.submittedAt : p.joinedAt) || "",
-        proof: hasResult ? { photoUrl: photoPath(challenge.id, p.userId), verification: p.verification } : null,
+        proof: hasResult
+          ? p.videoPath
+            ? { videoPath: p.videoPath, verification: p.verification, reviewStatus: p.reviewStatus ?? null }
+            : { photoUrl: photoPath(challenge.id, p.userId), verification: p.verification }
+          : null,
         noResult: !hasResult, // nothing to flag yet
         bonusEligible: earnsPlacementBonus(challenge, p),
       };
@@ -375,7 +414,8 @@ export async function finalizeEndedChallenges() {
   const participantKeys = (await redis.hkeys(PARTICIPANTS_KEY)) || [];
   const runningIds = [...new Set(participantKeys.map((k) => k.split(":")[0]).filter(isRunningGoalId))];
   const runningGoals = runningIds.map(getRunningGoalChallenge).filter(Boolean);
-  const ended = [...challenges, ...runningGoals].filter((c) => isChallengeEnded(c));
+  // Training challenges have no leaderboard, so nothing to finalize.
+  const ended = [...challenges, ...runningGoals].filter((c) => !isTrainingChallenge(c) && isChallengeEnded(c));
   if (ended.length === 0) return;
   const [finalized, dirty] = await Promise.all([redis.hgetall(FINALIZED_KEY), redis.hkeys(PLACEMENTS_DIRTY_KEY)]);
   const dirtySet = new Set(dirty || []);
@@ -485,7 +525,11 @@ export async function removeParticipant(challenge, p) {
   }
   const key = participantKey(challenge.id, p.userId);
   await redis.hdel(PARTICIPANTS_KEY, key);
-  await redis.hdel(RESULT_PHOTOS_KEY, key, ...(p.runs || []).map((r) => runPhotoKey(challenge.id, p.userId, r.id)));
+  await redis.hdel(
+    RESULT_PHOTOS_KEY,
+    key,
+    ...[...(p.runs || []), ...(p.logs || [])].map((r) => runPhotoKey(challenge.id, p.userId, r.id))
+  );
   return { total };
 }
 

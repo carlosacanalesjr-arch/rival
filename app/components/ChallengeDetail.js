@@ -11,6 +11,11 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { submitFlag, useMyFlags } from "@/app/lib/challengeFlags";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
+import { MAX_PHOTO_BYTES as MAX_BYTES, readPhoto } from "@/app/lib/readPhoto";
+import PhotoLightbox from "@/app/components/PhotoLightbox";
+import TrainingChallengeDetail from "@/app/components/strength/TrainingChallengeDetail";
+import CompetitiveSubmitModal, { VideoLightbox, VideoRules } from "@/app/components/strength/CompetitiveSubmitModal";
+import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import {
   MAX_MILES_PER_RUN,
   challengeToday,
@@ -18,37 +23,6 @@ import {
   formatRunDay,
   isRunningGoalJoinClosed,
 } from "@/app/lib/runningGoals";
-
-// Raw file guard before downsizing; the upload itself is re-encoded to a ≤1600px JPEG below so it
-// fits comfortably in server storage (the result API caps photos at ~1MB).
-const MAX_BYTES = 15 * 1024 * 1024;
-const MAX_PHOTO_EDGE = 1600;
-
-// Downscales an image file to a JPEG data URL. Falls back to the original file's data URL if the
-// browser can't decode it into a canvas (the server then decides whether it's acceptable).
-function readPhoto(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("read failed"));
-    reader.onload = () => {
-      const original = reader.result;
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, MAX_PHOTO_EDGE / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return resolve(original);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.82));
-      };
-      img.onerror = () => resolve(original);
-      img.src = original;
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 function BackIcon() {
   return (
@@ -111,27 +85,6 @@ function StatusPill({ verification }) {
     <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-400">
       <AlertIcon size={10} /> Needs Review
     </span>
-  );
-}
-
-// Full-screen tap-to-view for a submission's attached proof photo.
-function PhotoLightbox({ photoUrl, onClose }) {
-  return (
-    <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4"
-      onClick={onClose}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
-    >
-      <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 text-foreground">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" />
-        </svg>
-      </button>
-      {/* eslint-disable-next-line @next/next/no-img-element -- runtime data URL, not a static asset */}
-      <img src={photoUrl} alt="Submission proof" className="max-h-full max-w-full rounded-lg object-contain" />
-    </div>
   );
 }
 
@@ -657,9 +610,11 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
   const [joinError, setJoinError] = useState(null);
   const [joining, setJoining] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState(null);
+  const [videoUrl, setVideoUrl] = useState(null);
 
   const challenge = challenges.find((c) => c.id === id);
-  const board = useChallengeLeaderboard(id, Boolean(challenge?.joined));
+  // Strength training challenges have no leaderboard.
+  const board = useChallengeLeaderboard(id, Boolean(challenge?.joined) && !isTrainingChallenge(challenge));
 
   const showToast = (text, tone = "red") => {
     setToast({ text, tone });
@@ -704,6 +659,12 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
       </div>
     );
   }
+
+  // Strength training challenges: personal, logged progress, no points or leaderboard.
+  if (isTrainingChallenge(challenge)) return <TrainingChallengeDetail challenge={challenge} openLog={openSubmit} />;
+
+  // Strength competitive challenges: video results, top 3 reviewed before placement points.
+  const competitive = isCompetitiveStrength(challenge);
 
   const handleJoin = async () => {
     if (!user) return router.push("/login");
@@ -801,6 +762,13 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                         ? `${challenge.myResult.score.toLocaleString()} ${challenge.unit}`
                         : "Not submitted yet"}
                     </p>
+                    {competitive && challenge.myResult?.hasVideo && (
+                      <p className="mt-1 text-meta text-muted-2">
+                        {challenge.myResult.reviewStatus === "approved"
+                          ? "Video approved"
+                          : "Video submitted · the top 3 are reviewed"}
+                      </p>
+                    )}
                   </div>
                   <div className="text-right">
                     <p className="text-label uppercase text-muted-2">Points</p>
@@ -865,11 +833,17 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                     "Tap Log a Run, enter the miles and the day you ran, and attach the screenshot.",
                     `Your runs add up toward ${challenge.goalMiles} miles. Reach it before ${challenge.endDate} ends to earn the completion badge.`,
                   ]
-                : [
-                    "Finish the workout and take a photo or screenshot that clearly shows your result.",
-                    `Tap Submit Results and enter your result in ${challenge.unit}.`,
-                    "Attach your photo. Matching photos are confirmed instantly; anything else goes to review.",
-                  ]
+                : competitive
+                  ? [
+                      "Set up your phone so your whole body and the timer are in frame.",
+                      `Start the ${challenge.seconds}-second timer and do as many push-ups as you can.`,
+                      "Tap Submit Results, enter your count and attach the video.",
+                    ]
+                  : [
+                      "Finish the workout and take a photo or screenshot that clearly shows your result.",
+                      `Tap Submit Results and enter your result in ${challenge.unit}.`,
+                      "Attach your photo. Matching photos are confirmed instantly; anything else goes to review.",
+                    ]
               ).map((step, i) => (
                 <li key={i} className="flex gap-3">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rival-red/10 text-meta font-bold text-rival-red">
@@ -907,17 +881,33 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                     }`
                   : `Ranked by ${challenge.unit}. A new submission replaces your previous one.`}
               </li>
-              <li>Every result needs photo proof, and any member can flag one that looks wrong.</li>
+              <li>
+                Every result needs {competitive ? "a video" : "photo proof"}, and any member can flag one that looks wrong.
+              </li>
+              {competitive && <li>The top 3 results are reviewed before placement points are paid.</li>}
               <li>Invalid results are removed and lose all points from this challenge, plus 1.</li>
             </ul>
           </DetailSection>
+
+          {competitive && (
+            <DetailSection title="Video Rules">
+              <VideoRules challenge={challenge} />
+            </DetailSection>
+          )}
 
           <DetailSection title="Points">
             <ul className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface">
               {[
                 ["Join", "+1"],
-                [runningGoal ? "Log your first run" : "Submit a photo-backed result", "+1"],
-                [runningGoal ? "Finish 1st / 2nd / 3rd and reach the goal" : "Finish 1st / 2nd / 3rd", "+15 / +10 / +5"],
+                [runningGoal ? "Log your first run" : competitive ? "Submit a video-backed result" : "Submit a photo-backed result", "+1"],
+                [
+                  runningGoal
+                    ? "Finish 1st / 2nd / 3rd and reach the goal"
+                    : competitive
+                      ? "Finish 1st / 2nd / 3rd and pass review"
+                      : "Finish 1st / 2nd / 3rd",
+                  "+15 / +10 / +5",
+                ],
               ].map(([label, value]) => (
                 <li key={label} className="flex items-center justify-between gap-4 px-4 py-3">
                   <span>{label}</span>
@@ -927,7 +917,8 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             </ul>
             <p className="mt-3 text-meta text-muted-2">
               Placement bonuses are awarded when the challenge ends
-              {runningGoal ? `, only to members who ran at least ${challenge.goalMiles} miles` : ""}. Leaving removes the
+              {runningGoal ? `, only to members who ran at least ${challenge.goalMiles} miles` : ""}
+              {competitive ? ", once an admin has reviewed and approved the video" : ""}. Leaving removes the
               points you earned here.
             </p>
           </DetailSection>
@@ -998,7 +989,33 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                         </span>
                       )}
                     </span>
-                    {entry.proof && (
+                    {entry.proof && "reviewStatus" in entry.proof ? (
+                      <span className="mt-1 flex items-center gap-2">
+                        {entry.proof.videoUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setVideoUrl(entry.proof.videoUrl)}
+                            className="flex min-h-8 items-center gap-1 rounded-full bg-surface-raised px-2.5 text-label text-foreground-secondary hover:text-foreground"
+                            aria-label={`Watch ${entry.name}'s video`}
+                          >
+                            ▶ Watch
+                          </button>
+                        ) : (
+                          <span className="text-label text-muted-3">Video unavailable</span>
+                        )}
+                        {entry.proof.reviewStatus === "approved" ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+                            <CheckIcon size={10} /> Approved
+                          </span>
+                        ) : (
+                          entry.rank <= 3 && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-400">
+                              <AlertIcon size={10} /> In review
+                            </span>
+                          )
+                        )}
+                      </span>
+                    ) : entry.proof && (
                       <span className="mt-1 flex items-center gap-2">
                         <button
                           type="button"
@@ -1111,7 +1128,10 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
         )}
       </div>
 
-      {showModal && challenge.joined && canAct && (
+      {showModal && challenge.joined && canAct && competitive && (
+        <CompetitiveSubmitModal challenge={challenge} onClose={() => setShowModal(false)} onSubmit={handleSubmitResult} />
+      )}
+      {showModal && challenge.joined && canAct && !competitive && (
         <SubmitResultModal
           challenge={challenge}
           onClose={() => setShowModal(false)}
@@ -1138,6 +1158,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
       )}
 
       {lightboxUrl && <PhotoLightbox photoUrl={lightboxUrl} onClose={() => setLightboxUrl(null)} />}
+      {videoUrl && <VideoLightbox url={videoUrl} onClose={() => setVideoUrl(null)} />}
     </div>
   );
 }

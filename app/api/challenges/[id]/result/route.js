@@ -1,5 +1,5 @@
 import { getRedis, RESULT_PHOTOS_KEY } from "@/app/lib/kv";
-import { getVerifiedUser } from "@/app/lib/server/auth";
+import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import {
   getChallenge,
   getParticipant,
@@ -13,6 +13,8 @@ import {
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
+import { isCompetitiveStrength, isTrainingChallenge, MAX_VIDEO_SECONDS, VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
+import { checkUploadedVideo, isOwnVideoPath } from "@/app/lib/server/strengthStore";
 
 export const dynamic = "force-dynamic";
 
@@ -35,18 +37,39 @@ export async function POST(request, { params }) {
   }
   // Running goals add up logged runs instead (app/api/challenges/[id]/runs).
   if (challenge.kind === "running-goal") return Response.json({ error: "Log a run instead." }, { status: 400 });
+  // Strength training challenges are logged instead (app/api/challenges/[id]/logs).
+  if (isTrainingChallenge(challenge)) return Response.json({ error: "Log your progress instead." }, { status: 400 });
 
   const body = (await request.json().catch(() => null)) || {};
   const score = Number(body.score);
   if (!Number.isFinite(score) || score < 0) return Response.json({ error: "Enter a valid result" }, { status: 400 });
-  if (typeof body.photoUrl !== "string" || !PHOTO_PATTERN.test(body.photoUrl)) {
-    return Response.json({ error: "Attach a PNG, JPEG, WebP, or GIF photo" }, { status: 400 });
+
+  // Strength competitive challenges: a video the member already uploaded to their own folder in the
+  // challenge-videos bucket, instead of a photo. Every result waits for an admin's review.
+  const videoMode = isCompetitiveStrength(challenge);
+  let video = null;
+  if (videoMode) {
+    if (!Number.isInteger(score) || score > 500) return Response.json({ error: "Enter your push-up count" }, { status: 400 });
+    if (!isOwnVideoPath(body.videoPath, caller.userId, challenge.id)) {
+      return Response.json({ error: "Attach your video" }, { status: 400 });
+    }
+    const seconds = Number(body.videoSeconds);
+    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > MAX_VIDEO_SECONDS + 1) {
+      return Response.json({ error: `Videos can be up to ${MAX_VIDEO_SECONDS} seconds long.` }, { status: 400 });
+    }
+    const problem = await checkUploadedVideo(getUserSupabase(request), body.videoPath);
+    if (problem) return Response.json({ error: problem.error }, { status: problem.status });
+    video = { videoPath: body.videoPath, videoSeconds: Math.round(seconds * 10) / 10 };
+  } else {
+    if (typeof body.photoUrl !== "string" || !PHOTO_PATTERN.test(body.photoUrl)) {
+      return Response.json({ error: "Attach a PNG, JPEG, WebP, or GIF photo" }, { status: 400 });
+    }
+    if (body.photoUrl.length > MAX_PHOTO_CHARS) {
+      return Response.json({ error: "Photo is too large. Try a smaller image." }, { status: 413 });
+    }
   }
-  if (body.photoUrl.length > MAX_PHOTO_CHARS) {
-    return Response.json({ error: "Photo is too large. Try a smaller image." }, { status: 413 });
-  }
-  const verification = VERIFICATIONS.has(body.verification) ? body.verification : "needs_review";
-  const detectedValue = Number.isFinite(Number(body.detectedValue)) ? Number(body.detectedValue) : null;
+  const verification = videoMode ? "needs_review" : VERIFICATIONS.has(body.verification) ? body.verification : "needs_review";
+  const detectedValue = !videoMode && Number.isFinite(Number(body.detectedValue)) ? Number(body.detectedValue) : null;
 
   // Under the user's lock: the "first submission?" check and the award must not interleave with
   // a second submit (double point) or an admin invalidation (would undo the disqualification).
@@ -58,7 +81,10 @@ export async function POST(request, { params }) {
         return Response.json({ error: "Your result for this challenge was removed after review." }, { status: 409 });
       if (!isChallengeOpen(challenge)) return Response.json({ error: "This challenge has ended." }, { status: 409 });
 
-      await getRedis().hset(RESULT_PHOTOS_KEY, { [participantKey(challenge.id, caller.userId)]: body.photoUrl });
+      if (!videoMode) {
+        await getRedis().hset(RESULT_PHOTOS_KEY, { [participantKey(challenge.id, caller.userId)]: body.photoUrl });
+      }
+      const previousVideo = video && p.videoPath && p.videoPath !== video.videoPath ? p.videoPath : null;
 
       const firstSubmission = !p.points?.submit;
       const updated = {
@@ -68,8 +94,13 @@ export async function POST(request, { params }) {
         detectedValue,
         submittedAt: new Date().toISOString(),
         points: { ...p.points, submit: firstSubmission ? SUBMIT_POINTS : p.points.submit },
+        // A new video needs a new review.
+        ...(video ? { ...video, reviewStatus: null, reviewedBy: null, reviewedAt: null } : {}),
       };
       await saveParticipant(updated);
+      if (previousVideo) {
+        getUserSupabase(request).storage.from(VIDEO_BUCKET).remove([previousVideo]).catch(() => {});
+      }
 
       const total = firstSubmission
         ? (await addPoints(caller.userId, SUBMIT_POINTS, { reason: "submitted_result", challenge })).total

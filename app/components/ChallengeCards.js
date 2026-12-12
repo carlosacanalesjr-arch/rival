@@ -24,17 +24,20 @@ function whenLabel(c) {
 function Progress({ c }) {
   if (c.disqualified) return <p className="mt-3 text-meta text-muted-2">Result removed after review</p>;
   const runningGoal = c.kind === "running-goal";
+  const training = c.trainingProgress; // Strength training challenges
   const text = runningGoal
     ? formatMilesProgress(c.myResult?.score, c.goalMiles)
-    : c.myResult?.score != null
-      ? `${c.myResult.score.toLocaleString()} ${c.unit} submitted`
-      : "No result yet";
-  const done = runningGoal ? c.completed : c.myResult?.score != null;
+    : training
+      ? training.label
+      : c.myResult?.score != null
+        ? `${c.myResult.score.toLocaleString()} ${c.unit} submitted`
+        : "No result yet";
+  const done = runningGoal || training ? c.completed : c.myResult?.score != null;
   return (
     <div className="mt-3">
       <div className="flex items-center justify-between text-meta">
         <span className="font-semibold text-foreground">{text}</span>
-        {runningGoal && c.completed && <span className="font-semibold text-emerald-400">Goal reached 🏅</span>}
+        {(runningGoal || training) && c.completed && <span className="font-semibold text-emerald-400">Goal reached 🏅</span>}
       </div>
       <div
         className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-raised"

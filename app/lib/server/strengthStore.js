@@ -1,0 +1,237 @@
+// Server-only. Strength challenges (app/lib/strengthChallenges.js): training logs, competitive
+// video results, and the admin review of the top 3. Imported only from app/api/** route handlers.
+//
+// Training: a participant record plus `logs: [{ id, value, date, at }]` and `completedAt`. `value`
+// is reps, or seconds for a timed challenge; `date` is the day it was done (YYYY-MM-DD, Central).
+// The photo for each log is stored like a run's (runPhotoKey). No points, ever. Reaching the
+// target sets `completedAt` (the completion badge) and notifies the member; deleting logs below it
+// clears it again.
+//
+// Competitive: a normal participant record with `score`, plus `videoPath` (the file in the
+// challenge-videos bucket), `videoSeconds` (as the member's device measured it) and `reviewStatus`
+// (null until an admin approves; a new submission resets it). Placement bonuses need "approved"
+// (earnsPlacementBonus in challengeStore.js).
+//
+// Call the log functions under the member's lock (withUserLock): they read and rewrite the record.
+import { randomUUID } from "node:crypto";
+import { getRedis, RESULT_PHOTOS_KEY, CHALLENGE_FLAGS_KEY, INVALID_RESULTS_KEY } from "@/app/lib/kv";
+import {
+  getParticipant,
+  saveParticipant,
+  notify,
+  runPhotoKey,
+  getAllParticipants,
+  getRemovedSeedKeys,
+  buildLeaderboard,
+  isFinalized,
+  recomputePlacements,
+  invalidateRealResult,
+  realEntryId,
+} from "@/app/lib/server/challengeStore";
+import { withLock, withUserLock } from "@/app/lib/server/locks";
+import { resultKey } from "@/app/lib/challengeFlagReasons";
+import {
+  MAX_LOGS_PER_CHALLENGE,
+  MAX_VIDEO_BYTES,
+  VIDEO_BUCKET,
+  VIDEO_TYPES,
+  isCompetitiveStrength,
+  strengthChallenges,
+  trainingProgress,
+} from "@/app/lib/strengthChallenges";
+
+export class StrengthError extends Error {
+  constructor(message, status = 409) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// --- training logs ----------------------------------------------------------------------------
+
+async function settleLogs(challenge, p, logs) {
+  const progress = trainingProgress(challenge, logs);
+  const newlyCompleted = progress.completed && !p.completedAt;
+  const latest = [...logs].sort((a, b) => b.at.localeCompare(a.at))[0] || null;
+  const updated = {
+    ...p,
+    logs,
+    // Only used to skip the daily "log your first set" reminder; there's no leaderboard.
+    score: logs.length ? progress.score : null,
+    submittedAt: latest?.at ?? null,
+    completedAt: progress.completed ? p.completedAt || new Date().toISOString() : null,
+  };
+  await saveParticipant(updated);
+  if (newlyCompleted) {
+    await notify(p.userId, {
+      title: `Challenge complete: ${challenge.title}`,
+      body: "You earned the completion badge. It's on your profile.",
+      action: { type: "open_challenge", challengeId: challenge.id },
+    });
+  }
+  return { updated, newlyCompleted };
+}
+
+export async function addTrainingLog(challenge, userId, { value, date, photoUrl }) {
+  const p = await getParticipant(challenge.id, userId);
+  if (!p) throw new StrengthError("Join this challenge first");
+  if (p.disqualified) throw new StrengthError("Your result for this challenge was removed after review.");
+  const logs = Array.isArray(p.logs) ? p.logs : [];
+  if (logs.length >= MAX_LOGS_PER_CHALLENGE) throw new StrengthError("You've logged the most this challenge allows.");
+
+  const log = { id: randomUUID().slice(0, 8), value, date, at: new Date().toISOString() };
+  await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, log.id)]: photoUrl });
+  return settleLogs(challenge, p, [...logs, log]);
+}
+
+export async function deleteTrainingLog(challenge, userId, logId) {
+  const p = await getParticipant(challenge.id, userId);
+  if (!p) throw new StrengthError("Join this challenge first");
+  const logs = Array.isArray(p.logs) ? p.logs : [];
+  if (!logs.some((l) => l.id === logId)) throw new StrengthError("Log not found.", 404);
+  await getRedis().hdel(RESULT_PHOTOS_KEY, runPhotoKey(challenge.id, userId, logId));
+  return settleLogs(challenge, p, logs.filter((l) => l.id !== logId));
+}
+
+// --- competitive videos -----------------------------------------------------------------------
+
+// `<user id>/<challenge id>/<random>.<ext>`: the member's own folder, this challenge.
+export function isOwnVideoPath(path, userId, challengeId) {
+  if (typeof path !== "string") return false;
+  const exts = Object.values(VIDEO_TYPES).join("|");
+  const prefix = `${userId}/${challengeId}/`;
+  return path.startsWith(prefix) && new RegExp(`^[A-Za-z0-9-]{8,64}\\.(${exts})$`).test(path.slice(prefix.length));
+}
+
+// Storage errors that mean the challenge-videos bucket doesn't exist yet (migration not run).
+export const isMissingBucketError = (error) =>
+  /bucket not found/i.test(error?.message || "") || String(error?.statusCode) === "404";
+
+// Checks the uploaded file is there and within the size limit, reading Storage as the member.
+// Returns null when it's fine, or { error, status }.
+export async function checkUploadedVideo(supabase, path) {
+  const slash = path.lastIndexOf("/");
+  const folder = path.slice(0, slash);
+  const name = path.slice(slash + 1);
+  const { data, error } = await supabase.storage.from(VIDEO_BUCKET).list(folder, { search: name, limit: 10 });
+  if (error) {
+    if (isMissingBucketError(error)) return { error: "Video uploads aren't set up yet. Try again later.", status: 503 };
+    console.error("Couldn't check an uploaded challenge video", error);
+    return { error: "Couldn't check your video. Try again.", status: 502 };
+  }
+  const file = (data || []).find((f) => f.name === name);
+  if (!file) return { error: "Your video didn't finish uploading. Try again.", status: 400 };
+  const size = Number(file.metadata?.size);
+  if (Number.isFinite(size) && size > MAX_VIDEO_BYTES) return { error: "That video is too large.", status: 413 };
+  return null;
+}
+
+// Signed links to videos, made as the caller (any signed-in member can watch challenge videos).
+// Best effort: a link that can't be made is just missing.
+export async function signVideoUrls(supabase, paths, seconds = 60 * 60) {
+  const unique = [...new Set(paths.filter(Boolean))];
+  if (unique.length === 0) return new Map();
+  try {
+    const { data, error } = await supabase.storage.from(VIDEO_BUCKET).createSignedUrls(unique, seconds);
+    if (error) throw error;
+    return new Map((data || []).filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
+  } catch (err) {
+    if (!isMissingBucketError(err)) console.error("Couldn't sign challenge video links", err);
+    return new Map();
+  }
+}
+
+// --- admin review of the top 3 ----------------------------------------------------------------
+
+export const REVIEW_TOP_N = 3;
+
+// For every competitive Strength challenge: its current top 3 real results and their review state.
+export async function getReviewQueue() {
+  const [participants, removed] = await Promise.all([getAllParticipants(), getRemovedSeedKeys()]);
+  const items = [];
+  for (const challenge of strengthChallenges.filter(isCompetitiveStrength)) {
+    const mine = participants.filter((p) => p.challengeId === challenge.id);
+    if (mine.length === 0) continue;
+    const board = buildLeaderboard(challenge, mine, removed);
+    const finalized = await isFinalized(challenge.id);
+    for (const entry of board.filter((e) => e.userId && !e.noResult && e.rank <= REVIEW_TOP_N)) {
+      const p = mine.find((x) => x.userId === entry.userId);
+      items.push({
+        challengeId: challenge.id,
+        challengeTitle: challenge.title,
+        endDate: challenge.endDate,
+        finalized,
+        userId: entry.userId,
+        name: p.name,
+        initials: p.initials,
+        rank: entry.rank,
+        score: p.score,
+        submittedAt: p.submittedAt,
+        videoPath: p.videoPath || null,
+        videoSeconds: p.videoSeconds ?? null,
+        reviewStatus: p.reviewStatus ?? null,
+        reviewedBy: p.reviewedBy ?? null,
+      });
+    }
+  }
+  return items;
+}
+
+// Approve: placement bonus can be paid. If the challenge already ended, pay it now.
+export async function approveResult(challenge, userId, { reviewedBy }) {
+  const outcome = await withUserLock(userId, async () => {
+    const p = await getParticipant(challenge.id, userId);
+    if (!p || p.score == null) throw new StrengthError("Result not found.", 404);
+    if (p.disqualified) throw new StrengthError("This result was already rejected.");
+    if (p.reviewStatus === "approved") return { already: true };
+    await saveParticipant({ ...p, reviewStatus: "approved", reviewedBy, reviewedAt: new Date().toISOString() });
+    return { already: false };
+  });
+  if (!outcome.already && (await isFinalized(challenge.id))) {
+    try {
+      await recomputePlacements(challenge);
+    } catch (err) {
+      console.error("Placement recompute after approval failed; will retry", challenge.id, err);
+    }
+  }
+  return outcome;
+}
+
+// Reject: the same as marking a flagged result invalid (every point from the challenge removed,
+// plus the 1-point penalty), under the result's flag lock so it can't race a flag review.
+export async function rejectResult(challenge, userId, { reviewedBy }) {
+  const key = resultKey(challenge.id, realEntryId(userId));
+  return withLock(`flag:${key}`, async () => {
+    const redis = getRedis();
+    const p = await getParticipant(challenge.id, userId);
+    if (!p || p.score == null) throw new StrengthError("Result not found.", 404);
+    if (p.disqualified) throw new StrengthError("This result was already rejected.");
+    const reviewedAt = new Date().toISOString();
+    const existing = await redis.hget(CHALLENGE_FLAGS_KEY, key);
+    await redis.hset(INVALID_RESULTS_KEY, {
+      [key]: {
+        key,
+        challengeId: challenge.id,
+        challengeTitle: challenge.title,
+        unit: challenge.unit,
+        entryId: realEntryId(userId),
+        userId,
+        athleteName: p.name,
+        athleteInitials: p.initials,
+        score: p.score,
+        videoPath: p.videoPath || null,
+        flags: existing?.flags || [],
+        source: "strength_review",
+        reviewedBy,
+        reviewedAt,
+      },
+    });
+    const penalty = await invalidateRealResult(challenge, userId, { reviewedBy });
+    if (existing?.flags?.length) {
+      await redis.hset(CHALLENGE_FLAGS_KEY, {
+        [key]: { ...existing, flags: [], lastReview: { decision: "invalid", reviewedBy, reviewedAt } },
+      });
+    }
+    return { penalty };
+  });
+}

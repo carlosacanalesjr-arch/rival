@@ -13,6 +13,7 @@ import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
 import OverallRankings from "@/app/components/OverallRankings";
 import { formatMilesProgress } from "@/app/lib/runningGoals";
+import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 
 // Running goals say whether they're weekly or monthly. Any other challenge is Monthly unless it
 // sets `cadence: "daily"` (single-session "do it once and log it" challenges).
@@ -165,6 +166,23 @@ function ChallengeCard({ challenge, onOpen }) {
           {challenge.kind === "running-goal" ? challenge.dateRange : formatDateRange(challenge.startDate, challenge.endDate)} ·{" "}
           {challenge.participants.toLocaleString()} joined
         </p>
+        {isTrainingChallenge(challenge) && (
+          <p className="mt-2 text-label uppercase text-sky-300">Personal · no points</p>
+        )}
+        {isTrainingChallenge(challenge) && challenge.joined && (
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-meta">
+              <span className="font-semibold text-foreground">{challenge.trainingProgress.label}</span>
+              {challenge.completed && <span className="font-semibold text-emerald-400">Done 🏅</span>}
+            </div>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
+              <div
+                className={`h-full rounded-full ${challenge.completed ? "bg-emerald-500" : "bg-rival-red"}`}
+                style={{ width: `${challenge.progress}%` }}
+              />
+            </div>
+          </div>
+        )}
         {challenge.kind === "running-goal" && challenge.joined && !challenge.disqualified && (
           <div className="mt-3">
             <div className="flex items-center justify-between text-meta">
@@ -266,6 +284,9 @@ export default function ChallengesScreen() {
   const weeklyItems = items.filter((c) => getCadence(c) === "weekly");
   const monthlyItems = items.filter((c) => getCadence(c) === "monthly");
   const isRunning = selectedCategory.name === "Running";
+  const isStrength = selectedCategory.name === "Strength";
+  const trainingItems = items.filter(isTrainingChallenge);
+  const competitiveItems = items.filter((c) => !isTrainingChallenge(c));
 
   const openChallenge = (id) => router.push(`/challenges/${id}`);
 
@@ -315,6 +336,11 @@ export default function ChallengesScreen() {
 
         {locked ? (
           <CategoryComingSoon category={selectedCategory.name} />
+        ) : isStrength ? (
+          <>
+            <ChallengeRow title="Training Challenges" items={trainingItems} onOpen={openChallenge} />
+            <ChallengeRow title="Competitive Challenges" items={competitiveItems} onOpen={openChallenge} />
+          </>
         ) : isRunning ? (
           <>
             <ChallengeRow title="Weekly Challenges" items={weeklyItems} onOpen={openChallenge} />

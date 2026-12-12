@@ -56,6 +56,12 @@ const PATHS = {
   ),
   DEKA: <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" />,
   // Kettlebell.
+  // Strength: a dumbbell.
+  Strength: (
+    <>
+      <path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11" />
+    </>
+  ),
   "Strength & Conditioning": (
     <>
       <path d="M8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5" />
