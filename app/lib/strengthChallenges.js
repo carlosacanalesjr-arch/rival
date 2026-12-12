@@ -15,7 +15,8 @@
 //
 // To add a challenge, copy one of the same type and give it a new `id` (lowercase letters, numbers
 // and dashes). Don't change an id once members have joined it: their progress is stored under it.
-// Dates are YYYY-MM-DD, Central time, both days included. To run one again next month, add a copy
+// Dates are YYYY-MM-DD, Central time, both days included. Members can join any time before a
+// challenge ends (including before it starts); logging and submitting open on the start day. To run one again next month, add a copy
 // with a new id and new dates (so results and badges from each run stay separate).
 //
 // Training targets:
@@ -56,8 +57,8 @@ export const STRENGTH_CHALLENGES = [
     summary: "Do 100 push-ups as fast as you can. Break them up however you need.",
     description: "100 push-ups, as fast as you can, broken into as many sets as you need. Log your finishing time.",
     goal: "100 push-ups",
-    startDay: "2026-12-01",
-    endDay: "2026-12-31",
+    startDay: "2027-01-01",
+    endDay: "2027-01-31",
     log: "time", // members log their finishing time
     target: { kind: "once" },
     standard: PUSH_UP_STANDARD,
@@ -76,8 +77,8 @@ export const STRENGTH_CHALLENGES = [
     summary: "50 push-ups every day for 7 days in a row.",
     description: "Do at least 50 push-ups a day, 7 days in a row. Log each day's push-ups with a photo.",
     goal: "50 a day, 7 days in a row",
-    startDay: "2026-12-01",
-    endDay: "2026-12-31",
+    startDay: "2027-01-01",
+    endDay: "2027-01-31",
     log: "reps",
     target: { kind: "daily", perDay: 50, days: 7 },
     standard: PUSH_UP_STANDARD,
@@ -93,8 +94,8 @@ export const STRENGTH_CHALLENGES = [
     summary: "Add up 500 push-ups over the month, at your own pace.",
     description: "Log your push-ups as you go. Every set counts toward 500 by the end of the month.",
     goal: "500 push-ups",
-    startDay: "2026-12-01",
-    endDay: "2026-12-31",
+    startDay: "2027-01-01",
+    endDay: "2027-01-31",
     log: "reps",
     target: { kind: "total", total: 500 },
     standard: PUSH_UP_STANDARD,
@@ -113,8 +114,8 @@ export const STRENGTH_CHALLENGES = [
     description: "Set a 30-second timer and do as many push-ups as you can. Film the whole set and submit your count.",
     goal: "Most push-ups in 30 seconds",
     seconds: 30,
-    startDay: "2026-12-01",
-    endDay: "2026-12-31",
+    startDay: "2027-01-01",
+    endDay: "2027-01-31",
     prize: "Leaderboard feature",
     standard: PUSH_UP_STANDARD,
   },
@@ -126,8 +127,8 @@ export const STRENGTH_CHALLENGES = [
     description: "Set a 1-minute timer and do as many push-ups as you can. Film the whole set and submit your count.",
     goal: "Most push-ups in 1 minute",
     seconds: 60,
-    startDay: "2026-12-01",
-    endDay: "2026-12-31",
+    startDay: "2027-01-01",
+    endDay: "2027-01-31",
     prize: "Leaderboard feature",
     standard: PUSH_UP_STANDARD,
   },
@@ -188,6 +189,8 @@ function toChallenge(c) {
     kind: training ? TRAINING_KIND : COMPETITIVE_KIND,
     startDate: displayDay(c.startDay),
     endDate: displayDay(c.endDay),
+    // "Jan 1": shown on cards and buttons before it starts ("Starts Jan 1").
+    startLabel: displayDay(c.startDay).replace(/, \d{4}$/, ""),
     duration: durationLabel(c),
     unit: training ? (c.log === "time" ? "time" : "push-ups") : "push-ups",
     prize: c.prize || (training ? "Completion badge" : "Leaderboard feature"),

@@ -41,7 +41,12 @@ export default function ChallengeJoinButton({ challenge, size = "md", className 
     label = "Joining Closed";
     variant = "btn-secondary text-muted";
   } else if (challenge.upcoming) {
-    label = challenge.period === "weekly" ? "Join Next Week" : "Join Next Month";
+    label =
+      challenge.kind !== "running-goal"
+        ? `Join · Starts ${challenge.startLabel}`
+        : challenge.period === "weekly"
+          ? "Join Next Week"
+          : "Join Next Month";
   }
 
   const handleClick = async (e) => {

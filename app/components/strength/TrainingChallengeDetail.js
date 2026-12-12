@@ -438,7 +438,8 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
           <Section title="Rules">
             <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
               <li>
-                Runs {challenge.startDate} to {challenge.endDate}, Central time. Log any day in that window, up to today.
+                Runs {challenge.startDate} to {challenge.endDate}, Central time. Join any time before it ends; log any day in
+                that window, up to today.
               </li>
               <li>Every log needs a photo.</li>
               <li>This is a personal challenge: there are no points and no leaderboard. Only you see your logs.</li>
@@ -479,9 +480,13 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
             <span className="btn btn-accent-outline pointer-events-none px-4">
               <CheckIcon size={16} /> Joined
             </span>
-            <button onClick={() => setShowLog(true)} disabled={!challenge.open} className="btn btn-primary flex-1">
-              Log Progress
-            </button>
+            {challenge.upcoming ? (
+              <span className="btn btn-secondary pointer-events-none flex-1 text-muted">Starts {challenge.startLabel}</span>
+            ) : (
+              <button onClick={() => setShowLog(true)} disabled={!challenge.open} className="btn btn-primary flex-1">
+                Log Progress
+              </button>
+            )}
           </div>
         ) : (
           <>
@@ -491,7 +496,15 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
               </p>
             )}
             <button onClick={handleJoin} disabled={joining || !challenge.joinable} className="btn btn-primary w-full">
-              {!user ? "Sign In to Join" : joining ? "Joining…" : challenge.joinable ? "Join Challenge" : "Not Open Yet"}
+              {!user
+                ? "Sign In to Join"
+                : joining
+                  ? "Joining…"
+                  : !challenge.joinable
+                    ? "Joining Closed"
+                    : challenge.upcoming
+                      ? `Join · Starts ${challenge.startLabel}`
+                      : "Join Challenge"}
             </button>
           </>
         )}
