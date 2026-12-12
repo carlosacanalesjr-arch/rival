@@ -12,6 +12,7 @@ import {
 import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
 import { isRunningGoalJoinClosed, isRunningGoalJoinable } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
+import { canOpenChallenge } from "@/app/lib/challengeCategories";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,10 @@ export async function POST(request, { params }) {
 
   const challenge = getChallenge((await params).id);
   if (!challenge) return Response.json({ error: "Challenge not found" }, { status: 404 });
+  // Categories that haven't launched (challengeCategories.js): trainer/admin accounts only.
+  if (!canOpenChallenge(challenge, caller.isAdmin)) {
+    return Response.json({ error: `${challenge.category} challenges are coming soon.` }, { status: 403 });
+  }
 
   const body = (await request.json().catch(() => null)) || {};
 

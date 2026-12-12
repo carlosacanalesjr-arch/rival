@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
+import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import { endsInLabel, isChallengeNotStarted } from "@/app/lib/challengeDates";
@@ -120,8 +121,11 @@ export default function ChallengeCards() {
   const { challenges } = useChallenges();
   const { user } = useAuth();
 
-  const mine = challenges.filter((c) => c.joined && !c.ended);
-  const upcoming = challenges.filter((c) => !c.joined && !c.ended && c.joinable && isChallengeNotStarted(c));
+  // Categories that haven't launched (challengeCategories.js) are left out, except for
+  // trainer/admin accounts.
+  const visible = challenges.filter((c) => canOpenChallenge(c, user?.isTrainer));
+  const mine = visible.filter((c) => c.joined && !c.ended);
+  const upcoming = visible.filter((c) => !c.joined && !c.ended && c.joinable && isChallengeNotStarted(c));
 
   return (
     <>

@@ -7,7 +7,7 @@ import BottomNav from "@/app/components/BottomNav";
 import CardCarousel from "@/app/components/CardCarousel";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
-import { CHALLENGE_CATEGORIES } from "@/app/lib/mockData";
+import { CHALLENGE_CATEGORIES, canOpenChallengeCategory } from "@/app/lib/challengeCategories";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
@@ -45,9 +45,22 @@ function formatDateRange(startDate, endDate) {
   return `${startDate} – ${endDate}`;
 }
 
+function ComingSoonBadge({ active = false }) {
+  return (
+    <span
+      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+        active ? "bg-rival-red/20 text-rival-red" : "bg-amber-500/15 text-amber-400"
+      }`}
+    >
+      Coming Soon
+    </span>
+  );
+}
+
 // Garmin-style "select a category" dropdown — same trigger/menu/outside-click pattern as
 // LevelSelector and FocusSelector in LevelFocusSelectors.js, sized full-width for the top of
-// the Challenges page instead of an inline chip.
+// the Challenges page instead of an inline chip. Every category in challengeCategories.js is
+// listed; ones that haven't launched carry a Coming Soon badge instead of a count.
 function CategoryDropdown({ categories, counts, selected, onSelect }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -70,9 +83,13 @@ function CategoryDropdown({ categories, counts, selected, onSelect }) {
         className="flex min-h-14 w-full items-center justify-between rounded-2xl border border-border-subtle bg-surface px-5 py-4 text-left"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <CategoryIcon category={selected} size={20} className="text-rival-red" />
-          <span className="truncate text-subheading text-foreground">{selected}</span>
-          <span className="shrink-0 text-meta text-muted-2">{counts[selected] ?? 0}</span>
+          <CategoryIcon category={selected.name} size={20} className="text-rival-red" />
+          <span className="truncate text-subheading text-foreground">{selected.name}</span>
+          {selected.launched ? (
+            <span className="shrink-0 text-meta text-muted-2">{counts[selected.name] ?? 0}</span>
+          ) : (
+            <ComingSoonBadge />
+          )}
         </span>
         <ChevronIcon open={open} />
       </button>
@@ -82,26 +99,33 @@ function CategoryDropdown({ categories, counts, selected, onSelect }) {
           role="listbox"
           className="absolute left-0 right-0 top-full z-20 mt-1 max-h-80 overflow-y-auto rounded-2xl border border-border-subtle bg-surface-raised shadow-lg"
         >
-          {categories.map((category) => (
-            <button
-              key={category}
-              role="option"
-              aria-selected={category === selected}
-              onClick={() => {
-                setOpen(false);
-                onSelect(category);
-              }}
-              className={`flex min-h-12 w-full items-center justify-between px-5 py-3 text-left text-body font-medium transition ${
-                category === selected ? "bg-rival-red/15 text-rival-red" : "text-foreground-secondary hover:bg-black/40"
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                <CategoryIcon category={category} size={18} />
-                {category}
-              </span>
-              <span className="text-meta text-muted-2">{counts[category] ?? 0}</span>
-            </button>
-          ))}
+          {categories.map((category) => {
+            const active = category.name === selected.name;
+            return (
+              <button
+                key={category.name}
+                role="option"
+                aria-selected={active}
+                onClick={() => {
+                  setOpen(false);
+                  onSelect(category.name);
+                }}
+                className={`flex min-h-12 w-full items-center justify-between gap-3 px-5 py-3 text-left text-body font-medium transition ${
+                  active ? "bg-rival-red/15 text-rival-red" : "text-foreground-secondary hover:bg-black/40"
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <CategoryIcon category={category.name} size={18} />
+                  <span className="truncate">{category.name}</span>
+                </span>
+                {category.launched ? (
+                  <span className="text-meta text-muted-2">{counts[category.name] ?? 0}</span>
+                ) : (
+                  <ComingSoonBadge active={active} />
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -193,15 +217,34 @@ function ChallengeRow({ title, items, onOpen }) {
   );
 }
 
+// What members see in a category that hasn't launched (challengeCategories.js).
+function CategoryComingSoon({ category }) {
+  return (
+    <section className="mx-4 mt-10 flex flex-col items-center rounded-3xl border border-dashed border-border-subtle px-6 py-12 text-center">
+      <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rival-red/10 text-rival-red">
+        <CategoryIcon category={category} size={28} />
+      </span>
+      <div className="mt-4">
+        <ComingSoonBadge />
+      </div>
+      <p className="mt-3 text-subheading text-foreground">Challenges coming soon</p>
+      <p className="mt-1.5 text-body text-muted">{category} challenges are on the way. Check back soon.</p>
+    </section>
+  );
+}
+
 export default function ChallengesScreen() {
   const router = useRouter();
   const { challenges, points } = useChallenges();
   const { user } = useAuth();
+  const isTrainer = Boolean(user?.isTrainer);
 
-  const categoriesWithItems = CHALLENGE_CATEGORIES.filter((category) =>
-    challenges.some((c) => c.category === category)
-  );
-  const [selectedCategory, setSelectedCategory] = useState(categoriesWithItems[0] ?? CHALLENGE_CATEGORIES[0]);
+  const [selectedName, setSelectedName] = useState(CHALLENGE_CATEGORIES[0].name);
+  const selectedCategory =
+    CHALLENGE_CATEGORIES.find((c) => c.name === selectedName) ?? CHALLENGE_CATEGORIES[0];
+  // Members get the Coming Soon message in a category that hasn't launched; trainer/admin
+  // accounts see its challenges with a preview banner.
+  const locked = !canOpenChallengeCategory(selectedCategory.name, isTrainer);
 
   // Running shows next week's / month's card for every mileage goal (runningGoals.js), since
   // joining closes the moment a week/month starts and Join signs up for the one starting next
@@ -215,14 +258,14 @@ export default function ChallengesScreen() {
   });
   const past = challenges.filter((c) => c.ended && (c.category !== "Running" || c.joined));
   const counts = Object.fromEntries(
-    categoriesWithItems.map((category) => [category, listed.filter((c) => c.category === category).length])
+    CHALLENGE_CATEGORIES.map(({ name }) => [name, listed.filter((c) => c.category === name).length])
   );
-  const items = listed.filter((c) => c.category === selectedCategory);
-  const pastItems = past.filter((c) => c.category === selectedCategory);
+  const items = listed.filter((c) => c.category === selectedCategory.name);
+  const pastItems = past.filter((c) => c.category === selectedCategory.name);
   const dailyItems = items.filter((c) => getCadence(c) === "daily");
   const weeklyItems = items.filter((c) => getCadence(c) === "weekly");
   const monthlyItems = items.filter((c) => getCadence(c) === "monthly");
-  const isRunning = selectedCategory === "Running";
+  const isRunning = selectedCategory.name === "Running";
 
   const openChallenge = (id) => router.push(`/challenges/${id}`);
 
@@ -257,14 +300,22 @@ export default function ChallengesScreen() {
 
         <div className="px-4 pt-8 lg:max-w-md">
           <CategoryDropdown
-            categories={categoriesWithItems}
+            categories={CHALLENGE_CATEGORIES}
             counts={counts}
             selected={selectedCategory}
-            onSelect={setSelectedCategory}
+            onSelect={setSelectedName}
           />
+          {!selectedCategory.launched && !locked && (
+            <p className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-400">
+              Trainer preview · members see {selectedCategory.name} as Coming Soon until its launch switch is on
+              (app/lib/challengeCategories.js).
+            </p>
+          )}
         </div>
 
-        {isRunning ? (
+        {locked ? (
+          <CategoryComingSoon category={selectedCategory.name} />
+        ) : isRunning ? (
           <>
             <ChallengeRow title="Weekly Challenges" items={weeklyItems} onOpen={openChallenge} />
             <ChallengeRow title="Monthly Challenges" items={monthlyItems} onOpen={openChallenge} />
@@ -279,7 +330,7 @@ export default function ChallengesScreen() {
             />
           </>
         )}
-        {pastItems.length > 0 && <ChallengeRow title="Past Challenges" items={pastItems} onOpen={openChallenge} />}
+        {!locked && pastItems.length > 0 && <ChallengeRow title="Past Challenges" items={pastItems} onOpen={openChallenge} />}
 
         <OverallRankings />
       </main>

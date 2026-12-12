@@ -12,6 +12,7 @@ import {
 } from "@/app/lib/server/challengeStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
+import { canOpenChallenge } from "@/app/lib/challengeCategories";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,9 @@ export async function POST(request, { params }) {
 
   const challenge = getChallenge((await params).id);
   if (!challenge) return Response.json({ error: "Challenge not found" }, { status: 404 });
+  if (!canOpenChallenge(challenge, caller.isAdmin)) {
+    return Response.json({ error: `${challenge.category} challenges are coming soon.` }, { status: 403 });
+  }
   // Running goals add up logged runs instead (app/api/challenges/[id]/runs).
   if (challenge.kind === "running-goal") return Response.json({ error: "Log a run instead." }, { status: 400 });
 
