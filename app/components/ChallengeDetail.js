@@ -10,6 +10,7 @@ import { endsInLabel } from "@/app/lib/challengeDates";
 import { useAuth } from "@/app/lib/AuthContext";
 import { submitFlag, useMyFlags } from "@/app/lib/challengeFlags";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
+import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import {
   MAX_MILES_PER_RUN,
   challengeToday,
@@ -670,6 +671,25 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
   useEffect(() => {
     if (openSubmit) router.replace(`/challenges/${id}`, { scroll: false });
   }, [openSubmit, id, router]);
+
+  // Categories that haven't launched (challengeCategories.js) are closed to members; trainer/admin
+  // accounts can open them to set challenges up.
+  if (challenge && !canOpenChallenge(challenge, user?.isTrainer)) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center">
+        <span className="rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-400">
+          Coming Soon
+        </span>
+        <p className="text-lg font-bold text-foreground">{challenge.category} challenges coming soon</p>
+        <button
+          onClick={() => router.push("/challenges")}
+          className="rounded-full bg-rival-red px-5 py-2.5 text-sm font-bold text-white"
+        >
+          Back to Challenges
+        </button>
+      </div>
+    );
+  }
 
   if (!challenge) {
     return (

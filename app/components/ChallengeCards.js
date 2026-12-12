@@ -7,13 +7,19 @@ import CategoryIcon from "@/app/components/CategoryIcon";
 import { endsInLabel } from "@/app/lib/challengeDates";
 import CardCarousel from "@/app/components/CardCarousel";
 import { formatMilesProgress } from "@/app/lib/runningGoals";
+import { useAuth } from "@/app/lib/AuthContext";
+import { canOpenChallenge } from "@/app/lib/challengeCategories";
 
 export default function ChallengeCards() {
   const router = useRouter();
   const { challenges: all } = useChallenges();
+  const { user } = useAuth();
   // Running mileage goals show here only once joined (including next week's / month's, before
-  // they start), until they end.
-  const challenges = all.filter((c) => c.kind !== "running-goal" || (c.joined && !c.ended));
+  // they start), until they end. Categories that haven't launched (challengeCategories.js) are
+  // left out, except for trainer/admin accounts.
+  const challenges = all.filter(
+    (c) => canOpenChallenge(c, user?.isTrainer) && (c.kind !== "running-goal" || (c.joined && !c.ended))
+  );
 
   return (
     <section className="mt-8">

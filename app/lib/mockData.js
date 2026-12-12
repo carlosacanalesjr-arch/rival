@@ -5,21 +5,8 @@ export const sponsoredAd = {
   badge: "SF",
 };
 
-// Every challenge belongs to exactly one activity category — CHALLENGE_CATEGORIES below is
-// the canonical ordered list the Challenges tab groups by. Running is fully populated;
-// everything else has at least one example so the category/accordion structure and
-// navigation can be verified end-to-end even before those lists are fleshed out for real.
-export const CHALLENGE_CATEGORIES = [
-  "Running",
-  "Biking",
-  "SkiErg",
-  "Rowing",
-  "Olympic Weightlifting",
-  "HYROX",
-  "DEKA",
-  "Strength & Conditioning",
-  "Public Safety Prep",
-];
+// Every challenge belongs to exactly one activity category. The categories the Challenges tab
+// shows, in order, and whether each has launched live in app/lib/challengeCategories.js.
 
 // `postedDate` is when the challenge was published to the app (shown as "Posted <date>" on
 // cards and the detail page) — distinct from startDate, when the challenge window opens.
