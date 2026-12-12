@@ -10,6 +10,10 @@ const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
 
 export class ProfilePhotoError extends Error {}
 
+// profiles.avatar_path doesn't exist until 20261215000000_profile_photos.sql is run (Postgres
+// "undefined column", or PostgREST not knowing the column).
+export const isMissingAvatarColumn = (error) => ["42703", "PGRST204"].includes(error?.code);
+
 // Center-crops an image file to an AVATAR_EDGE square and re-encodes it as JPEG.
 function toSquareJpeg(file) {
   return new Promise((resolve, reject) => {

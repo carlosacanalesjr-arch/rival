@@ -13,12 +13,12 @@ function Chevron({ dir }) {
   );
 }
 
-// A swipeable row of cards with left/right arrows and a dot indicator.
+// A swipeable row of cards with left/right arrows and (unless `dots` is false) a dot indicator.
 //   - Swipe (native scroll with snap) still works; the arrows and dots just drive the same scroll.
 //   - The left arrow hides on the first card, the right arrow on the last.
 //   - On a member's first visit the right arrow nudges a few times so they notice the row moves.
 // `padClass` is the row's side padding; cards snap to it.
-export default function CardCarousel({ children, label = "Cards", gapClass = "gap-4", padClass = "px-4" }) {
+export default function CardCarousel({ children, label = "Cards", gapClass = "gap-4", padClass = "px-4", dots = true }) {
   const scrollRef = useRef(null);
   const count = Children.count(children);
   const [active, setActive] = useState(0);
@@ -124,7 +124,7 @@ export default function CardCarousel({ children, label = "Cards", gapClass = "ga
         )}
       </div>
 
-      {showControls && (
+      {showControls && dots && (
         <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 px-4">
           {Array.from({ length: count }, (_, i) => (
             <button

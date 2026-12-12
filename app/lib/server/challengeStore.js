@@ -37,13 +37,14 @@ import {
   pointsLedgerKey,
   notificationsKey,
   joinReminderSentKey,
+  dailyReminderSentKey,
   pointsSnapshotKey,
   POINTS_SNAPSHOT_INDEX_KEY,
   POINTS_IDENTITY_KEY,
 } from "@/app/lib/kv";
 import { challenges } from "@/app/lib/mockData";
-import { dueJoinReminders, getRunningGoalChallenge, isRunningGoalId, runDay } from "@/app/lib/runningGoals";
-import { isChallengeEnded } from "@/app/lib/challengeDates";
+import { challengeToday, dueJoinReminders, getRunningGoalChallenge, isRunningGoalId, runDay } from "@/app/lib/runningGoals";
+import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
 import { addToBothBalances, readBalances } from "@/app/lib/server/pointsWallet";
@@ -214,6 +215,40 @@ export async function sendDueJoinReminders(userId, joinedIds, now = Date.now()) 
     const first = await getRedis().set(joinReminderSentKey(userId, reminder.key), 1, { nx: true, ex: 60 * 60 * 24 * 10 });
     if (!first) continue;
     await notify(userId, { title: reminder.title, body: reminder.body, action: { type: "open_challenges" } });
+  }
+}
+
+// Daily challenge reminders: once a day (Central), for each challenge the member joined that is
+// running now and that they haven't logged a run / submitted a result to yet. Several at once go
+// out as one notification. Sent lazily, like the join reminders. `records` are the member's own
+// participant records.
+export async function sendDueDailyReminders(userId, records, now = Date.now()) {
+  const day = challengeToday(now);
+  const due = [];
+  for (const p of records) {
+    if (p.score != null || p.disqualified) continue;
+    const challenge = getChallenge(p.challengeId);
+    if (!challenge || !isChallengeOpen(challenge, now)) continue;
+    // Claim it first so two app loads at once can't both send it.
+    const first = await getRedis().set(dailyReminderSentKey(userId, challenge.id, day), 1, { nx: true, ex: 60 * 60 * 48 });
+    if (first) due.push(challenge);
+  }
+  if (due.length === 0) return;
+
+  const verb = (c) => (c.kind === "running-goal" ? "Log your first run" : "Submit your result");
+  if (due.length === 1) {
+    const [c] = due;
+    await notify(userId, {
+      title: `${verb(c)}: ${c.title}`,
+      body: c.kind === "running-goal" ? "Every run you log counts toward your goal." : "Submit a photo-backed result before the challenge ends.",
+      action: { type: "open_challenge", challengeId: c.id },
+    });
+  } else {
+    await notify(userId, {
+      title: `${due.length} challenges need a result`,
+      body: `You haven't logged a run or submitted a result yet in: ${due.map((c) => c.title).join(", ")}.`,
+      action: { type: "open_challenges" },
+    });
   }
 }
 

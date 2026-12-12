@@ -82,7 +82,9 @@ export default function ExploreScreen() {
             </div>
             <div className="space-y-3 px-4">
               {visibleEvents.length === 0 ? (
-                <p className="mt-6 text-center text-sm text-muted-2">No events match those filters.</p>
+                <p className="mt-6 text-center text-sm text-muted-2">
+                  {events.length === 0 ? "No events posted yet." : "No events match those filters."}
+                </p>
               ) : (
                 visibleEvents.map((event) => (
                   <EventCard
@@ -112,7 +114,9 @@ export default function ExploreScreen() {
             </div>
             <div className="space-y-3 px-4">
               {visibleDeals.length === 0 ? (
-                <p className="mt-6 text-center text-sm text-muted-2">No deals match those filters.</p>
+                <p className="mt-6 text-center text-sm text-muted-2">
+                  {deals.length === 0 ? "No deals posted yet." : "No deals match those filters."}
+                </p>
               ) : (
                 visibleDeals.map((deal) => (
                   <DealCard

@@ -1,19 +1,23 @@
 "use client";
 
 import { createContext, useContext, useSyncExternalStore } from "react";
-import { seedEvents } from "@/app/lib/exploreSeedData";
 
 // Same useSyncExternalStore + localStorage pattern as ExerciseContentContext/MediaContext —
 // this app has no backend, so this is the only way posted events survive a reload. Unlike
 // those two (which only ever hold trainer *overlays* on top of programsData.js), there's no
-// separate seed-data module for events, so this store itself seeds from exploreSeedData.js
-// the first time it's ever read, then persists everything (seed + posts) from then on.
+// separate seed-data module for events: the store starts empty and persists every post.
 const EventsContext = createContext(null);
 const STORAGE_KEY = "rival_events_v1";
 const HIDDEN_EVENTS_KEY = "rival_events_hidden_v1";
 
 let cachedRaw;
-let cachedEvents = seedEvents;
+// Sample events this app used to start with. Devices that opened Explore back then still have
+// them saved, so they're filtered out of what's stored (real posts have generated ids).
+const DEMO_EVENT_IDS = new Set(["ev1", "ev2", "ev3"]);
+const NO_EVENTS = [];
+const withoutDemo = (list) => (Array.isArray(list) ? list.filter((item) => !DEMO_EVENT_IDS.has(item?.id)) : NO_EVENTS);
+
+let cachedEvents = NO_EVENTS;
 const listeners = new Set();
 
 function readRaw() {
@@ -29,16 +33,16 @@ function getSnapshot() {
   if (raw !== cachedRaw) {
     cachedRaw = raw;
     try {
-      cachedEvents = raw ? JSON.parse(raw) : seedEvents;
+      cachedEvents = raw ? withoutDemo(JSON.parse(raw)) : NO_EVENTS;
     } catch {
-      cachedEvents = seedEvents;
+      cachedEvents = NO_EVENTS;
     }
   }
   return cachedEvents;
 }
 
 function getServerSnapshot() {
-  return seedEvents;
+  return NO_EVENTS;
 }
 
 function subscribe(callback) {
