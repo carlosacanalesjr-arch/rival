@@ -1,0 +1,260 @@
+// Strength challenges, all in one place. No "use client": the server (which enforces the rules) and
+// the app share it. The category's launch switch is in app/lib/challengeCategories.js.
+//
+// Two types:
+//   training      Personal challenges, for accountability. No points, no leaderboard. Members log
+//                 their number with a photo (a timer screenshot, say); reaching the target earns a
+//                 completion badge on their profile. Each has a plan (sets / reps / rest): the one
+//                 here is the default, and you can change it at /admin/strength (saved in the
+//                 database once supabase/migrations/20261217000000_strength_challenges.sql is run).
+//   competitive   Points + leaderboard, the same point rules as Running: +1 join, +1 first result,
+//                 +15 / +10 / +5 for 1st / 2nd / 3rd when it ends. Every result needs a video (rules
+//                 below). The top 3 go to the review queue at /admin/strength, and placement points
+//                 are paid only once you approve a result. Rejecting one marks it invalid (it loses
+//                 every point from the challenge, plus 1).
+//
+// To add a challenge, copy one of the same type and give it a new `id` (lowercase letters, numbers
+// and dashes). Don't change an id once members have joined it: their progress is stored under it.
+// Dates are YYYY-MM-DD, Central time, both days included. To run one again next month, add a copy
+// with a new id and new dates (so results and badges from each run stay separate).
+//
+// Training targets:
+//   { kind: "once" }                    log it once to complete it ("100 push-ups for time")
+//   { kind: "daily", perDay, days }     at least `perDay` on `days` days in a row
+//   { kind: "total", total }            add up to `total` over the challenge
+
+// Video rules for competitive challenges. MAX_VIDEO_MB must match file_size_limit for the
+// challenge-videos bucket in the migration (52428800 = 50 MB). 50 MB is also the largest upload
+// Supabase's free plan allows; a 1-minute phone video at 1080p is usually 30–60 MB.
+export const MAX_VIDEO_SECONDS = 90;
+export const MAX_VIDEO_MB = 50;
+export const MAX_VIDEO_BYTES = MAX_VIDEO_MB * 1024 * 1024;
+export const VIDEO_BUCKET = "challenge-videos";
+export const VIDEO_TYPES = { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" };
+
+export const VIDEO_RULES = [
+  "Your full body is in frame for the whole set, side-on so the depth is clear.",
+  "A timer is visible in the video, or count every rep out loud.",
+  "One continuous take: no cuts, edits or speed changes.",
+  `Up to ${MAX_VIDEO_SECONDS} seconds and ${MAX_VIDEO_MB} MB. Film in 1080p or 720p if it's too big.`,
+];
+
+// The push-up standard both training and competitive challenges use.
+const PUSH_UP_STANDARD = [
+  "Hands about shoulder-width apart, body in a straight line from head to heels.",
+  "Lower until your chest is a fist's height from the floor (or lower).",
+  "Press back up to full lockout. Reps without full depth or lockout don't count.",
+  "Resting in the top position is fine; resting on the floor ends the set.",
+];
+
+export const STRENGTH_CHALLENGES = [
+  // --- Training ---------------------------------------------------------------------------------
+  {
+    id: "strength-100-pushups-for-time",
+    type: "training",
+    title: "100 Push-Ups for Time",
+    summary: "Do 100 push-ups as fast as you can. Break them up however you need.",
+    description: "100 push-ups, as fast as you can, broken into as many sets as you need. Log your finishing time.",
+    goal: "100 push-ups",
+    startDay: "2026-12-01",
+    endDay: "2026-12-31",
+    log: "time", // members log their finishing time
+    target: { kind: "once" },
+    standard: PUSH_UP_STANDARD,
+    plan: {
+      steps: [
+        { name: "Warm-up: arm circles + incline push-ups", sets: "2", reps: "10", rest: "30 sec" },
+        { name: "Push-ups (break into sets)", sets: "As needed", reps: "100 total", rest: "As short as you can" },
+      ],
+      notes: "Start the timer on your first rep and stop it on your 100th. Pace the first 50 so you don't hit failure early.",
+    },
+  },
+  {
+    id: "strength-50-pushups-7-days",
+    type: "training",
+    title: "50 Push-Ups a Day for 7 Days",
+    summary: "50 push-ups every day for 7 days in a row.",
+    description: "Do at least 50 push-ups a day, 7 days in a row. Log each day's push-ups with a photo.",
+    goal: "50 a day, 7 days in a row",
+    startDay: "2026-12-01",
+    endDay: "2026-12-31",
+    log: "reps",
+    target: { kind: "daily", perDay: 50, days: 7 },
+    standard: PUSH_UP_STANDARD,
+    plan: {
+      steps: [{ name: "Push-ups", sets: "5", reps: "10", rest: "60 sec" }],
+      notes: "Split them across the day if you like: every push-up you log that day counts.",
+    },
+  },
+  {
+    id: "strength-500-pushups-month",
+    type: "training",
+    title: "500 Push-Ups This Month",
+    summary: "Add up 500 push-ups over the month, at your own pace.",
+    description: "Log your push-ups as you go. Every set counts toward 500 by the end of the month.",
+    goal: "500 push-ups",
+    startDay: "2026-12-01",
+    endDay: "2026-12-31",
+    log: "reps",
+    target: { kind: "total", total: 500 },
+    standard: PUSH_UP_STANDARD,
+    plan: {
+      steps: [{ name: "Push-ups", sets: "4", reps: "5–10", rest: "90 sec" }],
+      notes: "About 20 a day gets you there. Three or four sessions a week works too.",
+    },
+  },
+
+  // --- Competitive ------------------------------------------------------------------------------
+  {
+    id: "strength-max-pushups-30s",
+    type: "competitive",
+    title: "Max Push-Ups in 30 Seconds",
+    summary: "As many push-ups as you can in 30 seconds, on video.",
+    description: "Set a 30-second timer and do as many push-ups as you can. Film the whole set and submit your count.",
+    goal: "Most push-ups in 30 seconds",
+    seconds: 30,
+    startDay: "2026-12-01",
+    endDay: "2026-12-31",
+    prize: "Leaderboard feature",
+    standard: PUSH_UP_STANDARD,
+  },
+  {
+    id: "strength-max-pushups-60s",
+    type: "competitive",
+    title: "Max Push-Ups in 1 Minute",
+    summary: "As many push-ups as you can in 1 minute, on video.",
+    description: "Set a 1-minute timer and do as many push-ups as you can. Film the whole set and submit your count.",
+    goal: "Most push-ups in 1 minute",
+    seconds: 60,
+    startDay: "2026-12-01",
+    endDay: "2026-12-31",
+    prize: "Leaderboard feature",
+    standard: PUSH_UP_STANDARD,
+  },
+];
+
+// ---------------------------------------------------------------------------------------------
+// Everything below turns the list above into challenges the rest of the app understands.
+// ---------------------------------------------------------------------------------------------
+
+export const TRAINING_KIND = "strength-training";
+export const COMPETITIVE_KIND = "strength-competitive";
+export const isTrainingChallenge = (c) => c?.kind === TRAINING_KIND;
+export const isCompetitiveStrength = (c) => c?.kind === COMPETITIVE_KIND;
+
+// Most logs one member can add to one training challenge.
+export const MAX_LOGS_PER_CHALLENGE = 200;
+// Largest single log: reps, or seconds for a timed one.
+export const MAX_LOG_VALUE = { reps: 2000, time: 4 * 60 * 60 };
+
+// "2026-12-01" -> "Dec 1, 2026" (the display format every other challenge uses).
+function displayDay(day) {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+// 754 -> "12:34"; 3723 -> "1:02:03".
+export function formatDuration(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+export function formatLogValue(challenge, value) {
+  return challenge.log === "time" ? formatDuration(value) : `${value.toLocaleString()} push-ups`;
+}
+
+function durationLabel(c) {
+  const [y1, m1, d1] = c.startDay.split("-").map(Number);
+  const [y2, m2, d2] = c.endDay.split("-").map(Number);
+  const days = Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000) + 1;
+  if (days <= 7) return `${days} Day${days === 1 ? "" : "s"}`;
+  if (days <= 14) return "2 Weeks";
+  return days <= 31 ? "1 Month" : `${Math.round(days / 7)} Weeks`;
+}
+
+function toChallenge(c) {
+  const training = c.type === "training";
+  return {
+    ...c,
+    category: "Strength",
+    kind: training ? TRAINING_KIND : COMPETITIVE_KIND,
+    startDate: displayDay(c.startDay),
+    endDate: displayDay(c.endDay),
+    duration: durationLabel(c),
+    unit: training ? (c.log === "time" ? "time" : "push-ups") : "push-ups",
+    prize: c.prize || (training ? "Completion badge" : "Leaderboard feature"),
+    participants: 0,
+    progress: 0,
+    leaderboard: [],
+    accent: training ? "from-slate-600 to-slate-800" : "from-rival-red to-rival-red-dim",
+    badgeTitle: `${c.title} — Completed`,
+    badgeDetail: `Strength · ${c.goal} · ${displayDay(c.startDay)} – ${displayDay(c.endDay)}`,
+  };
+}
+
+export const strengthChallenges = STRENGTH_CHALLENGES.map(toChallenge);
+
+// The day a log counts for (YYYY-MM-DD).
+const logDay = (log) => log.date;
+
+function consecutiveBest(days) {
+  const sorted = [...days].sort();
+  let best = 0;
+  let run = 0;
+  let prev = null;
+  for (const day of sorted) {
+    const [y, m, d] = day.split("-").map(Number);
+    const t = Date.UTC(y, m - 1, d);
+    run = prev != null && t - prev === 86400000 ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = t;
+  }
+  return best;
+}
+
+// A member's progress on a training challenge from their logs:
+//   { completed, percent (0-100), score (what the cards show as their number), label }
+export function trainingProgress(challenge, logs = []) {
+  const target = challenge.target || { kind: "once" };
+  if (target.kind === "daily") {
+    const perDay = new Map();
+    for (const log of logs) perDay.set(logDay(log), (perDay.get(logDay(log)) || 0) + log.value);
+    const goodDays = [...perDay].filter(([, total]) => total >= target.perDay).map(([day]) => day);
+    const streak = consecutiveBest(goodDays);
+    return {
+      completed: streak >= target.days,
+      percent: Math.min(100, Math.floor((streak / target.days) * 100)),
+      score: streak,
+      label: `${Math.min(streak, target.days)} / ${target.days} days in a row`,
+    };
+  }
+  if (target.kind === "total") {
+    const total = logs.reduce((sum, l) => sum + l.value, 0);
+    return {
+      completed: total >= target.total,
+      percent: Math.min(100, Math.floor((total / target.total) * 100)),
+      score: total,
+      label: `${total.toLocaleString()} / ${target.total.toLocaleString()} push-ups`,
+    };
+  }
+  // once: the best (fastest, for a timed one) log.
+  if (logs.length === 0) return { completed: false, percent: 0, score: null, label: "Not logged yet" };
+  const values = logs.map((l) => l.value);
+  const best = challenge.log === "time" ? Math.min(...values) : Math.max(...values);
+  return { completed: true, percent: 100, score: best, label: `Best: ${formatLogValue(challenge, best)}` };
+}
+
+// What a "log" entry asks for, for the log form.
+export function logPrompt(challenge) {
+  if (challenge.log === "time") return "Your finishing time";
+  if (challenge.target?.kind === "daily") return "Push-ups (every log that day adds up)";
+  return "Push-ups in this set or session";
+}

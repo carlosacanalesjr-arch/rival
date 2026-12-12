@@ -4,6 +4,7 @@ export const FLAG_REASONS = [
   "Photo doesn't match result",
   "Result seems unrealistic",
   "No proof / wrong photo",
+  "Video doesn't follow the rules",
   "Other",
 ];
 

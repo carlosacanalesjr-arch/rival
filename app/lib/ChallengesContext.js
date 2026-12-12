@@ -14,6 +14,7 @@ import {
   isRunningGoalUpcoming,
   nextRunningGoalChallenges,
 } from "@/app/lib/runningGoals";
+import { isTrainingChallenge, trainingProgress } from "@/app/lib/strengthChallenges";
 
 // Challenge definitions come from mockData.js; everything the signed-in user does with them
 // (join, submit, leave, points) is stored server-side via /api/challenges/* — see
@@ -90,6 +91,8 @@ export function ChallengesProvider({ children }) {
     return definitions.map((c) => {
       const mine = participations[c.id] || null;
       const runningGoal = c.kind === "running-goal";
+      // Strength training challenges: progress toward their target, from the member's logs.
+      const training = isTrainingChallenge(c) ? trainingProgress(c, mine?.logs || []) : null;
       return {
         ...c,
         // `leaderboard` here is only the seeded rows (used by athlete profiles); the live,
@@ -98,7 +101,9 @@ export function ChallengesProvider({ children }) {
         joined: Boolean(mine),
         myResult: mine,
         disqualified: Boolean(mine?.disqualified),
-        progress: mine
+        progress: training
+          ? training.percent
+          : mine
           ? runningGoal
             ? Math.min(100, Math.round(((mine.score || 0) / c.goalMiles) * 100))
             : mine.score != null
@@ -106,7 +111,9 @@ export function ChallengesProvider({ children }) {
               : 0
           : c.progress,
         // Running goals: reached the goal (the completion badge).
-        completed: runningGoal ? Boolean(mine?.completedAt) && !mine?.disqualified : undefined,
+        // Strength training challenges: reached the target (the completion badge).
+        completed: runningGoal || training ? Boolean(mine?.completedAt) && !mine?.disqualified : undefined,
+        trainingProgress: training,
         participants: c.participants + (serverState.counts[c.id] || 0),
         ended: isChallengeEnded(c),
         open: isChallengeOpen(c),
@@ -183,6 +190,19 @@ export function ChallengesProvider({ children }) {
     return result;
   };
 
+  // Strength training challenges: log progress ({ value, date, photoUrl }) or delete a log.
+  const logTraining = async (id, entry) => {
+    const result = await callApi(`/api/challenges/${id}/logs`, { method: "POST", body: entry });
+    if (result.ok) applyParticipation(id, result.participation, result.points);
+    return result;
+  };
+
+  const deleteTrainingLog = async (id, logId) => {
+    const result = await callApi(`/api/challenges/${id}/logs?log=${encodeURIComponent(logId)}`, { method: "DELETE" });
+    if (result.ok) applyParticipation(id, result.participation, result.points);
+    return result;
+  };
+
   const markNotificationsRead = () =>
     setServerState((prev) => (prev.me ? { ...prev, me: { ...prev.me, unread: 0 } } : prev));
 
@@ -201,6 +221,8 @@ export function ChallengesProvider({ children }) {
         submitResult,
         logRun,
         deleteRun,
+        logTraining,
+        deleteTrainingLog,
         refresh,
         markNotificationsRead,
       }}

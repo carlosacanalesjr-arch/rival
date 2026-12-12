@@ -14,14 +14,18 @@
 // To launch a category, flip its `launched` to true. To add one, add a line: `name` must match
 // the `category` on its challenges in mockData.js (and the icon name in CategoryIcon.js).
 // A category that isn't listed here doesn't show anywhere, and its challenges can't be joined.
+//
+// Strength's challenges are in app/lib/strengthChallenges.js.
 export const CHALLENGE_CATEGORIES = [
   { name: "Running", launched: true },
   { name: "HYROX", launched: false },
   { name: "DEKA", launched: false },
-  { name: "Strength & Conditioning", launched: false },
   { name: "Olympic Weightlifting", launched: false },
-  { name: "Pilates", launched: false },
-  { name: "Public Safety Prep", launched: false },
+  { name: "Strength", launched: false },
+  // Removed for now (they're still programs). To bring one back, uncomment its line.
+  // { name: "Strength & Conditioning", launched: false },
+  // { name: "Pilates", launched: false },
+  // { name: "Public Safety Prep", launched: false },
 ];
 
 export function getChallengeCategory(name) {
