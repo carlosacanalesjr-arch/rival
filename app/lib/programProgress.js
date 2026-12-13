@@ -3,7 +3,7 @@
 import { supabase } from "@/app/lib/supabase";
 
 // Reads and writes members' program enrollment and progress in Supabase
-// (supabase/migrations/20261217000000_program_enrollments.sql). Row-level security limits every
+// (supabase/migrations/20261218000000_program_enrollments.sql). Row-level security limits every
 // member to their own rows.
 
 const TABLE = "program_enrollments";
