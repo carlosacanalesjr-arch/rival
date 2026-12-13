@@ -86,6 +86,20 @@ function FlaggedResultCard({ result, priorPenalties, onReview }) {
             ))}
           </div>
         </div>
+      ) : result.videoPath ? (
+        result.videoUrl ? (
+          <video
+            src={result.videoUrl}
+            controls
+            playsInline
+            preload="metadata"
+            className="mt-3 max-h-72 w-full rounded-lg border border-border-subtle bg-black"
+          />
+        ) : (
+          <p className="mt-3 rounded-lg border border-dashed border-border-subtle p-3 text-center text-xs text-muted-2">
+            Video unavailable.
+          </p>
+        )
       ) : result.photoUrl ? (
         <a href={result.photoUrl} target="_blank" rel="noreferrer" className="mt-3 block">
           {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}

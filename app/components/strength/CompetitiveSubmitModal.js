@@ -1,0 +1,176 @@
+"use client";
+
+import { useState } from "react";
+import { AlertIcon } from "@/app/components/CategoryIcon";
+import { useAuth } from "@/app/lib/AuthContext";
+import { MAX_VIDEO_MB, MAX_VIDEO_SECONDS, VIDEO_RULES } from "@/app/lib/strengthChallenges";
+import { checkVideoFile, discardChallengeVideo, uploadChallengeVideo } from "@/app/lib/strengthClient";
+
+// Submit a result to a competitive Strength challenge: the push-up count plus a video, uploaded
+// straight to Supabase Storage, then sent to the result API (which checks the file is there).
+
+export function VideoRules({ challenge }) {
+  return (
+    <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
+      <li>Set a {challenge.seconds}-second timer. Only reps finished before it ends count.</li>
+      {VIDEO_RULES.map((rule) => (
+        <li key={rule}>{rule}</li>
+      ))}
+      {(challenge.standard || []).map((rule) => (
+        <li key={rule}>{rule}</li>
+      ))}
+    </ul>
+  );
+}
+
+export function VideoLightbox({ url, onClose }) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4" onClick={onClose} role="dialog" aria-modal="true">
+      <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 text-foreground">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" />
+        </svg>
+      </button>
+      <video
+        src={url}
+        controls
+        autoPlay
+        playsInline
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-full max-w-full rounded-lg"
+      />
+    </div>
+  );
+}
+
+export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit }) {
+  const { user } = useAuth();
+  const [count, setCount] = useState("");
+  const [file, setFile] = useState(null);
+  const [seconds, setSeconds] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [fileError, setFileError] = useState(null);
+  const [agreed, setAgreed] = useState(false);
+  const [status, setStatus] = useState("form"); // "form" | "uploading" | "saving"
+  const [error, setError] = useState(null);
+
+  const parsed = /^\d+$/.test(count.trim()) ? Number(count) : null;
+  const canSubmit = parsed != null && parsed <= 500 && Boolean(file) && agreed && status === "form";
+
+  const handleFile = async (e) => {
+    const picked = e.target.files?.[0];
+    e.target.value = "";
+    if (!picked) return;
+    setFileError(null);
+    const check = await checkVideoFile(picked);
+    if (check.error) {
+      setFileError(check.error);
+      return;
+    }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setFile(picked);
+    setSeconds(check.seconds);
+    setPreviewUrl(URL.createObjectURL(picked));
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!canSubmit || !user) return;
+    setError(null);
+    setStatus("uploading");
+    const upload = await uploadChallengeVideo(user.id, challenge.id, file);
+    if (upload.error) {
+      setError(upload.error);
+      setStatus("form");
+      return;
+    }
+    setStatus("saving");
+    const message = await onSubmit(parsed, { videoPath: upload.path, videoSeconds: seconds });
+    if (message) {
+      // Not saved: don't leave the file behind.
+      discardChallengeVideo(upload.path);
+      setError(message);
+      setStatus("form");
+      return;
+    }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center">
+      <form
+        onSubmit={submit}
+        className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl border border-border-subtle bg-surface p-5 sm:rounded-2xl"
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-foreground">Submit Result</h3>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-muted hover:text-foreground">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+        <p className="-mt-3 text-xs text-muted-2">{challenge.title}</p>
+
+        <div className="rounded-xl border border-border-subtle bg-background p-3 text-meta text-muted">
+          <p className="mb-2 text-label uppercase text-muted-2">Video rules</p>
+          <VideoRules challenge={challenge} />
+        </div>
+
+        <div>
+          <label className="text-xs font-medium text-muted" htmlFor="pushup-count">
+            Push-ups in {challenge.seconds} seconds
+          </label>
+          <input
+            id="pushup-count"
+            inputMode="numeric"
+            value={count}
+            onChange={(e) => setCount(e.target.value)}
+            placeholder="e.g. 32"
+            className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <p className="text-xs font-medium text-muted">
+            Video <span className="text-muted-3">(required · up to {MAX_VIDEO_SECONDS} sec, {MAX_VIDEO_MB} MB)</span>
+          </p>
+          <input type="file" accept="video/mp4,video/quicktime,video/webm" id="result-video" className="hidden" onChange={handleFile} />
+          {previewUrl ? (
+            <div className="mt-2">
+              <video src={previewUrl} controls playsInline className="max-h-48 w-full rounded-xl border border-border-subtle bg-black" />
+              <label htmlFor="result-video" className="mt-1 inline-block cursor-pointer text-meta font-semibold text-rival-red">
+                Choose a different video · {Math.round(seconds)} sec
+              </label>
+            </div>
+          ) : (
+            <label
+              htmlFor="result-video"
+              className="mt-2 flex h-24 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border-subtle bg-background text-label uppercase text-muted-2 hover:border-border-strong hover:text-foreground-secondary"
+            >
+              Add video
+            </label>
+          )}
+          {fileError && <p className="mt-1 text-xs text-rival-red">{fileError}</p>}
+        </div>
+
+        <label className="flex items-start gap-2 text-meta text-muted">
+          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 accent-rival-red" />
+          My video follows the rules above and my count is accurate.
+        </label>
+
+        <p className="flex items-start gap-1.5 text-meta text-muted-2">
+          <AlertIcon size={12} className="mt-px text-amber-400" />
+          The top 3 are reviewed before placement points are paid. Invalid results are removed, lose every point earned
+          from this challenge, and cost 1 extra point. A new submission replaces your previous one.
+        </p>
+
+        {error && <p className="text-center text-xs text-rival-red">{error}</p>}
+
+        <button type="submit" disabled={!canSubmit} className="btn btn-primary w-full">
+          {status === "uploading" ? "Uploading video…" : status === "saving" ? "Saving…" : "Submit Result"}
+        </button>
+      </form>
+    </div>
+  );
+}

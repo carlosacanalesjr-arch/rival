@@ -34,13 +34,19 @@ export default function ChallengeJoinButton({ challenge, size = "md", className 
     label = `Starts ${challenge.startLabel}`;
     variant = "btn-secondary text-muted";
   } else if (challenge.joined) {
-    label = challenge.kind === "running-goal" ? "Log a Run" : "Submit Results";
+    label =
+      challenge.kind === "running-goal" ? "Log a Run" : challenge.kind === "strength-training" ? "Log Progress" : "Submit Results";
     variant = "btn-accent-outline";
   } else if (challenge.kind === "running-goal" && !challenge.joinable) {
     label = "Joining Closed";
     variant = "btn-secondary text-muted";
   } else if (challenge.upcoming) {
-    label = challenge.period === "weekly" ? "Join Next Week" : "Join Next Month";
+    label =
+      challenge.kind !== "running-goal"
+        ? `Join · Starts ${challenge.startLabel}`
+        : challenge.period === "weekly"
+          ? "Join Next Week"
+          : "Join Next Month";
   }
 
   const handleClick = async (e) => {

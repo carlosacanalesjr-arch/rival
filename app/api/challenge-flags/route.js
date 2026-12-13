@@ -1,5 +1,6 @@
 import { getRedis, CHALLENGE_FLAGS_KEY, INVALID_RESULTS_KEY } from "@/app/lib/kv";
-import { getVerifiedUser } from "@/app/lib/server/auth";
+import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
+import { signVideoUrls } from "@/app/lib/server/strengthStore";
 import { withLock, lockedResponse } from "@/app/lib/server/locks";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
 import { getChallenge, getParticipant, userIdFromEntryId, photoPath, runPhotoPath } from "@/app/lib/server/challengeStore";
@@ -40,7 +41,10 @@ export async function GET(request) {
   }
   const all = (await redis.hgetall(CHALLENGE_FLAGS_KEY)) || {};
   // Records whose flags were cleared as "valid" stay stored (for `reporters`), but aren't queued.
-  return Response.json(Object.values(all).filter((r) => r.flags?.length > 0));
+  const open = Object.values(all).filter((r) => r.flags?.length > 0);
+  // Strength competitive results are videos: signed links for the admin to watch.
+  const videos = await signVideoUrls(getUserSupabase(request), open.map((r) => r.videoPath));
+  return Response.json(open.map((r) => (r.videoPath ? { ...r, videoUrl: videos.get(r.videoPath) || null } : r)));
 }
 
 // Record shape: { key, challengeId, challengeTitle, unit, entryId, userId (real members only),
@@ -78,7 +82,9 @@ export async function POST(request) {
       athleteName: p.name,
       athleteInitials: p.initials,
       score: p.score,
-      photoUrl: photoPath(challengeId, targetUserId),
+      photoUrl: p.videoPath ? null : photoPath(challengeId, targetUserId),
+      // Strength competitive: the result's video (the admin page gets a signed link to it).
+      videoPath: p.videoPath || null,
       // Running goals: every logged run, so the admin can check each photo.
       runs: Array.isArray(p.runs)
         ? p.runs.map((r) => ({ miles: r.miles, at: r.at, photoUrl: runPhotoPath(challengeId, targetUserId, r.id) }))

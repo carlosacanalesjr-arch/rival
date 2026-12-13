@@ -9,6 +9,8 @@ import {
   isFinalized,
   PLACEMENT_BONUS,
 } from "@/app/lib/server/challengeStore";
+import { signVideoUrls } from "@/app/lib/server/strengthStore";
+import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +38,8 @@ export async function GET(request, { params }) {
 
   const challenge = getChallenge((await params).id);
   if (!challenge) return Response.json({ error: "Challenge not found" }, { status: 404 });
+  // Strength training challenges are personal: no leaderboard.
+  if (isTrainingChallenge(challenge)) return Response.json({ error: "This challenge has no leaderboard." }, { status: 404 });
 
   await finalizeEndedChallenges();
   const [participants, removed, finalized] = await Promise.all([
@@ -47,10 +51,17 @@ export async function GET(request, { params }) {
   if (!joined) return Response.json({ error: "Join this challenge to see the leaderboard." }, { status: 403 });
 
   const board = buildLeaderboard(challenge, participants, removed);
-  const avatars = await avatarsByUser(request, board.filter((e) => e.userId).map((e) => e.userId));
+  const [avatars, videos] = await Promise.all([
+    avatarsByUser(request, board.filter((e) => e.userId).map((e) => e.userId)),
+    // Strength competitive: signed links to the result videos, made as the caller.
+    signVideoUrls(getUserSupabase(request), board.map((e) => e.proof?.videoPath)),
+  ]);
   const entries = board.map(
     ({ userId, submittedAt: _s, bonusEligible = true, ...e }) => ({
       ...e,
+      proof: e.proof?.videoPath
+        ? { verification: e.proof.verification, reviewStatus: e.proof.reviewStatus, videoUrl: videos.get(e.proof.videoPath) || null }
+        : e.proof,
       avatarUrl: (userId && avatars.get(userId)) || null,
       isSelf: userId === caller.userId,
       bonus: finalized && bonusEligible ? PLACEMENT_BONUS[e.rank] || 0 : 0,

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { computeCompletionBadges } from "@/app/lib/challengeBadges";
+import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import { computeFoundationCompleteBadge } from "@/app/lib/achievements";
 import { useFoundation } from "@/app/lib/FoundationContext";
 import { useAuth } from "@/app/lib/AuthContext";
@@ -54,6 +55,9 @@ function challengeStatus(c) {
     if (c.upcoming) return `Starts ${c.startLabel}`;
     return c.ended ? `${miles} · Ended` : miles;
   }
+  if (c.upcoming) return `Starts ${c.startLabel}`;
+  // Strength training challenges: their progress (logs add up; "score" isn't a result).
+  if (c.trainingProgress) return `${c.trainingProgress.label}${c.completed ? " · Completed" : ""}${c.ended ? " · Ended" : ""}`;
   if (c.myResult?.score != null) return `${c.myResult.score.toLocaleString()} ${c.unit}${c.ended ? " · Ended" : ""}`;
   return c.ended ? "Ended" : "Participating";
 }
@@ -123,7 +127,9 @@ export default function ProfileScreen({ id }) {
   const achievements = [
     ...computeCompletionBadges({
       challenges,
-      completedChallengeIds: challenges.filter((c) => c.kind === "running-goal" && c.completed).map((c) => c.id),
+      completedChallengeIds: challenges
+        .filter((c) => (c.kind === "running-goal" || isTrainingChallenge(c)) && c.completed)
+        .map((c) => c.id),
     }),
     ...(foundationBadge ? [foundationBadge] : []),
   ];
@@ -213,7 +219,7 @@ export default function ProfileScreen({ id }) {
         {activeTab === "Achievements" && (
           <div className="p-4">
             {achievements.length === 0 ? (
-              <p className="text-sm text-muted-2">No badges yet. Reach a Running goal to earn your first one.</p>
+              <p className="text-sm text-muted-2">No badges yet. Reach a Running goal or finish a Strength training challenge to earn your first one.</p>
             ) : (
               <div className="grid grid-cols-2 gap-3">
                 {achievements.map((a) => (

@@ -4,6 +4,7 @@ import { deleteRun, logRun, RunError } from "@/app/lib/server/runningGoalStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { formatRunDay, isValidRunDate, MAX_MILES_PER_RUN } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
+import { canOpenChallenge } from "@/app/lib/challengeCategories";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,9 @@ async function load(request, params) {
   const challenge = getChallenge((await params).id);
   if (!challenge || challenge.kind !== "running-goal") {
     return { response: Response.json({ error: "Challenge not found" }, { status: 404 }) };
+  }
+  if (!canOpenChallenge(challenge, caller.isAdmin)) {
+    return { response: Response.json({ error: "Running challenges are coming soon." }, { status: 403 }) };
   }
   if (!isChallengeOpen(challenge)) {
     const error = Date.now() < challenge.startsAt ? `This challenge starts ${challenge.startLabel}.` : "This challenge has ended.";
