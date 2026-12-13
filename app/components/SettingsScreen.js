@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useTheme } from "@/app/lib/ThemeContext";
@@ -10,6 +11,7 @@ import ProfilePhotoSection from "@/app/components/ProfilePhotoSection";
 import NotificationSettingsSection from "@/app/components/NotificationSettingsSection";
 import { Field, ChipGroup } from "@/app/components/authFormKit";
 import { PRIMARY_SPORT_OPTIONS, SKILL_LEVEL_OPTIONS } from "@/app/lib/sportOptions";
+import { KAIROS_COPY } from "@/app/lib/kairosCopy";
 
 const THEME_OPTIONS = [
   { value: "system", label: "System" },
@@ -191,6 +193,16 @@ export default function SettingsScreen() {
           </section>
           )}
         </div>
+
+        <Link
+          href="/about"
+          className="mt-10 flex min-h-12 items-center justify-between border-t border-border-subtle pt-4 text-sm font-bold text-foreground hover:text-rival-red"
+        >
+          {KAIROS_COPY.about.title}
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-3" aria-hidden>
+            <path d="m9 18 6-6-6-6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </Link>
       </main>
     </div>
   );

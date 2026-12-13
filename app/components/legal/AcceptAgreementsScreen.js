@@ -6,16 +6,8 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { DOCUMENT_INFO, AGREEMENT_GROUPS, acceptancesFor } from "@/app/lib/legal/agreements";
 import { acceptAgreements } from "@/app/lib/legal/acceptances";
 import AgreementCheckboxes, { allChecked } from "@/app/components/legal/AgreementCheckboxes";
-import { useAgreementStatus, isOpenPath } from "@/app/components/legal/AgreementGate";
+import { useAgreementStatus, safeNext } from "@/app/components/legal/AgreementGate";
 import AuthHeader from "@/app/components/AuthHeader";
-
-// Where to go once accepted: the page AgreementGate sent the user away from. Only same-site paths
-// count ("//evil.com" is another site), and never back to an auth screen.
-function safeNext(raw) {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return "/";
-  const path = raw.split(/[?#]/)[0];
-  return isOpenPath(path) ? "/" : raw;
-}
 
 // AgreementGate sends every signed-in user who owes an acceptance here. Accepting records the
 // current versions and continues; declining signs them out. There's no way into the app without

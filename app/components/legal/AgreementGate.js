@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/app/lib/AuthContext";
 import { missingDocuments } from "@/app/lib/legal/agreements";
 import { fetchMyAcceptances } from "@/app/lib/legal/acceptances";
+import { INTRO_PATH, hasSeenIntro } from "@/app/lib/kairosIntro";
+import SplashScreen from "@/app/components/SplashScreen";
 
 export const ACCEPT_PATH = "/accept-agreements";
 
@@ -27,6 +29,18 @@ export function isOpenPath(pathname) {
   return OPEN_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
+// Where to go after the accept screen or the Kairos intro: the page the user was sent away from.
+// Only same-site paths count ("//evil.com" is another site), and never back to an auth screen or
+// the intro itself.
+export function safeNext(raw) {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return "/";
+  const path = raw.split(/[?#]/)[0];
+  return isOpenPath(path) || path === INTRO_PATH ? "/" : raw;
+}
+
+// How long the splash stays up at least on a fresh load, so its line can be read.
+const SPLASH_MIN_MS = 1200;
+
 const AgreementsContext = createContext(null);
 
 // { status, markAccepted }: status is null while checking, else { missing, firstTime } for the
@@ -47,12 +61,21 @@ export function useAgreementStatus() {
 // Acceptances are read from agreement_acceptances once per user per page load. A user who has a
 // row for the current version of every document never sees the screen; it comes back only when
 // a version in AGREEMENT_VERSIONS changes.
+//
+// It also holds the app on the splash screen while the session loads, and, once agreements are
+// done, sends a member who hasn't seen the one-time Kairos intro (app/lib/kairosIntro.js) there.
 export default function AgreementGate({ children }) {
-  const { user } = useAuth();
+  const { user, initializing } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   // { userId, missing, firstTime } once checked.
   const [status, setStatus] = useState(null);
+  const [splashDone, setSplashDone] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSplashDone(true), SPLASH_MIN_MS);
+    return () => clearTimeout(timer);
+  }, []);
 
   const userId = user?.id;
   const isBusiness = Boolean(user?.isBusiness);
@@ -79,23 +102,27 @@ export default function AgreementGate({ children }) {
   const owes = Boolean(current && current.missing.length > 0);
   const open = isOpenPath(pathname);
 
+  // Business accounts skip the intro: it speaks to members who train.
+  const needsIntro =
+    Boolean(current) && !owes && !open && pathname !== INTRO_PATH && !user.isBusiness && !hasSeenIntro(user);
+
   useEffect(() => {
-    if (!owes || open) return;
-    const next = `${pathname}${window.location.search}`;
-    router.replace(`${ACCEPT_PATH}?next=${encodeURIComponent(next)}`);
-  }, [owes, open, pathname, router]);
+    if (open || !(owes || needsIntro)) return;
+    const next = encodeURIComponent(`${pathname}${window.location.search}`);
+    router.replace(owes ? `${ACCEPT_PATH}?next=${next}` : `${INTRO_PATH}?next=${next}`);
+  }, [owes, needsIntro, open, pathname, router]);
 
   const markAccepted = useCallback(() => {
     setStatus((s) => (s && s.userId === userId ? { ...s, missing: [] } : s));
   }, [userId]);
 
   // Hold a protected page back while checking (rather than flash it and then leave) and while
-  // the redirect to the accept screen is under way.
-  const blocked = Boolean(user) && !open && (!current || owes);
+  // the redirect to the accept screen or the intro is under way.
+  const blocked = Boolean(user) && !open && (!current || owes || needsIntro);
 
   return (
     <AgreementsContext.Provider value={{ status: current, markAccepted }}>
-      {blocked ? <div className="min-h-screen flex-1 bg-background" /> : children}
+      {initializing || !splashDone || blocked ? <SplashScreen /> : children}
     </AgreementsContext.Provider>
   );
 }

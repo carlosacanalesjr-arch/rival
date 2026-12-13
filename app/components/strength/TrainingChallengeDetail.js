@@ -6,6 +6,7 @@ import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
 import CategoryIcon, { AlertIcon, CheckIcon } from "@/app/components/CategoryIcon";
 import PhotoLightbox from "@/app/components/PhotoLightbox";
+import { ChallengeStartLine, CompletionBanner } from "@/app/components/KairosChallengeLines";
 import { MAX_PHOTO_BYTES, readPhoto } from "@/app/lib/readPhoto";
 import { endsInLabel } from "@/app/lib/challengeDates";
 import { challengeToday, formatRunDay } from "@/app/lib/runningGoals";
@@ -361,11 +362,7 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
                   style={{ width: `${progress.percent}%` }}
                 />
               </div>
-              {challenge.completed && (
-                <p className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-meta font-semibold text-emerald-400">
-                  <span aria-hidden>🏅</span> Completed: badge earned
-                </p>
-              )}
+              {challenge.completed && <CompletionBanner detail="Completed: badge earned" />}
               {logs.length > 0 && (
                 <ul className="mt-4 divide-y divide-border-subtle border-t border-border-subtle">
                   {logs.map((log) => (
@@ -457,6 +454,7 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
             </button>
           </div>
         )}
+        <ChallengeStartLine challenge={challenge} />
       </main>
 
       {toast && (
