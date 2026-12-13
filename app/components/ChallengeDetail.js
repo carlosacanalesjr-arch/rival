@@ -12,6 +12,7 @@ import { submitFlag, useMyFlags } from "@/app/lib/challengeFlags";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { MAX_PHOTO_BYTES as MAX_BYTES, readPhoto } from "@/app/lib/readPhoto";
+import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS } from "@/app/lib/challengePoints";
 import PhotoLightbox from "@/app/components/PhotoLightbox";
 import TrainingChallengeDetail from "@/app/components/strength/TrainingChallengeDetail";
 import CompetitiveSubmitModal, { VideoLightbox, VideoRules } from "@/app/components/strength/CompetitiveSubmitModal";
@@ -70,6 +71,71 @@ function DetailSection({ title, children }) {
       <h3 className="text-heading text-foreground">{title}</h3>
       <div className="mt-3 text-body text-muted">{children}</div>
     </section>
+  );
+}
+
+// Gold, silver and bronze medal for the placement rows of "How to earn points".
+const MEDAL_COLORS = {
+  1: { ribbon: "#B45309", face: "#FBBF24", rim: "#D97706" },
+  2: { ribbon: "#64748B", face: "#E2E8F0", rim: "#94A3B8" },
+  3: { ribbon: "#7C2D12", face: "#D97706", rim: "#9A3412" },
+};
+
+function MedalIcon({ place, size = 20 }) {
+  const c = MEDAL_COLORS[place];
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 2h4l2 6h-4z M13 2h4l-2 6h-4z" fill={c.ribbon} />
+      <circle cx="12" cy="15" r="7" fill={c.face} stroke={c.rim} strokeWidth="1.5" />
+      <text x="12" y="18.5" textAnchor="middle" fontSize="9" fontWeight="700" fill={c.ribbon}>
+        {place}
+      </text>
+    </svg>
+  );
+}
+
+// One row per reward, then the conditions in plain lines. Placement amounts come from the same
+// table the server pays from, so the page can't drift from what members actually earn.
+function PointsGuide({ challenge, runningGoal, competitive }) {
+  const rows = [
+    { label: "Join the challenge", points: JOIN_POINTS },
+    {
+      label: runningGoal ? "Log your first run" : competitive ? "Submit your video result" : "Submit your result",
+      points: SUBMIT_POINTS,
+    },
+    ...[1, 2, 3].map((place) => ({
+      label: `${["1st", "2nd", "3rd"][place - 1]} place`,
+      points: PLACEMENT_BONUS[place],
+      place,
+    })),
+  ];
+  const placeRule = runningGoal
+    ? `To win a place, you must reach the goal (${challenge.goalMiles} miles).`
+    : competitive
+      ? "To win a place, your video must pass review."
+      : null;
+  return (
+    <>
+      <ul className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface">
+        {rows.map((row) => (
+          <li key={row.label} className="flex items-center gap-3 px-4 py-3">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center">
+              {row.place ? <MedalIcon place={row.place} /> : <CheckIcon size={16} className="text-rival-red" />}
+            </span>
+            <span className="min-w-0 flex-1 text-foreground-secondary">{row.label}</span>
+            <span className="shrink-0 font-semibold text-foreground">
+              {row.points} {row.points === 1 ? "pt" : "pts"}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 space-y-1 text-meta text-muted-2">
+        <p>
+          {placeRule ? `${placeRule} ` : ""}Places are awarded when the challenge ends.
+        </p>
+        <p>Leaving the challenge removes the points you earned in it.</p>
+      </div>
+    </>
   );
 }
 
@@ -900,32 +966,8 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             </DetailSection>
           )}
 
-          <DetailSection title="Points">
-            <ul className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface">
-              {[
-                ["Join", "+1"],
-                [runningGoal ? "Log your first run" : competitive ? "Submit a video-backed result" : "Submit a photo-backed result", "+1"],
-                [
-                  runningGoal
-                    ? "Finish 1st / 2nd / 3rd and reach the goal"
-                    : competitive
-                      ? "Finish 1st / 2nd / 3rd and pass review"
-                      : "Finish 1st / 2nd / 3rd",
-                  "+15 / +10 / +5",
-                ],
-              ].map(([label, value]) => (
-                <li key={label} className="flex items-center justify-between gap-4 px-4 py-3">
-                  <span>{label}</span>
-                  <span className="shrink-0 font-semibold text-foreground">{value}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-meta text-muted-2">
-              Placement bonuses are awarded when the challenge ends
-              {runningGoal ? `, only to members who ran at least ${challenge.goalMiles} miles` : ""}
-              {competitive ? ", once an admin has reviewed and approved the video" : ""}. Leaving removes the
-              points you earned here.
-            </p>
+          <DetailSection title="How to earn points">
+            <PointsGuide challenge={challenge} runningGoal={runningGoal} competitive={competitive} />
           </DetailSection>
         </div>
 
