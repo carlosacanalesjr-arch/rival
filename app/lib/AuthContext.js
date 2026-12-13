@@ -27,6 +27,8 @@ function buildUser(session, profile) {
     isTrainer: computeIsTrainer(email),
     isBusiness: accountType === "business",
     businessName: session.user.user_metadata?.businessName || "",
+    // Seen the one-time "what Kairos means" screen (app/lib/kairosIntro.js).
+    kairosIntroSeen: Boolean(session.user.user_metadata?.kairosIntroSeen),
   };
 }
 

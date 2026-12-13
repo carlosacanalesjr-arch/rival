@@ -14,6 +14,7 @@ import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { MAX_PHOTO_BYTES as MAX_BYTES, readPhoto } from "@/app/lib/readPhoto";
 import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS } from "@/app/lib/challengePoints";
 import PhotoLightbox from "@/app/components/PhotoLightbox";
+import { ChallengeStartLine, CompletionBanner } from "@/app/components/KairosChallengeLines";
 import TrainingChallengeDetail from "@/app/components/strength/TrainingChallengeDetail";
 import CompetitiveSubmitModal, { VideoLightbox, VideoRules } from "@/app/components/strength/CompetitiveSubmitModal";
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
@@ -618,9 +619,7 @@ function RunningGoalProgress({ challenge, canEdit, onDeleteRun, onViewPhoto }) {
         />
       </div>
       {challenge.completed ? (
-        <p className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-meta font-semibold text-emerald-400">
-          <span aria-hidden>🏅</span> Goal reached: {challenge.goalMiles}-mile completion badge earned
-        </p>
+        <CompletionBanner detail={`Goal reached: ${challenge.goalMiles}-mile completion badge earned`} />
       ) : (
         <p className="mt-2 text-meta text-muted-2">{left} mi to go</p>
       )}
@@ -1114,6 +1113,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             </button>
           </div>
         )}
+        <ChallengeStartLine challenge={challenge} />
       </main>
 
       {toast && (

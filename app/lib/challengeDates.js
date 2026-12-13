@@ -57,3 +57,14 @@ export function endsInLabel(challenge, now = Date.now()) {
   const days = Math.ceil((endsAt - now) / DAY_MS);
   return days <= 1 ? "Ends today" : `Ends in ${days} days`;
 }
+
+// The day a challenge starts, for "Your moment starts …": the weekday ("Monday") for weekly
+// challenges, which always start that week, and the date ("Jan 1") for the rest.
+export function startDayLabel(challenge) {
+  if (!challenge.startDay) return challenge.startLabel || challenge.startDate || "";
+  const [y, m, d] = challenge.startDay.split("-").map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d));
+  return challenge.period === "weekly"
+    ? day.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })
+    : day.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
