@@ -18,6 +18,7 @@ from (values
   (10, '20261215000000_profile_photos.sql',            exists (select 1 from information_schema.columns
                                                          where table_schema = 'public' and table_name = 'profiles' and column_name = 'avatar_path')),
   (11, '20261216000000_notification_preferences.sql',  to_regclass('public.notification_preferences') is not null),
-  (12, '20261217000000_strength_challenges.sql',       to_regclass('public.strength_challenge_plans') is not null)
+  (12, '20261217000000_strength_challenges.sql',       to_regclass('public.strength_challenge_plans') is not null),
+  (13, '20261218000000_program_enrollments.sql',       to_regclass('public.program_enrollments') is not null)
 ) as m(n, migration, applied)
 order by n;

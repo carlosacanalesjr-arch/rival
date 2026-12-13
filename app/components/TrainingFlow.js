@@ -3,7 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePrograms } from "@/app/lib/ProgramsContext";
-import { getActiveWeeks, getDaysForWeek, getCompletedDays, getEnrollmentStatus } from "@/app/lib/programsData";
+import {
+  getActiveWeeks,
+  getDaysForWeek,
+  getCompletedDays,
+  getCompletedExercises,
+  getEnrollmentStatus,
+} from "@/app/lib/programsData";
 import { firePushNotification } from "@/app/lib/notifications";
 import ImageSlot from "@/app/components/ImageSlot";
 import { ExerciseGroup } from "@/app/components/ExerciseBreakdown";
@@ -46,6 +52,9 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey }) {
   // Includes level so different levels of the same leveled program never share an
   // image/video for the "same" week/day/exercise position once they have distinct content.
   const exerciseKeyPrefix = `${program.id}:${resolveLevelKey(program)}:${week.week}:${day.day}`;
+  const { toggleExerciseComplete } = usePrograms();
+  const completedExercises = getCompletedExercises(program, week.week, day.day);
+  const toggleExercise = (key) => toggleExerciseComplete(program.id, week.week, day.day, key);
 
   return (
     <div
@@ -123,9 +132,20 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey }) {
       </div>
       {hasBreakdown && expanded && (
         <div className="space-y-2 border-t border-border-subtle p-3">
-          <ExerciseGroup title="Warm-Up" items={content.warmup} keyPrefix={exerciseKeyPrefix} />
-          <ExerciseGroup title="Exercises" items={content.exercises} keyPrefix={exerciseKeyPrefix} />
-          <ExerciseGroup title="Cooldown" items={content.cooldown} keyPrefix={exerciseKeyPrefix} />
+          {[
+            ["Warm-Up", content.warmup],
+            ["Exercises", content.exercises],
+            ["Cooldown", content.cooldown],
+          ].map(([title, items]) => (
+            <ExerciseGroup
+              key={title}
+              title={title}
+              items={items}
+              keyPrefix={exerciseKeyPrefix}
+              completed={completedExercises}
+              onToggle={toggleExercise}
+            />
+          ))}
         </div>
       )}
     </div>
