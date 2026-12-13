@@ -53,10 +53,10 @@ import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
 import { addToBothBalances, readBalances } from "@/app/lib/server/pointsWallet";
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
 
-export const JOIN_POINTS = 1;
-export const SUBMIT_POINTS = 1;
+import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS } from "@/app/lib/challengePoints";
+
+export { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS };
 export const INVALID_PENALTY = 1;
-export const PLACEMENT_BONUS = { 1: 15, 2: 10, 3: 5 };
 const ORDINAL = { 1: "1st", 2: "2nd", 3: "3rd" };
 
 // --- identity -------------------------------------------------------------------------------
