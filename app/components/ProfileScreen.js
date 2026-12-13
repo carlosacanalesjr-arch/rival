@@ -55,6 +55,7 @@ function challengeStatus(c) {
     if (c.upcoming) return `Starts ${c.startLabel}`;
     return c.ended ? `${miles} · Ended` : miles;
   }
+  if (c.upcoming) return `Starts ${c.startLabel}`;
   // Strength training challenges: their progress (logs add up; "score" isn't a result).
   if (c.trainingProgress) return `${c.trainingProgress.label}${c.completed ? " · Completed" : ""}${c.ended ? " · Ended" : ""}`;
   if (c.myResult?.score != null) return `${c.myResult.score.toLocaleString()} ${c.unit}${c.ended ? " · Ended" : ""}`;

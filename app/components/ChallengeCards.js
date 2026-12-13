@@ -18,7 +18,7 @@ import { formatMilesProgress } from "@/app/lib/runningGoals";
 
 function whenLabel(c) {
   if (c.kind === "running-goal") return `${c.dateRange} · ${c.upcoming ? `Starts ${c.startLabel}` : endsInLabel(c)}`;
-  return endsInLabel(c);
+  return c.upcoming ? `Starts ${c.startLabel}` : endsInLabel(c);
 }
 
 function Progress({ c }) {

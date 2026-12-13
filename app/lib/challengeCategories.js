@@ -21,7 +21,7 @@ export const CHALLENGE_CATEGORIES = [
   { name: "HYROX", launched: false },
   { name: "DEKA", launched: false },
   { name: "Olympic Weightlifting", launched: false },
-  { name: "Strength", launched: false },
+  { name: "Strength", launched: true },
   // Removed for now (they're still programs). To bring one back, uncomment its line.
   // { name: "Strength & Conditioning", launched: false },
   // { name: "Pilates", launched: false },

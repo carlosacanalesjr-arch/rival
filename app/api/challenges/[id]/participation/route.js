@@ -9,7 +9,7 @@ import {
   publicParticipation,
   JOIN_POINTS,
 } from "@/app/lib/server/challengeStore";
-import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
+import { isChallengeEnded } from "@/app/lib/challengeDates";
 import { isRunningGoalJoinClosed, isRunningGoalJoinable } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
@@ -52,8 +52,10 @@ export async function POST(request, { params }) {
             { status: 409 },
           );
         }
-      } else if (!isChallengeOpen(challenge)) {
-        return Response.json({ error: "This challenge isn't open." }, { status: 409 });
+      } else if (isChallengeEnded(challenge)) {
+        // Every other challenge: joinable any time before it ends, including before it starts
+        // (results and logs open on the start day).
+        return Response.json({ error: "This challenge has ended." }, { status: 409 });
       }
 
       const joinPoints = isTrainingChallenge(challenge) ? 0 : JOIN_POINTS;

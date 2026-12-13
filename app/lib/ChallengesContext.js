@@ -6,7 +6,7 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { getInitials } from "@/app/lib/initials";
 import { authFetch } from "@/app/lib/authFetch";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
-import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
+import { isChallengeEnded, isChallengeNotStarted, isChallengeOpen } from "@/app/lib/challengeDates";
 import {
   currentRunningGoalChallenges,
   getRunningGoalChallenge,
@@ -117,10 +117,11 @@ export function ChallengesProvider({ children }) {
         participants: c.participants + (serverState.counts[c.id] || 0),
         ended: isChallengeEnded(c),
         open: isChallengeOpen(c),
-        // Running goals: signed up but the week/month hasn't started yet.
-        upcoming: runningGoal && isRunningGoalUpcoming(c),
-        // Whether Join works right now (running goals: only until they start).
-        joinable: runningGoal ? isRunningGoalJoinable(c) : isChallengeOpen(c),
+        // Hasn't started yet (running goals: the week/month; others: before their start date).
+        upcoming: runningGoal ? isRunningGoalUpcoming(c) : isChallengeNotStarted(c),
+        // Whether Join works right now (running goals: only until they start; others: any time
+        // before they end, including before they start).
+        joinable: runningGoal ? isRunningGoalJoinable(c) : !isChallengeEnded(c),
       };
     });
   }, [definitions, participations, serverState.counts, serverState.removed]);

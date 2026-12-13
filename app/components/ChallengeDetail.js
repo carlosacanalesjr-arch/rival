@@ -854,7 +854,12 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                 accent
               />
             ) : (
-              <Fact label="Ends" value={challenge.endDate} sub={endsInLabel(challenge)} accent />
+              <Fact
+                label="Ends"
+                value={challenge.endDate}
+                sub={challenge.upcoming ? `Starts ${challenge.startLabel}` : endsInLabel(challenge)}
+                accent
+              />
             )}
             <Fact label="Goal" value={challenge.goal} />
             <Fact label="Prize" value={challenge.prize} />
