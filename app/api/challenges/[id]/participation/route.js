@@ -3,12 +3,12 @@ import {
   getChallenge,
   getParticipant,
   saveParticipant,
-  addPoints,
   removeParticipant,
   clearOpenFlags,
   publicParticipation,
-  JOIN_POINTS,
+  FINISH_POINTS_MODEL,
 } from "@/app/lib/server/challengeStore";
+import { JOIN_AGREEMENT_VERSION } from "@/app/lib/challengePoints";
 import { isChallengeEnded } from "@/app/lib/challengeDates";
 import { isRunningGoalJoinClosed, isRunningGoalJoinable } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
@@ -19,7 +19,29 @@ export const dynamic = "force-dynamic";
 
 const clean = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
-// Join: +1 point (Strength training challenges: no points). Idempotent — joining again while already in returns the existing record.
+// "That table doesn't exist" (the migration hasn't been run yet).
+const isMissingTable = (error) => ["PGRST205", "42P01"].includes(error?.code);
+
+// Saves the agreement in challenge_join_agreements, as the member (row-level security: own rows
+// only). Best effort: before the migration is run, or if it fails, the join still goes through and
+// the agreement is still on the participant record.
+async function saveJoinAgreement(request, userId, challengeId, agreedAt) {
+  try {
+    const { error } = await getUserSupabase(request)
+      .from("challenge_join_agreements")
+      .insert({ user_id: userId, challenge_id: challengeId, version: JOIN_AGREEMENT_VERSION, agreed_at: agreedAt });
+    if (error && !isMissingTable(error)) console.error("Couldn't save a challenge join agreement", error);
+  } catch (err) {
+    console.error("Couldn't save a challenge join agreement", err);
+  }
+}
+
+// Join: { agreed: true, name, initials }. The member must have agreed on the join screen
+// (JoinWelcomeSheet.js: "I agree, let's go"); that's saved on the record and, once the
+// 20261219000000_challenge_join_agreements.sql migration is run, in the database too.
+// No points now: under the finish rule (challengePoints.js) they're pending until the member
+// finishes. Strength training challenges have no points at all. Idempotent — joining again while
+// already in returns the existing record.
 export async function POST(request, { params }) {
   const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in to join challenges" }, { status: 401 });
@@ -32,6 +54,9 @@ export async function POST(request, { params }) {
   }
 
   const body = (await request.json().catch(() => null)) || {};
+  if (body.agreed !== true) {
+    return Response.json({ error: "Agree to the challenge rules to join." }, { status: 400 });
+  }
 
   // Under the user's lock so a double-tapped Join can't create two records / award two points.
   return lockedResponse(() =>
@@ -58,7 +83,7 @@ export async function POST(request, { params }) {
         return Response.json({ error: "This challenge has ended." }, { status: 409 });
       }
 
-      const joinPoints = isTrainingChallenge(challenge) ? 0 : JOIN_POINTS;
+      const agreedAt = new Date().toISOString();
       const participant = {
         challengeId: challenge.id,
         userId: caller.userId,
@@ -67,14 +92,15 @@ export async function POST(request, { params }) {
         initials: clean(body.initials, 3).toUpperCase() || "?",
         joinedAt: new Date().toISOString(),
         score: null,
-        points: { join: joinPoints, submit: 0, placement: 0 },
+        points: { join: 0, submit: 0, finish: 0, placement: 0 },
+        ...(isTrainingChallenge(challenge) ? {} : { pointsModel: FINISH_POINTS_MODEL }),
+        agreedAt,
+        agreementVersion: JOIN_AGREEMENT_VERSION,
       };
       await saveParticipant(participant);
-      const { total } = joinPoints
-        ? await addPoints(caller.userId, joinPoints, { reason: "joined", challenge })
-        : { total: undefined };
+      await saveJoinAgreement(request, caller.userId, challenge.id, agreedAt);
 
-      return Response.json({ participation: publicParticipation(participant), points: total }, { status: 201 });
+      return Response.json({ participation: publicParticipation(participant) }, { status: 201 });
     }),
   );
 }

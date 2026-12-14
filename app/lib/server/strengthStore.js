@@ -27,6 +27,7 @@ import {
   recomputePlacements,
   invalidateRealResult,
   realEntryId,
+  getChallenge,
 } from "@/app/lib/server/challengeStore";
 import { withLock, withUserLock } from "@/app/lib/server/locks";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
@@ -36,7 +37,6 @@ import {
   VIDEO_BUCKET,
   VIDEO_TYPES,
   isCompetitiveStrength,
-  strengthChallenges,
   trainingProgress,
 } from "@/app/lib/strengthChallenges";
 
@@ -149,7 +149,11 @@ export const REVIEW_TOP_N = 3;
 export async function getReviewQueue() {
   const [participants, removed] = await Promise.all([getAllParticipants(), getRemovedSeedKeys()]);
   const items = [];
-  for (const challenge of strengthChallenges.filter(isCompetitiveStrength)) {
+  // Competitive challenges run monthly (ids made from the month), so find them from who joined.
+  const ids = [...new Set(participants.map((p) => p.challengeId))];
+  const competitive = ids.map(getChallenge).filter((c) => c && isCompetitiveStrength(c));
+  competitive.sort((a, b) => b.startDay.localeCompare(a.startDay) || a.title.localeCompare(b.title));
+  for (const challenge of competitive) {
     const mine = participants.filter((p) => p.challengeId === challenge.id);
     if (mine.length === 0) continue;
     const board = buildLeaderboard(challenge, mine, removed);

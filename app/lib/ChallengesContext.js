@@ -14,7 +14,12 @@ import {
   isRunningGoalUpcoming,
   nextRunningGoalChallenges,
 } from "@/app/lib/runningGoals";
-import { isTrainingChallenge, trainingProgress } from "@/app/lib/strengthChallenges";
+import {
+  currentCompetitiveStrengthChallenges,
+  getCompetitiveStrengthChallenge,
+  isTrainingChallenge,
+  trainingProgress,
+} from "@/app/lib/strengthChallenges";
 
 // Challenge definitions come from mockData.js; everything the signed-in user does with them
 // (join, submit, leave, points) is stored server-side via /api/challenges/* — see
@@ -77,11 +82,16 @@ export function ChallengesProvider({ children }) {
   // ones the member took part in (for results and badges). Recomputed when the server state
   // changes, which also picks up a new week or month.
   const definitions = useMemo(() => {
-    const current = [...currentRunningGoalChallenges(), ...nextRunningGoalChallenges()];
+    // Competitive Strength challenges run monthly the same way (this month's and next month's).
+    const current = [
+      ...currentRunningGoalChallenges(),
+      ...nextRunningGoalChallenges(),
+      ...currentCompetitiveStrengthChallenges(),
+    ];
     const known = new Set([...seedChallenges, ...current].map((c) => c.id));
     const past = Object.keys(participations)
       .filter((id) => !known.has(id))
-      .map(getRunningGoalChallenge)
+      .map((id) => getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id))
       .filter(Boolean);
     return [...seedChallenges, ...current, ...past];
   }, [participations]);
@@ -151,11 +161,13 @@ export function ChallengesProvider({ children }) {
     setVersion((v) => v + 1);
   };
 
+  // Only called from the join screen (JoinWelcomeSheet.js), once the member tapped "I agree,
+  // let's go": the server refuses a join without `agreed`.
   const joinChallenge = async (id) => {
     if (!user) return { ok: false, needsLogin: true };
     const result = await callApi(`/api/challenges/${id}/participation`, {
       method: "POST",
-      body: { name: user.firstName, initials: getInitials(user) },
+      body: { name: user.firstName, initials: getInitials(user), agreed: true },
     });
     if (result.ok) applyParticipation(id, result.participation, result.points);
     return result;

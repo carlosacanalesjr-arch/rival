@@ -5,6 +5,7 @@ import Link from "next/link";
 import { authFetch } from "@/app/lib/authFetch";
 import { linkWords, SUGGESTION_MAX_DISMISSALS } from "@/app/lib/programChallenges";
 import CategoryIcon from "@/app/components/CategoryIcon";
+import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
 
 // Programs ↔ challenges UI (rules in app/lib/programChallenges.js): the "Want to compete while you
 // train?" suggestion and the "Nice work! Log this run for your challenge?" prompt, both shown on a
@@ -99,10 +100,15 @@ function challengeWhen(c) {
   return c.upcoming ? `Starts ${c.startLabel}` : `Ends ${c.endDate}`;
 }
 
-// "Want to compete while you train? Join a running challenge." Join opens the challenge's own page
-// (its rules and the Join button), the same as joining from the Challenges tab.
+// "Want to compete while you train? Join a running challenge." Join opens the same join screen as
+// everywhere else (JoinWelcomeSheet: rules + "I agree, let's go"); once they've joined, the
+// training screen stops showing this (they're in a challenge).
 export function ChallengeSuggestionSheet({ category, challenges, onNotNow }) {
   const words = linkWords(category);
+  const [joining, setJoining] = useState(null); // the challenge whose join screen is open
+  if (joining) {
+    return <JoinWelcomeSheet challenge={joining} onClose={() => setJoining(null)} onJoined={() => setJoining(null)} />;
+  }
   return (
     <Sheet labelledBy="challenge-suggestion-title">
       <span className="flex h-10 w-10 items-center justify-center rounded-full bg-rival-red/10 text-rival-red">
@@ -119,9 +125,9 @@ export function ChallengeSuggestionSheet({ category, challenges, onNotNow }) {
               <span className="block truncate text-body font-semibold text-foreground">{c.title}</span>
               <span className="block truncate text-meta text-muted-2">{challengeWhen(c)}</span>
             </span>
-            <Link href={`/challenges/${c.id}`} className="btn btn-sm btn-primary shrink-0">
+            <button onClick={() => setJoining(c)} className="btn btn-sm btn-primary shrink-0">
               Join
-            </Link>
+            </button>
           </li>
         ))}
       </ul>

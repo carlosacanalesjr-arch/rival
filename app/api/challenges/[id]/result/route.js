@@ -9,6 +9,8 @@ import {
   publicParticipation,
   getPointsTotal,
   SUBMIT_POINTS,
+  syncFinishPoints,
+  usesFinishRule,
 } from "@/app/lib/server/challengeStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
@@ -24,8 +26,10 @@ const PHOTO_PATTERN = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/
 const MAX_PHOTO_CHARS = 1_400_000;
 const VERIFICATIONS = new Set(["confirmed", "needs_review"]);
 
-// Submit (or resubmit) a photo-backed result. The first submission earns +1; resubmitting
-// replaces the result and photo but never earns again.
+// Submit (or resubmit) a result: a photo, or a video for competitive Strength. One result per
+// member per challenge; resubmitting (until it ends) replaces it and its photo/video.
+// Points: under the finish rule, submitting is finishing, so the pending points are paid now
+// (once). Older records: the first submission earns +1, resubmitting never earns again.
 export async function POST(request, { params }) {
   const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in to submit results" }, { status: 401 });
@@ -86,20 +90,31 @@ export async function POST(request, { params }) {
       }
       const previousVideo = video && p.videoPath && p.videoPath !== video.videoPath ? p.videoPath : null;
 
-      const firstSubmission = !p.points?.submit;
+      const finishRule = usesFinishRule(p);
+      const firstSubmission = !finishRule && !p.points?.submit;
       const updated = {
         ...p,
         score,
         verification,
         detectedValue,
         submittedAt: new Date().toISOString(),
-        points: { ...p.points, submit: firstSubmission ? SUBMIT_POINTS : p.points.submit },
+        points: finishRule ? p.points : { ...p.points, submit: firstSubmission ? SUBMIT_POINTS : p.points.submit },
         // A new video needs a new review.
         ...(video ? { ...video, reviewStatus: null, reviewedBy: null, reviewedAt: null } : {}),
       };
       await saveParticipant(updated);
       if (previousVideo) {
         getUserSupabase(request).storage.from(VIDEO_BUCKET).remove([previousVideo]).catch(() => {});
+      }
+
+      if (finishRule) {
+        const finish = await syncFinishPoints(challenge, updated);
+        return Response.json({
+          participation: publicParticipation(finish.participant),
+          points: finish.total ?? (await getPointsTotal(caller.userId)),
+          earned: Math.max(0, finish.delta),
+          finished: finish.delta > 0,
+        });
       }
 
       const total = firstSubmission

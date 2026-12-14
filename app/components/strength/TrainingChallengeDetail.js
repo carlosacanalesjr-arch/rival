@@ -12,6 +12,7 @@ import { endsInLabel } from "@/app/lib/challengeDates";
 import { challengeToday, formatRunDay } from "@/app/lib/runningGoals";
 import { formatLogValue, logPrompt } from "@/app/lib/strengthChallenges";
 import { useStrengthPlan } from "@/app/lib/strengthClient";
+import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
 
 // The detail page for a Strength training challenge (app/lib/strengthChallenges.js): personal, no
 // points and no leaderboard. Members follow the plan, log their number with a photo, and earn a
@@ -256,14 +257,13 @@ function LeaveModal({ onCancel, onLeave }) {
 export default function TrainingChallengeDetail({ challenge, openLog = false }) {
   const router = useRouter();
   const { user } = useAuth();
-  const { loaded, joinChallenge, leaveChallenge, logTraining, deleteTrainingLog } = useChallenges();
+  const { loaded, leaveChallenge, logTraining, deleteTrainingLog } = useChallenges();
   const { plan, loading: planLoading } = useStrengthPlan(challenge);
   const [showLog, setShowLog] = useState(openLog);
   const [showLeave, setShowLeave] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState(null);
   const [toast, setToast] = useState(null);
-  const [joinError, setJoinError] = useState(null);
-  const [joining, setJoining] = useState(false);
+  const [showJoin, setShowJoin] = useState(false);
 
   const showToast = (text) => {
     setToast(text);
@@ -274,14 +274,10 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
   const logs = challenge.myResult?.logs || [];
   const target = challenge.target;
 
-  const handleJoin = async () => {
+  // Join opens the join screen (JoinWelcomeSheet); "I agree, let's go" there is what joins.
+  const handleJoin = () => {
     if (!user) return router.push("/login");
-    setJoining(true);
-    setJoinError(null);
-    const result = await joinChallenge(challenge.id);
-    setJoining(false);
-    if (result.ok) showToast("Joined");
-    else setJoinError(result.error);
+    setShowJoin(true);
   };
 
   const handleSave = async (entry) => {
@@ -432,6 +428,12 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
             </Section>
           )}
 
+          <Section title="How to earn points">
+            <p className="rounded-2xl border border-border-subtle bg-surface px-4 py-3 text-foreground-secondary">
+              Personal challenge — earn a badge, no points.
+            </p>
+          </Section>
+
           <Section title="Rules">
             <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
               <li>
@@ -488,17 +490,10 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
           </div>
         ) : (
           <>
-            {joinError && (
-              <p className="mb-2 flex items-center justify-center gap-1 text-center text-meta text-rival-red">
-                <AlertIcon size={12} /> {joinError}
-              </p>
-            )}
-            <button onClick={handleJoin} disabled={joining || !challenge.joinable} className="btn btn-primary w-full">
+            <button onClick={handleJoin} disabled={!challenge.joinable} className="btn btn-primary w-full">
               {!user
                 ? "Sign In to Join"
-                : joining
-                  ? "Joining…"
-                  : !challenge.joinable
+                : !challenge.joinable
                     ? "Joining Closed"
                     : challenge.upcoming
                       ? `Join · Starts ${challenge.startLabel}`
@@ -510,6 +505,16 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
 
       {showLog && challenge.joined && challenge.open && (
         <LogModal challenge={challenge} onClose={() => setShowLog(false)} onSave={handleSave} />
+      )}
+      {showJoin && !challenge.joined && (
+        <JoinWelcomeSheet
+          challenge={challenge}
+          onClose={() => setShowJoin(false)}
+          onJoined={() => {
+            setShowJoin(false);
+            showToast("Joined");
+          }}
+        />
       )}
       {showLeave && <LeaveModal onCancel={() => setShowLeave(false)} onLeave={handleLeave} />}
       {lightboxUrl && <PhotoLightbox photoUrl={lightboxUrl} onClose={() => setLightboxUrl(null)} />}
