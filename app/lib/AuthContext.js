@@ -29,6 +29,11 @@ function buildUser(session, profile) {
     businessName: session.user.user_metadata?.businessName || "",
     // Seen the one-time "what Kairos means" screen (app/lib/kairosIntro.js).
     kairosIntroSeen: Boolean(session.user.user_metadata?.kairosIntroSeen),
+    // Used by the Cardio Converter to pick male/female ratios (see
+    // supabase/sql/002_profiles_sex.sql) — null until the athlete sets it in Settings, or for
+    // anyone who signed up before this field existed. user_metadata is the fallback for the
+    // brief window right after signup, before the profiles row has been created/replicated.
+    sex: profile?.sex || session.user.user_metadata?.sex || null,
   };
 }
 

@@ -29,6 +29,10 @@ export default function AthleteSignupScreen() {
   });
   const [sport, setSport] = useState("");
   const [skillLevel, setSkillLevel] = useState("");
+  // Optional — only used by the Cardio Converter to pick male/female ratios (see
+  // supabase/sql/002_profiles_sex.sql). Left unset, the converter shows both M/F columns
+  // instead of guessing. Not in REQUIRED_FIELDS below on purpose.
+  const [sex, setSex] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [agreements, setAgreements] = useState({});
   const [error, setError] = useState("");
@@ -57,6 +61,7 @@ export default function AthleteSignupScreen() {
         homeGym: form.homeGym.trim() || null,
         primarySport: sport,
         skillLevel,
+        sex: sex ? sex.toLowerCase() : null,
       });
       // Saved with the IP and time by the database. If this fails the account still exists, and
       // AgreementGate asks for acceptance again at first login, so it isn't worth blocking on.
@@ -154,6 +159,10 @@ export default function AthleteSignupScreen() {
 
           <Field label="Skill level">
             <ChipGroup options={SKILL_LEVELS} value={skillLevel} onChange={setSkillLevel} />
+          </Field>
+
+          <Field label="Sex (optional)">
+            <ChipGroup options={["Male", "Female"]} value={sex} onChange={setSex} />
           </Field>
 
           <Field label="Home gym (optional)">
