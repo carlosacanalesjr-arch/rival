@@ -7,9 +7,12 @@ import {
   buildLeaderboard,
   finalizeEndedChallenges,
   isFinalized,
+  placementsPayableAt,
   PLACEMENT_BONUS,
 } from "@/app/lib/server/challengeStore";
+import { isChallengeEnded } from "@/app/lib/challengeDates";
 import { signVideoUrls } from "@/app/lib/server/strengthStore";
+import { processDisputes } from "@/app/lib/server/disputeStore";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +44,7 @@ export async function GET(request, { params }) {
   // Strength training challenges are personal: no leaderboard.
   if (isTrainingChallenge(challenge)) return Response.json({ error: "This challenge has no leaderboard." }, { status: 404 });
 
+  await processDisputes();
   await finalizeEndedChallenges();
   const [participants, removed, finalized] = await Promise.all([
     getAllParticipants(),
@@ -51,6 +55,7 @@ export async function GET(request, { params }) {
   if (!joined) return Response.json({ error: "Join this challenge to see the leaderboard." }, { status: 403 });
 
   const board = buildLeaderboard(challenge, participants, removed);
+  const ended = isChallengeEnded(challenge);
   const [avatars, videos] = await Promise.all([
     avatarsByUser(request, board.filter((e) => e.userId).map((e) => e.userId)),
     // Strength competitive: signed links to the result videos, made as the caller.
@@ -65,7 +70,9 @@ export async function GET(request, { params }) {
       avatarUrl: (userId && avatars.get(userId)) || null,
       isSelf: userId === caller.userId,
       bonus: finalized && bonusEligible ? PLACEMENT_BONUS[e.rank] || 0 : 0,
+      // Ended but not final yet (dispute window, or a dispute/appeal still open): what it would pay.
+      pendingBonus: !finalized && ended && bonusEligible ? PLACEMENT_BONUS[e.rank] || 0 : 0,
     })
   );
-  return Response.json({ finalized, entries });
+  return Response.json({ finalized, entries, payableAt: ended && !finalized ? placementsPayableAt(challenge) : null });
 }

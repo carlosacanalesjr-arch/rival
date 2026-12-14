@@ -94,6 +94,14 @@ export default function NotificationsScreen() {
                   {n.action.log ? n.action.label || "Log it" : "View challenge"}
                 </Link>
               )}
+              {n.action?.type === "open_judging" && (
+                <Link
+                  href="/judging"
+                  className="mt-2 inline-flex min-h-9 items-center rounded-full border border-border-subtle px-3 text-xs font-semibold text-foreground"
+                >
+                  Judge it
+                </Link>
+              )}
               {n.action?.type === "open_challenges" && (
                 <Link
                   href="/challenges"

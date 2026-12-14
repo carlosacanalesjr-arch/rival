@@ -5,6 +5,8 @@ import { supabase } from "@/app/lib/supabase";
 import {
   NOTIFICATION_PREFS_TABLE,
   NOTIFICATION_PREF_COLUMNS,
+  NOTIFICATION_PREF_BASE_COLUMNS,
+  isMissingColumnError,
   NOTIFICATION_PREF_DEFAULTS,
   NOTIFICATION_PREF_OPTIONS,
   prefsFromRow,
@@ -38,15 +40,19 @@ export default function NotificationSettingsSection({ user }) {
   const [error, setError] = useState("");
   // The table doesn't exist until its SQL is run: hide the section until then.
   const [unavailable, setUnavailable] = useState(false);
+  // Settings whose column a later migration adds, hidden until it's run.
+  const [missingLater, setMissingLater] = useState(false);
+  const options = NOTIFICATION_PREF_OPTIONS.filter((o) => !(missingLater && o.addedLater));
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data, error: fetchError } = await supabase
-        .from(NOTIFICATION_PREFS_TABLE)
-        .select(NOTIFICATION_PREF_COLUMNS)
-        .eq("user_id", user.id)
-        .maybeSingle();
+      const read = (columns) => supabase.from(NOTIFICATION_PREFS_TABLE).select(columns).eq("user_id", user.id).maybeSingle();
+      let { data, error: fetchError } = await read(NOTIFICATION_PREF_COLUMNS);
+      if (isMissingColumnError(fetchError)) {
+        ({ data, error: fetchError } = await read(NOTIFICATION_PREF_BASE_COLUMNS));
+        if (!cancelled) setMissingLater(true);
+      }
       if (cancelled) return;
       if (isMissingTableError(fetchError)) {
         setUnavailable(true);
@@ -69,9 +75,9 @@ export default function NotificationSettingsSection({ user }) {
     setPrefs(next);
     setError("");
     setSavingKey(option.key);
-    // Save both columns, so the row always matches what's on screen.
+    // Save every shown column, so the row always matches what's on screen.
     const row = { user_id: user.id, updated_at: new Date().toISOString() };
-    for (const o of NOTIFICATION_PREF_OPTIONS) row[o.column] = next[o.key];
+    for (const o of options) row[o.column] = next[o.key];
     const { error: saveError } = await supabase.from(NOTIFICATION_PREFS_TABLE).upsert(row, { onConflict: "user_id" });
     if (saveError) {
       console.error("Failed to save notification settings:", saveError);
@@ -87,7 +93,7 @@ export default function NotificationSettingsSection({ user }) {
       <h2 className="text-lg font-extrabold text-foreground">Notifications</h2>
       <p className="mt-1 text-sm text-muted-2">Choose which reminders you get.</p>
       <ul className="mt-4 space-y-4">
-        {NOTIFICATION_PREF_OPTIONS.map((option) => (
+        {options.map((option) => (
           <li key={option.key} className="flex items-start justify-between gap-4">
             <div className="min-w-0">
               <p className="text-sm font-bold text-foreground">{option.label}</p>

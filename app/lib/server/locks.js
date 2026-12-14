@@ -5,8 +5,9 @@
 // SET key token NX PX ttl acquires; a compare-and-delete Lua script releases, so a request whose
 // lock already expired can never delete a lock someone else now holds. The TTL bounds how long a
 // crashed request can block others. Lock order, to stay deadlock-free:
-//   flag:<key>  →  placements:<challengeId>  →  user:<id>
-// (an admin review holds the flag lock while invalidating a user and re-ranking placements).
+//   dispute:<challengeId>  →  flag:<key>  →  placements:<challengeId>  →  user:<id>
+// (an admin review holds the flag lock while invalidating a user and re-ranking placements; a
+// dispute holds its challenge's dispute lock while applying its outcome).
 // Nothing acquires a lock that appears to its left while holding one to its right — e.g. leaving
 // clears the result's flags only after releasing the user lock.
 import { getRedis } from "@/app/lib/kv";

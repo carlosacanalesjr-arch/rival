@@ -253,7 +253,7 @@ function CategoryComingSoon({ category }) {
 
 export default function ChallengesScreen() {
   const router = useRouter();
-  const { challenges, points } = useChallenges();
+  const { challenges, points, judgingCount } = useChallenges();
   const { user } = useAuth();
   const isTrainer = Boolean(user?.isTrainer);
 
@@ -313,6 +313,18 @@ export default function ChallengesScreen() {
             )}
           </div>
           <p className="mt-2 text-body text-muted">Join a challenge and climb the leaderboard.</p>
+          {judgingCount > 0 && (
+            // Disputes this member was picked to judge (app/judging).
+            <button
+              onClick={() => router.push("/judging")}
+              className="mt-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-left"
+            >
+              <span className="text-meta font-semibold text-amber-400">
+                You&apos;ve been picked to judge {judgingCount === 1 ? "a disputed result" : `${judgingCount} disputed results`}.
+              </span>
+              <span className="shrink-0 text-meta font-bold text-foreground">Judge</span>
+            </button>
+          )}
         </div>
 
         <div className="px-4 pt-6 empty:hidden">

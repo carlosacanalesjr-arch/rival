@@ -11,6 +11,7 @@ import {
 } from "@/app/lib/server/challengeStore";
 import { getNotificationPrefs } from "@/app/lib/server/notificationPrefs";
 import { sendDueProgramLogReminders } from "@/app/lib/server/programChallengeStore";
+import { deliverDisputeNotices, openJudgingCount, processDisputes } from "@/app/lib/server/disputeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,9 @@ export const dynamic = "force-dynamic";
 // reminders, including "log the program workout you checked off today"), skipping any the caller
 // turned off in Settings.
 export async function GET(request) {
+  // Disputes first (replace late judges, make votes final), so a challenge whose last dispute just
+  // closed can be finalized in the same call.
+  await processDisputes();
   await finalizeEndedChallenges();
 
   const caller = await getVerifiedUser(request);
@@ -49,9 +53,16 @@ export async function GET(request) {
       const covered = await sendDueProgramLogReminders(caller.userId, records, { isAdmin: caller.isAdmin });
       await sendDueDailyReminders(caller.userId, records.filter((p) => !covered.has(p.challengeId)));
     }
-    const [{ lifetime, spendable }, unread] = await Promise.all([getBalances(caller.userId), getUnreadCount(caller.userId)]);
+    // Dispute notices queued for the caller, if their "Disputes and judging" setting is on.
+    await deliverDisputeNotices(caller.userId, prefs).catch((err) => console.error("Couldn't deliver dispute notices", err));
+    const [{ lifetime, spendable }, unread, judging] = await Promise.all([
+      getBalances(caller.userId),
+      getUnreadCount(caller.userId),
+      openJudgingCount(caller.userId).catch(() => 0),
+    ]);
     // `points` is the lifetime total (leaderboards, badges); `spendable` is what the Shop can spend.
-    me = { participations, points: lifetime, spendable, unread };
+    // `judging`: disputes the caller was picked to judge and hasn't voted on yet.
+    me = { participations, points: lifetime, spendable, unread, judging };
   }
 
   return Response.json({ counts, removed: removed || [], me });
