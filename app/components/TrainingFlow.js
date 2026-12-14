@@ -35,6 +35,7 @@ import {
 } from "@/app/components/ProgramChallengeLink";
 import { useCardioLog } from "@/app/lib/CardioLogContext";
 import CardioConverterSheet from "@/app/components/CardioConverterSheet";
+import { useCardioConversions } from "@/app/lib/CardioConversionsContext";
 
 function BackIcon() {
   return (
@@ -176,7 +177,7 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExer
               keyPrefix={exerciseKeyPrefix}
               completed={completedExercises}
               onToggle={toggleExercise}
-              onSwap={makeOnSwap(title)}
+              onSwap={onSwapExercise ? makeOnSwap(title) : undefined}
             />
           ))}
         </div>
@@ -260,6 +261,9 @@ export default function TrainingFlow({ id, justStarted = false }) {
   // per-exercise Swap request: { programId, week, day, section, item, index, cardioName,
   // parsedAmount } — see makeOnSwap in DayRow above.
   const [converterRequest, setConverterRequest] = useState(null);
+  // The converter (header icon and Swap buttons) only shows once its table exists and has rows
+  // (20261222000000_cardio_converter.sql).
+  const { available: converterAvailable } = useCardioConversions();
 
   const weeks = program ? getActiveWeeks(program) : [];
   const status = program ? getEnrollmentStatus(program) : "not-enrolled";
@@ -447,13 +451,15 @@ export default function TrainingFlow({ id, justStarted = false }) {
           <BackIcon />
         </button>
         <h1 className="min-w-0 flex-1 truncate text-base font-bold text-foreground">{program.title}</h1>
-        <button
-          onClick={() => setConverterRequest({ blank: true })}
-          aria-label="Cardio Converter"
-          className="shrink-0 text-muted-2 hover:text-foreground"
-        >
-          <SwapHeaderIcon />
-        </button>
+        {converterAvailable && (
+          <button
+            onClick={() => setConverterRequest({ blank: true })}
+            aria-label="Cardio Converter"
+            className="shrink-0 text-muted-2 hover:text-foreground"
+          >
+            <SwapHeaderIcon />
+          </button>
+        )}
         <button
           onClick={() => router.push(`/programs/${id}`)}
           className="shrink-0 text-xs font-semibold text-rival-red"
@@ -513,7 +519,7 @@ export default function TrainingFlow({ id, justStarted = false }) {
         className="no-scrollbar flex flex-1 snap-x snap-mandatory overflow-x-auto"
       >
         {weeks.map((w) => (
-          <WeekPanel key={w.week} program={program} week={w} onDayToggle={handleDayToggle} onSwapExercise={setConverterRequest} />
+          <WeekPanel key={w.week} program={program} week={w} onDayToggle={handleDayToggle} onSwapExercise={converterAvailable ? setConverterRequest : null} />
         ))}
       </main>
 

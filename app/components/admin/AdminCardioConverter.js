@@ -152,7 +152,7 @@ function ExerciseRow({ row, onSave, onToggleActive }) {
 }
 
 // Trainer-only editor for the cardio_conversions ratio table (see
-// supabase/sql/001_cardio_conversions.sql). Real enforcement is server-side RLS
+// supabase/migrations/20261222000000_cardio_converter.sql). Real enforcement is server-side RLS
 // (is_trainer()) — this page is reachable only because AdminLayout already redirects
 // non-trainers away from everything under /admin, same as every other admin screen.
 export default function AdminCardioConverter() {
@@ -172,7 +172,13 @@ export default function AdminCardioConverter() {
       .select("*")
       .order("name", { ascending: true })
       .order("unit", { ascending: true });
-    if (error) setLoadError(error.message);
+    if (error) {
+      setLoadError(
+        ["PGRST205", "42P01"].includes(error.code)
+          ? "Run supabase/migrations/20261222000000_cardio_converter.sql in the Supabase SQL Editor first."
+          : error.message
+      );
+    }
     else {
       setRows(data || []);
       setLoadError(null);

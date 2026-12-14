@@ -30,7 +30,7 @@ export default function AthleteSignupScreen() {
   const [sport, setSport] = useState("");
   const [skillLevel, setSkillLevel] = useState("");
   // Optional — only used by the Cardio Converter to pick male/female ratios (see
-  // supabase/sql/002_profiles_sex.sql). Left unset, the converter shows both M/F columns
+  // supabase/migrations/20261222000000_cardio_converter.sql). Left unset, the converter shows both M/F columns
   // instead of guessing. Not in REQUIRED_FIELDS below on purpose.
   const [sex, setSex] = useState("");
   const [showPassword, setShowPassword] = useState(false);

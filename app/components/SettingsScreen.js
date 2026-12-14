@@ -12,6 +12,7 @@ import NotificationSettingsSection from "@/app/components/NotificationSettingsSe
 import { Field, ChipGroup } from "@/app/components/authFormKit";
 import { PRIMARY_SPORT_OPTIONS, SKILL_LEVEL_OPTIONS } from "@/app/lib/sportOptions";
 import { KAIROS_COPY } from "@/app/lib/kairosCopy";
+import { isMissingColumnError } from "@/app/lib/notificationPrefs";
 
 const THEME_OPTIONS = [
   { value: "system", label: "System" },
@@ -63,8 +64,10 @@ export default function SettingsScreen() {
   const [primarySport, setPrimarySport] = useState("");
   const [skillLevel, setSkillLevel] = useState("");
   // Used by the Cardio Converter to pick male/female ratios (see
-  // supabase/sql/002_profiles_sex.sql) — "" means not set, shown as both M/F there.
+  // supabase/migrations/20261222000000_cardio_converter.sql) — "" means not set, shown as both M/F there.
   const [sex, setSex] = useState("");
+  // profiles.sex comes with 20261222000000_cardio_converter.sql: hidden until it's run.
+  const [sexAvailable, setSexAvailable] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
@@ -75,10 +78,12 @@ export default function SettingsScreen() {
     if (!user || user.isBusiness) return;
     let cancelled = false;
     (async () => {
-      const [{ data, error: fetchError }, { data: authData }] = await Promise.all([
-        supabase.from("profiles").select("sport_interests, sex").eq("id", user.id).single(),
-        supabase.auth.getUser(),
-      ]);
+      const read = (columns) => supabase.from("profiles").select(columns).eq("id", user.id).single();
+      let [{ data, error: fetchError }, { data: authData }] = await Promise.all([read("sport_interests, sex"), supabase.auth.getUser()]);
+      if (isMissingColumnError(fetchError)) {
+        ({ data, error: fetchError } = await read("sport_interests"));
+        if (!cancelled) setSexAvailable(false);
+      }
       if (cancelled) return;
       if (fetchError) {
         // TODO: non-blocking until the Supabase schema-cache bug (profiles.sport_interests
@@ -114,11 +119,11 @@ export default function SettingsScreen() {
     // once that's fixed.
     const { error: updateError } = await supabase
       .from("profiles")
-      .update({ sport_interests: selected, sex: sex ? sex.toLowerCase() : null })
+      .update(sexAvailable ? { sport_interests: selected, sex: sex ? sex.toLowerCase() : null } : { sport_interests: selected })
       .eq("id", user.id);
     if (updateError) {
       // Same non-blocking treatment as sport_interests above — if this is a fresh
-      // `alter table profiles add column sex` (see supabase/sql/002_profiles_sex.sql),
+      // `alter table profiles add column sex` (see supabase/migrations/20261222000000_cardio_converter.sql),
       // PostgREST's schema cache may need a moment (or a manual "Reload schema" in the
       // Supabase dashboard) before it recognizes the new column.
       console.error("Failed to save sport_interests/sex:", updateError);
@@ -175,10 +180,12 @@ export default function SettingsScreen() {
               <Field label="Skill level">
                 <ChipGroup options={SKILL_LEVEL_OPTIONS} value={skillLevel} onChange={setSkillLevel} />
               </Field>
-              <Field label="Sex">
-                <ChipGroup options={["Male", "Female"]} value={sex} onChange={setSex} />
-                <p className="mt-1.5 text-[11px] text-muted-2">Used by the Cardio Converter to pick ratios.</p>
-              </Field>
+              {sexAvailable && (
+                <Field label="Sex">
+                  <ChipGroup options={["Male", "Female"]} value={sex} onChange={setSex} />
+                  <p className="mt-1.5 text-[11px] text-muted-2">Used by the Cardio Converter to pick ratios.</p>
+                </Field>
+              )}
             </div>
 
             <h2 className="mt-8 text-lg font-extrabold text-foreground">Sport Interests</h2>

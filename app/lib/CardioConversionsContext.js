@@ -5,7 +5,7 @@ import { supabase } from "@/app/lib/supabase";
 
 const CardioConversionsContext = createContext(null);
 
-// Real Supabase-backed data (see supabase/sql/001_cardio_conversions.sql) — unlike most of
+// Real Supabase-backed data (supabase/migrations/20261222000000_cardio_converter.sql) — unlike most of
 // this app's state, this isn't mock/localStorage, since the whole point is one shared ratio
 // table every athlete and trainer sees the same version of. Athlete-facing surfaces only ever
 // see `exercises` (active rows); the admin editor manages its own fetch of inactive rows too
@@ -14,6 +14,8 @@ export function CardioConversionsProvider({ children }) {
   const [exercises, setExercises] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // False until the migration is run (the table doesn't exist): the converter stays hidden.
+  const [available, setAvailable] = useState(false);
 
   // No synchronous setLoading(true) here on purpose — the initial `loading` state already
   // starts true, and setting it again as this function's first statement (before the
@@ -28,10 +30,13 @@ export function CardioConversionsProvider({ children }) {
       .order("name", { ascending: true })
       .order("unit", { ascending: true });
     if (fetchError) {
+      if (!["PGRST205", "42P01"].includes(fetchError.code)) console.error("Couldn't load cardio conversions", fetchError);
       setError(fetchError.message);
+      setAvailable(false);
     } else {
       setExercises(data || []);
       setError(null);
+      setAvailable((data || []).length > 0);
     }
     setLoading(false);
   }, []);
@@ -43,7 +48,7 @@ export function CardioConversionsProvider({ children }) {
   }, [refresh]);
 
   return (
-    <CardioConversionsContext.Provider value={{ exercises, loading, error, refresh }}>
+    <CardioConversionsContext.Provider value={{ exercises, loading, error, available, refresh }}>
       {children}
     </CardioConversionsContext.Provider>
   );
