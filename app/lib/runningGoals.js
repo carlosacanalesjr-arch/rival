@@ -85,6 +85,12 @@ export const MAX_RUNS_PER_CHALLENGE = 200;
 // the member has joined whose window includes the session's day (e.g. this week's and this month's
 // Row). Deleting it takes it off all of them.
 
+// ONE TIER PER ACTIVITY PER PERIOD: a member can be in only one weekly challenge and one monthly
+// challenge of each sport for the same week / month (e.g. one of the weekly 20/30/40/50-mile Runs).
+// Different sports go together freely (weekly Run + weekly Row + weekly Bike). Before it starts,
+// they can switch to another tier (pending points move over); once it starts, no switching.
+// Enforced by the server when joining (app/api/challenges/[id]/participation).
+
 // Running's numbers under their original names.
 export const WEEKLY_GOAL_MILES = GOAL_SPORTS.run.weekly;
 export const MONTHLY_GOAL_MILES = GOAL_SPORTS.run.monthly;
@@ -312,6 +318,20 @@ export function nextRunningGoalChallenges(now = Date.now(), sports) {
   const today = zonedDate(now);
   const [y, m] = today.m === 12 ? [today.y + 1, 1] : [today.y, today.m + 1];
   return periodSet(addDays(weekStart(today), 7), y, m, sports);
+}
+
+// The other tiers of the same sport, period type and week/month: the challenges a member in
+// `challenge` can't also join.
+export function sameSlotChallengeIds(challenge) {
+  if (challenge?.kind !== "running-goal") return [];
+  const sport = GOAL_SPORTS[challenge.sport || "run"];
+  if (!sport) return [];
+  const weekly = challenge.period === "weekly";
+  const tiers = weekly ? sport.weekly : sport.monthly;
+  const slot = weekly ? challenge.startDay : challenge.startDay.slice(0, 7);
+  return tiers
+    .map((amount) => `${challenge.sport || "run"}-${weekly ? "week" : "month"}-${amount}-${slot}`)
+    .filter((id) => id !== challenge.id);
 }
 
 // Can members join this goal challenge now? From the previous period's start until its own.

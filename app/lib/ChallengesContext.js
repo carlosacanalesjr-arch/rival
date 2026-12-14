@@ -37,7 +37,7 @@ async function callApi(url, { method = "GET", body } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, error: data.error || "Something went wrong. Try again." };
+    if (!res.ok) return { ...data, ok: false, error: data.error || "Something went wrong. Try again." };
     return { ok: true, ...data };
   } catch (err) {
     console.error(err);
@@ -163,13 +163,25 @@ export function ChallengesProvider({ children }) {
 
   // Only called from the join screen (JoinWelcomeSheet.js), once the member tapped "I agree,
   // let's go": the server refuses a join without `agreed`.
-  const joinChallenge = async (id, source = null) => {
+  // `switchFrom`: the id of another tier of the same sport and week/month to move out of (one tier
+  // per activity per period, runningGoals.js). Without it, joining a second tier comes back with
+  // `tierConflict` for the app to ask "Switch to this one instead?".
+  const joinChallenge = async (id, source = null, switchFrom = null) => {
     if (!user) return { ok: false, needsLogin: true };
     const result = await callApi(`/api/challenges/${id}/participation`, {
       method: "POST",
-      body: { name: user.firstName, initials: getInitials(user), agreed: true, ...(source ? { source } : {}) },
+      body: {
+        name: user.firstName,
+        initials: getInitials(user),
+        agreed: true,
+        ...(source ? { source } : {}),
+        ...(switchFrom ? { switchFrom } : {}),
+      },
     });
-    if (result.ok) applyParticipation(id, result.participation, result.points);
+    if (result.ok) {
+      if (result.switchedFrom) applyParticipation(result.switchedFrom, null, result.points);
+      applyParticipation(id, result.participation, result.points);
+    }
     return result;
   };
 

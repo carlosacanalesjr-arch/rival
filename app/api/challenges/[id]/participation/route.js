@@ -3,6 +3,8 @@ import {
   getChallenge,
   getParticipant,
   saveParticipant,
+  deleteParticipantRecord,
+  participantKey,
   removeParticipant,
   clearOpenFlags,
   publicParticipation,
@@ -10,7 +12,8 @@ import {
 } from "@/app/lib/server/challengeStore";
 import { JOIN_AGREEMENT_VERSION } from "@/app/lib/challengePoints";
 import { isChallengeEnded } from "@/app/lib/challengeDates";
-import { isRunningGoalJoinClosed, isRunningGoalJoinable } from "@/app/lib/runningGoals";
+import { goalSport, isRunningGoalJoinClosed, isRunningGoalJoinable, sameSlotChallengeIds } from "@/app/lib/runningGoals";
+import { getRedis, PARTICIPANTS_KEY } from "@/app/lib/kv";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { isTrainingChallenge, VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
@@ -19,6 +22,8 @@ import { linkedProgram, recordSuggestionEvent } from "@/app/lib/server/programCh
 import { linkedChallengeCategory } from "@/app/lib/programChallenges";
 
 export const dynamic = "force-dynamic";
+
+const participantPointsZero = () => ({ join: 0, submit: 0, finish: 0, placement: 0 });
 
 const clean = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -43,7 +48,13 @@ async function saveJoinAgreement(request, userId, challengeId, agreedAt, source 
   }
 }
 
-// Join: { agreed: true, name, initials }. The member must have agreed on the join screen
+// Join: { agreed: true, name, initials, switchFrom? }.
+// One tier per activity per period (runningGoals.js): if the member is already in another tier of
+// the same sport's week/month, joining is refused with `tierConflict` ({ challengeId, title,
+// canSwitch }), and the app asks "Switch to this one instead?". Sending `switchFrom` with that
+// challenge's id moves them: allowed only before it starts and with nothing logged; their record
+// (and any points on it) moves to this challenge. Checked here under the member's lock, so a
+// double tap or a second device can't get them into two tiers. The member must have agreed on the join screen
 // (JoinWelcomeSheet.js: "I agree, let's go"); that's saved on the record and, once the
 // 20261219000000_challenge_join_agreements.sql migration is run, in the database too.
 // No points now: under the finish rule (challengePoints.js) they're pending until the member
@@ -97,6 +108,34 @@ export async function POST(request, { params }) {
         return Response.json({ error: "This challenge has ended." }, { status: 409 });
       }
 
+      // One tier per sport per week/month.
+      let switchingFrom = null;
+      const siblingIds = sameSlotChallengeIds(challenge);
+      if (siblingIds.length) {
+        const records = await getRedis().hmget(PARTICIPANTS_KEY, ...siblingIds.map((id) => participantKey(id, caller.userId)));
+        const other = siblingIds.map((id) => records?.[participantKey(id, caller.userId)]).find(Boolean) || null;
+        if (other) {
+          const otherChallenge = getChallenge(other.challengeId);
+          const started = !otherChallenge || Date.now() >= otherChallenge.startsAt;
+          const canSwitch = !started && !other.disqualified && !(other.runs?.length > 0);
+          if (body.switchFrom === other.challengeId && canSwitch) {
+            switchingFrom = other;
+          } else {
+            const sport = goalSport(challenge);
+            const title = otherChallenge?.title || "another tier";
+            return Response.json(
+              {
+                error: canSwitch
+                  ? `You're already in the ${title}. Switch to this one instead?`
+                  : `You're already in the ${title}. You can be in one ${challenge.period} ${sport?.name || ""} challenge at a time, and it can't be switched once it starts.`,
+                tierConflict: { challengeId: other.challengeId, title, canSwitch },
+              },
+              { status: 409 },
+            );
+          }
+        }
+      }
+
       const agreedAt = new Date().toISOString();
       const participant = {
         challengeId: challenge.id,
@@ -111,7 +150,21 @@ export async function POST(request, { params }) {
         agreedAt,
         agreementVersion: JOIN_AGREEMENT_VERSION,
         ...(source ? { joinSource: source.type, joinProgramId: source.programId } : {}),
+        // Switching tiers: keeps when they joined, where they joined from, and any points on the
+        // old record (pending points are worked out from the record, so they move with it).
+        ...(switchingFrom
+          ? {
+              joinedAt: switchingFrom.joinedAt,
+              points: switchingFrom.points || participantPointsZero(),
+              pointsModel: switchingFrom.pointsModel ?? FINISH_POINTS_MODEL,
+              ...(switchingFrom.joinSource && !source
+                ? { joinSource: switchingFrom.joinSource, joinProgramId: switchingFrom.joinProgramId }
+                : {}),
+              switchedFrom: switchingFrom.challengeId,
+            }
+          : {}),
       };
+      if (switchingFrom) await deleteParticipantRecord(switchingFrom.challengeId, caller.userId);
       await saveParticipant(participant);
       await saveJoinAgreement(request, caller.userId, challenge.id, agreedAt, source);
       if (source) {
@@ -123,7 +176,13 @@ export async function POST(request, { params }) {
         });
       }
 
-      return Response.json({ participation: publicParticipation(participant) }, { status: 201 });
+      return Response.json(
+        {
+          participation: publicParticipation(participant),
+          ...(switchingFrom ? { switchedFrom: switchingFrom.challengeId } : {}),
+        },
+        { status: 201 },
+      );
     }),
   );
 }

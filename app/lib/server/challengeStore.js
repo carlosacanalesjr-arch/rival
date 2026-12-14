@@ -144,7 +144,11 @@ export async function syncFinishPoints(challenge, p) {
   if (delta === 0) return { participant: p, delta: 0 };
   const updated = { ...p, points: { ...p.points, finish: desired }, finishedAt: desired ? p.finishedAt || new Date().toISOString() : null };
   await saveParticipant(updated);
-  const { total } = await addPoints(p.userId, delta, { reason: delta > 0 ? "finished_challenge" : "unfinished_challenge", challenge });
+  const { total } = await addPoints(p.userId, delta, {
+    reason: delta > 0 ? "finished_challenge" : "unfinished_challenge",
+    challenge,
+    takeBack: delta < 0 ? -delta : 0,
+  });
   return { participant: updated, delta, total };
 }
 
@@ -211,6 +215,14 @@ export async function getParticipant(challengeId, userId) {
   return (await getRedis().hget(PARTICIPANTS_KEY, participantKey(challengeId, userId))) || null;
 }
 
+// Deletes a record outright, with no points changes (switching tiers before a challenge starts,
+// when there's nothing logged yet). Call under the user's lock.
+export async function deleteParticipantRecord(challengeId, userId) {
+  const key = participantKey(challengeId, userId);
+  await getRedis().hdel(PARTICIPANTS_KEY, key);
+  await getRedis().hdel(RESULT_PHOTOS_KEY, key);
+}
+
 export async function saveParticipant(p) {
   await getRedis().hset(PARTICIPANTS_KEY, { [participantKey(p.challengeId, p.userId)]: p });
 }
@@ -238,11 +250,15 @@ export async function getPointsTotal(userId) {
 // Applies `delta` to both the lifetime and the spendable balance (pointsWallet.js), each floored
 // at 0. Returns { total, applied, spendable } where `total` is the lifetime total and `applied` is
 // what actually changed in it (e.g. -1 requested at a total of 0 applies 0).
-export async function addPoints(userId, delta, { reason, challenge = null, program = null } = {}) {
+// `takeBack`: how much of a negative delta is earned points being taken back (leaving, dropping
+// below a goal, a result found invalid). What spendable can't cover is owed and comes out of the
+// next points earned (pointsWallet.js); penalties leave it 0 and just stop at 0.
+export async function addPoints(userId, delta, { reason, challenge = null, program = null, takeBack = 0 } = {}) {
   await migrateLegacyTotal(userId);
-  const { lifetime: total, lifetimeApplied: applied, spendable, spendableApplied, expired } = await addToBothBalances(
+  const { lifetime: total, lifetimeApplied: applied, spendable, spendableApplied, expired, owed } = await addToBothBalances(
     userId,
-    delta
+    delta,
+    takeBack
   );
   if (expired > 0) await logPoints(userId, { reason: "spendable_expired", delta: 0, spendableDelta: -expired, total, spendable: 0 });
   await logPoints(userId, {
@@ -251,6 +267,7 @@ export async function addPoints(userId, delta, { reason, challenge = null, progr
     total,
     spendableDelta: spendableApplied,
     spendable,
+    ...(owed > 0 ? { owed } : {}),
     reason,
     challengeId: challenge?.id ?? null,
     challengeTitle: challenge?.title ?? null,
@@ -271,9 +288,10 @@ export async function logPoints(userId, entry) {
 // Both balances, after seeding/expiry. Lifetime is what leaderboards show.
 export async function getBalances(userId) {
   await migrateLegacyTotal(userId);
-  const { lifetime, spendable, expired } = await readBalances(userId);
+  const { lifetime, spendable, expired, owed } = await readBalances(userId);
   if (expired > 0) await logPoints(userId, { reason: "spendable_expired", delta: 0, spendableDelta: -expired, total: lifetime, spendable });
-  return { lifetime, spendable };
+  // `owed`: spendable points taken back that the balance couldn't cover yet (pointsWallet.js).
+  return { lifetime, spendable, owed: owed || 0 };
 }
 
 // `action` is optional structured data the Notifications screen can act on, e.g.
@@ -606,7 +624,7 @@ export async function removeParticipant(challenge, p) {
   const earned = earnedPoints(p);
   let total = await getPointsTotal(p.userId);
   if (earned > 0) {
-    ({ total } = await addPoints(p.userId, -earned, { reason: "left_challenge", challenge }));
+    ({ total } = await addPoints(p.userId, -earned, { reason: "left_challenge", challenge, takeBack: earned }));
   }
   const key = participantKey(challenge.id, p.userId);
   await redis.hdel(PARTICIPANTS_KEY, key);

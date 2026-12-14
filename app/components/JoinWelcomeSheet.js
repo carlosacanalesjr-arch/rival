@@ -7,7 +7,7 @@ import { startDayLabel } from "@/app/lib/challengeDates";
 import { challengeStartLine } from "@/app/lib/kairosCopy";
 import { FINISH_POINTS, PLACEMENT_BONUS } from "@/app/lib/challengePoints";
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
-import { formatAmount, goalWords } from "@/app/lib/runningGoals";
+import { formatAmount, goalSport, goalWords, sameSlotChallengeIds } from "@/app/lib/runningGoals";
 import CategoryIcon, { CheckIcon } from "@/app/components/CategoryIcon";
 
 // The join screen every Join button opens (challenge cards, challenge pages, the "compete while you
@@ -26,6 +26,7 @@ export function joinRules(challenge) {
         : "Log each run with its miles and a photo of your watch or running app. Two-a-days count.",
       `Goal: reach ${formatAmount(challenge.sport, challenge.goalAmount)} by ${challenge.endDate}. That's finishing, and it earns ${FINISH_POINTS} points.`,
       `Top 3 who reach the goal earn ${bonusLine} bonus points when it ends.`,
+      `One ${challenge.period} ${goalSport(challenge)?.name || "Run"} challenge at a time. You can switch tiers until it starts.`,
     ];
   }
   if (isCompetitiveStrength(challenge)) {
@@ -54,9 +55,30 @@ const datesOf = (c) => c.dateRange || `${c.startDate} – ${c.endDate}`;
 // `source`: where the join came from, for analytics (e.g. a program's suggestion).
 export default function JoinWelcomeSheet({ challenge, source = null, onClose, onJoined }) {
   const router = useRouter();
-  const { joinChallenge } = useChallenges();
+  const { joinChallenge, challenges } = useChallenges();
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState(null);
+  // One tier per activity per period (runningGoals.js): already in another tier of this sport's
+  // week/month? Known here from the member's challenges, or from the server's answer.
+  const [serverConflict, setServerConflict] = useState(null);
+  const siblingIds = sameSlotChallengeIds(challenge);
+  const sibling = challenges.find((c) => siblingIds.includes(c.id) && c.joined);
+  const conflict =
+    serverConflict ||
+    (sibling ? { challengeId: sibling.id, title: sibling.title, canSwitch: Boolean(sibling.upcoming) && !sibling.disqualified && !(sibling.myResult?.runs?.length > 0) } : null);
+
+  const switchTiers = async () => {
+    setJoining(true);
+    setError(null);
+    const result = await joinChallenge(challenge.id, source, conflict.challengeId);
+    if (result.needsLogin) return router.push("/login");
+    setJoining(false);
+    if (!result.ok) {
+      if (result.tierConflict) setServerConflict(result.tierConflict);
+      return setError(result.error);
+    }
+    onJoined?.(result);
+  };
   const training = isTrainingChallenge(challenge);
   const day = challenge.upcoming ? startDayLabel(challenge) : "today";
 
@@ -66,9 +88,44 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
     const result = await joinChallenge(challenge.id, source);
     if (result.needsLogin) return router.push("/login");
     setJoining(false);
-    if (!result.ok) return setError(result.error);
+    if (!result.ok) {
+      if (result.tierConflict) return setServerConflict(result.tierConflict);
+      return setError(result.error);
+    }
     onJoined?.(result);
   };
+
+  if (conflict) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="join-switch-title"
+        onClick={onClose}
+      >
+        <div className="w-full max-w-sm rounded-2xl border border-border-subtle bg-surface p-5" onClick={(e) => e.stopPropagation()}>
+          <h3 id="join-switch-title" className="text-base font-bold text-foreground">
+            {conflict.canSwitch ? `You're already in the ${conflict.title}. Switch to this one instead?` : `You're already in the ${conflict.title}`}
+          </h3>
+          <p className="mt-2 text-sm text-muted">
+            {conflict.canSwitch
+              ? `You can be in one ${challenge.period} challenge per activity. Switching moves you to the ${challenge.title}, with any pending points. You can switch until it starts.`
+              : `You can be in one ${challenge.period} challenge per activity, and it can't be switched once it starts.`}
+          </p>
+          {error && <p className="mt-3 text-center text-meta text-rival-red">{error}</p>}
+          {conflict.canSwitch && (
+            <button autoFocus onClick={switchTiers} disabled={joining} className="btn btn-primary mt-4 w-full">
+              {joining ? "Switching…" : `Switch to ${challenge.title}`}
+            </button>
+          )}
+          <button onClick={onClose} className="btn btn-secondary mt-2 w-full">
+            {conflict.canSwitch ? `Keep ${conflict.title}` : "OK"}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
