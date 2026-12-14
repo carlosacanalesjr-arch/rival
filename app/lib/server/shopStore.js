@@ -144,6 +144,17 @@ export async function getMemberCodes(userId) {
   return settled.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+// Refunds the member's expired, unused codes now (so the balance the app shows is right even if
+// they haven't opened the Shop). Cheap when they have no codes. Never throws.
+export async function refundExpiredCodes(userId) {
+  try {
+    const codes = (await getRedis().hkeys(shopUserCodesKey(userId))) || [];
+    if (codes.length) await getMemberCodes(userId);
+  } catch (err) {
+    console.error("Couldn't refund expired codes", err);
+  }
+}
+
 const countsTowardLimit = (r, month) => r.monthKey === month && (r.status === "active" || r.status === "used");
 
 export function redeemedThisMonth(records, month = monthKey()) {

@@ -92,6 +92,12 @@ function PointsHeader({ state }) {
           </p>
         )}
       </div>
+      {state?.owed > 0 && (
+        <p className="mt-2 text-[11px] text-muted-2">
+          {state.owed} point{state.owed === 1 ? " was" : "s were"} taken back after being spent (for example, from a challenge you
+          left). Your next {state.owed === 1 ? "point goes" : `${state.owed} points go`} toward that first.
+        </p>
+      )}
 
       <div className="relative mt-4 h-2 rounded-full bg-surface-raised">
         <div className="h-2 rounded-full bg-rival-red transition-all" style={{ width: `${Math.min(100, (balance / top) * 100)}%` }} />

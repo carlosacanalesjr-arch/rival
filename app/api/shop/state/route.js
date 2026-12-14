@@ -15,11 +15,14 @@ export async function GET(request) {
   return lockedResponse(() =>
     withUserLock(caller.userId, async () => {
       const codes = await getMemberCodes(caller.userId);
-      const { lifetime, spendable } = await getBalances(caller.userId);
+      const { lifetime, spendable, owed } = await getBalances(caller.userId);
       const used = redeemedThisMonth(codes);
       return Response.json({
         lifetime,
         spendable,
+        // Points taken back (e.g. leaving a challenge) after they'd been spent: the next points
+        // earned go to these first (pointsWallet.js).
+        owed,
         codes: codes.map(memberCode),
         redeemedThisMonth: used,
         canRedeemThisMonth: used < REDEMPTIONS_PER_MONTH,

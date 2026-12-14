@@ -69,6 +69,8 @@ export const storyTagNotifiedKey = (storyId, userId) => `rival:story-tag-notifie
 export const POINTS_SPENDABLE_KEY = "rival:points-spendable";
 // userId -> epoch ms of the member's last points activity (earning or redeeming). Spendable points
 // expire after SPENDABLE_INACTIVITY_MONTHS without any.
+// userId -> spendable points still owed from a take-back that hit 0 (pointsWallet.js).
+export const POINTS_SPENDABLE_OWED_KEY = "rival:points-spendable-owed";
 export const POINTS_ACTIVITY_KEY = "rival:points-last-activity";
 // userId -> { name, initials } for members who earn points outside challenges (programs), so the
 // leaderboard can still name them.
