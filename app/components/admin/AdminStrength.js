@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useAuth } from "@/app/lib/AuthContext";
-import { strengthChallenges, isTrainingChallenge, isCompetitiveStrength } from "@/app/lib/strengthChallenges";
+import { strengthChallenges, isTrainingChallenge, COMPETITIVE_STRENGTH_TEMPLATES } from "@/app/lib/strengthChallenges";
 import { resetStrengthPlan, saveStrengthPlan, useAllStrengthPlans, useStrengthReviews } from "@/app/lib/strengthClient";
 import { isChallengeCategoryLaunched } from "@/app/lib/challengeCategories";
 
@@ -241,13 +241,12 @@ function PlanEditors() {
 }
 
 export default function AdminStrength() {
-  const competitiveCount = strengthChallenges.filter(isCompetitiveStrength).length;
   return (
     <div className="space-y-8">
       <div>
         <h1 className="text-xl font-extrabold text-foreground">Strength Challenges</h1>
         <p className="mt-1 text-sm text-muted-2">
-          {strengthChallenges.length - competitiveCount} training · {competitiveCount} competitive ·{" "}
+          {strengthChallenges.length} training · {COMPETITIVE_STRENGTH_TEMPLATES.length} competitive every month ·{" "}
           {isChallengeCategoryLaunched("Strength") ? "live for members" : "Coming Soon for members"}. Titles, dates and
           targets are in app/lib/strengthChallenges.js.
         </p>

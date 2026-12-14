@@ -1,14 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { useChallenges } from "@/app/lib/ChallengesContext";
+import { useAuth } from "@/app/lib/AuthContext";
+import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
 
 // The one Join / Submit Results button every challenge card uses (home "Active Challenges" row
 // and the Challenges tab rows), so the flow is identical everywhere:
-//   - Not joined → "Join": joins (+1 point), then goes straight to the challenge's detail page so
-//     the athlete sees the full workout, rules, how to submit, and deadline. Signed-out users
-//     are sent to log in.
+//   - Not joined → "Join": opens the join screen (JoinWelcomeSheet: dates, short rules, "I agree,
+//     let's go"); agreeing joins and goes to the challenge's detail page. Signed-out users are
+//     sent to log in.
 //   - Joined → "Submit Results": opens the detail page with the submit screen already up
 //     (ChallengeDetail reads `?submit=1`).
 //   - Ended or removed after review → a muted button that just opens the detail page.
@@ -18,8 +20,8 @@ import { useChallenges } from "@/app/lib/ChallengesContext";
 // confirmation, since it deletes the athlete's results and points.
 export default function ChallengeJoinButton({ challenge, size = "md", className = "" }) {
   const router = useRouter();
-  const { joinChallenge } = useChallenges();
-  const [joining, setJoining] = useState(false);
+  const { user } = useAuth();
+  const [showJoin, setShowJoin] = useState(false);
 
   const detailUrl = `/challenges/${challenge.id}`;
   let label = "Join";
@@ -49,28 +51,30 @@ export default function ChallengeJoinButton({ challenge, size = "md", className 
           : "Join Next Month";
   }
 
-  const handleClick = async (e) => {
+  const handleClick = (e) => {
     e.preventDefault();
     e.stopPropagation();
     if (challenge.disqualified || challenge.ended) return router.push(detailUrl);
     if (challenge.joined) return router.push(challenge.upcoming ? detailUrl : `${detailUrl}?submit=1`);
     if (challenge.joinable === false) return router.push(detailUrl);
-
-    setJoining(true);
-    const result = await joinChallenge(challenge.id);
-    setJoining(false);
-    if (result.needsLogin) return router.push("/login");
-    // On failure the detail page still shows its own Join button, so the athlete can retry there.
-    router.push(detailUrl);
+    if (!user) return router.push("/login");
+    setShowJoin(true);
   };
 
   return (
-    <button
-      onClick={handleClick}
-      disabled={joining}
-      className={`btn ${size === "sm" ? "btn-sm" : ""} ${variant} ${className}`}
-    >
-      {joining ? "Joining…" : label}
-    </button>
+    <>
+      <button onClick={handleClick} className={`btn ${size === "sm" ? "btn-sm" : ""} ${variant} ${className}`}>
+        {label}
+      </button>
+      {showJoin &&
+        createPortal(
+          // React events still bubble to the card through a portal: stop them so taps in the sheet
+          // don't also open the card.
+          <div onClick={(e) => e.stopPropagation()}>
+            <JoinWelcomeSheet challenge={challenge} onClose={() => setShowJoin(false)} onJoined={() => router.push(detailUrl)} />
+          </div>,
+          document.body
+        )}
+    </>
   );
 }

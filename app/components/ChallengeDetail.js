@@ -12,7 +12,8 @@ import { submitFlag, useMyFlags } from "@/app/lib/challengeFlags";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { MAX_PHOTO_BYTES as MAX_BYTES, readPhoto } from "@/app/lib/readPhoto";
-import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS } from "@/app/lib/challengePoints";
+import { FINISH_POINTS, PLACEMENT_BONUS } from "@/app/lib/challengePoints";
+import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
 import PhotoLightbox from "@/app/components/PhotoLightbox";
 import { ChallengeStartLine, CompletionBanner } from "@/app/components/KairosChallengeLines";
 import TrainingChallengeDetail from "@/app/components/strength/TrainingChallengeDetail";
@@ -98,14 +99,18 @@ function MedalIcon({ place, size = 20 }) {
   );
 }
 
-// One row per reward, then the conditions in plain lines. Placement amounts come from the same
-// table the server pays from, so the page can't drift from what members actually earn.
+// "How to earn points": one row per reward, then the conditions in plain lines. Amounts come from
+// the same table the server pays from (challengePoints.js), so the page can't drift from what
+// members actually earn.
 function PointsGuide({ challenge, runningGoal, competitive }) {
   const rows = [
-    { label: "Join the challenge", points: JOIN_POINTS },
     {
-      label: runningGoal ? "Log your first run" : competitive ? "Submit your video result" : "Submit your result",
-      points: SUBMIT_POINTS,
+      label: runningGoal
+        ? `Finish the challenge: reach the goal (${challenge.goalMiles} miles)`
+        : competitive
+          ? "Finish the challenge: submit your video"
+          : "Finish the challenge",
+      points: FINISH_POINTS,
     },
     ...[1, 2, 3].map((place) => ({
       label: `${["1st", "2nd", "3rd"][place - 1]} place`,
@@ -113,11 +118,8 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
       place,
     })),
   ];
-  const placeRule = runningGoal
-    ? `To win a place, you must reach the goal (${challenge.goalMiles} miles).`
-    : competitive
-      ? "To win a place, your video must pass review."
-      : null;
+  // Joined before the finish rule: their join / first-result points were paid straight away.
+  const legacy = challenge.joined && challenge.myResult && !challenge.myResult.pointsModel;
   return (
     <>
       <ul className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface">
@@ -127,19 +129,62 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
               {row.place ? <MedalIcon place={row.place} /> : <CheckIcon size={16} className="text-rival-red" />}
             </span>
             <span className="min-w-0 flex-1 text-foreground-secondary">{row.label}</span>
-            <span className="shrink-0 font-semibold text-foreground">
-              {row.points} {row.points === 1 ? "pt" : "pts"}
-            </span>
+            <span className="shrink-0 font-semibold text-foreground">{row.points} pts</span>
           </li>
         ))}
       </ul>
       <div className="mt-3 space-y-1 text-meta text-muted-2">
-        <p>
-          {placeRule ? `${placeRule} ` : ""}Places are awarded when the challenge ends.
-        </p>
-        <p>Leaving the challenge removes the points you earned in it.</p>
+        <p>You must finish the challenge to earn any points. Places are awarded when the challenge ends.</p>
+        {competitive && <p>The top 3 videos are reviewed before places are paid.</p>}
+        {legacy && <p>You joined before this rule, so the points you already earned here stay yours.</p>}
       </div>
     </>
+  );
+}
+
+// The member's own points status, e.g. "2 pts pending — 12.4 / 30 mi to go".
+function pointsStatus(challenge) {
+  const mine = challenge.myResult;
+  if (!mine || mine.disqualified) return null;
+  const earned = mine.pointsEarned ?? 0;
+  const pts = (n) => `${n} ${n === 1 ? "pt" : "pts"}`;
+  if (!mine.pointsModel) return earned > 0 ? `${pts(earned)} earned` : null;
+  if (mine.pendingPoints > 0) {
+    if (challenge.kind === "running-goal") {
+      return `${pts(mine.pendingPoints)} pending — ${roundMiles(mine.score || 0)} / ${challenge.goalMiles} mi to go`;
+    }
+    if (isCompetitiveStrength(challenge)) return `${pts(mine.pendingPoints)} pending — submit your video`;
+    return `${pts(mine.pendingPoints)} pending — submit your result`;
+  }
+  if (mine.finished) return `${pts(earned)} earned — challenge finished`;
+  if (challenge.ended) return "No points — the challenge ended before you finished";
+  return null;
+}
+
+function PointsStatusLine({ challenge }) {
+  const text = pointsStatus(challenge);
+  if (!text) return null;
+  const pending = challenge.myResult?.pendingPoints > 0;
+  return (
+    <p
+      className={`mt-3 rounded-xl px-3 py-2 text-meta font-semibold ${
+        pending ? "bg-amber-500/10 text-amber-400" : "bg-surface-raised text-foreground-secondary"
+      }`}
+    >
+      {text}
+    </p>
+  );
+}
+
+// "Points" figure on the member's box: earned, with pending ones underneath.
+function PointsStat({ challenge }) {
+  const pending = challenge.myResult?.pendingPoints ?? 0;
+  return (
+    <div className="text-right">
+      <p className="text-label uppercase text-muted-2">Points</p>
+      <p className="mt-1 text-subheading text-rival-red">{challenge.myResult?.pointsEarned ?? 0}</p>
+      {pending > 0 && <p className="text-label text-amber-400">+{pending} pending</p>}
+    </div>
   );
 }
 
@@ -535,7 +580,7 @@ function FlagResultModal({ challenge, entry, onClose, onFlagged }) {
   );
 }
 
-function LeaveChallengeModal({ pointsEarned, rejoinNote, onCancel, onLeave }) {
+function LeaveChallengeModal({ pointsEarned, pendingPoints = 0, rejoinNote, onCancel, onLeave }) {
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState(null);
   const handleLeave = async () => {
@@ -569,6 +614,11 @@ function LeaveChallengeModal({ pointsEarned, rejoinNote, onCancel, onLeave }) {
         {pointsEarned > 0 && (
           <p className="mt-2 text-sm font-semibold text-foreground-secondary">
             You&apos;ll also lose the {pointsEarned} point{pointsEarned === 1 ? "" : "s"} you earned from it.
+          </p>
+        )}
+        {pendingPoints > 0 && (
+          <p className="mt-2 text-sm font-semibold text-foreground-secondary">
+            Your {pendingPoints} pending point{pendingPoints === 1 ? "" : "s"} will be removed.
           </p>
         )}
         {error && <p className="mt-2 text-xs text-rival-red">{error}</p>}
@@ -625,10 +675,7 @@ function RunningGoalProgress({ challenge, canEdit, onDeleteRun, onViewPhoto }) {
           <p className="text-label uppercase text-muted-2">Your progress</p>
           <p className="mt-1 text-subheading text-foreground">{formatMilesProgress(total, challenge.goalMiles)}</p>
         </div>
-        <div className="text-right">
-          <p className="text-label uppercase text-muted-2">Points</p>
-          <p className="mt-1 text-subheading text-rival-red">{challenge.myResult?.pointsEarned ?? 0}</p>
-        </div>
+        <PointsStat challenge={challenge} />
       </div>
       <div
         className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-surface-raised"
@@ -743,7 +790,7 @@ function RunSavedSheet({ saved, onClose }) {
 
 export default function ChallengeDetail({ id, openSubmit = false }) {
   const router = useRouter();
-  const { challenges, loaded, joinChallenge, leaveChallenge, submitResult, logRun, deleteRun } = useChallenges();
+  const { challenges, loaded, leaveChallenge, submitResult, logRun, deleteRun } = useChallenges();
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [flagTarget, setFlagTarget] = useState(null);
   const { user } = useAuth();
@@ -751,8 +798,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
   // Arriving via a card's "Submit Results" button (`?submit=1`) opens the submit screen right away.
   const [showModal, setShowModal] = useState(openSubmit);
   const [toast, setToast] = useState(null); // { text, tone: "red" | "neutral" }
-  const [joinError, setJoinError] = useState(null);
-  const [joining, setJoining] = useState(false);
+  const [showJoin, setShowJoin] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState(null);
   const [videoUrl, setVideoUrl] = useState(null);
   const [runSaved, setRunSaved] = useState(null); // { countedToward, earned, needsReview }
@@ -811,14 +857,10 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
   // Strength competitive challenges: video results, top 3 reviewed before placement points.
   const competitive = isCompetitiveStrength(challenge);
 
-  const handleJoin = async () => {
+  // Join opens the join screen (JoinWelcomeSheet); "I agree, let's go" there is what joins.
+  const handleJoin = () => {
     if (!user) return router.push("/login");
-    setJoining(true);
-    setJoinError(null);
-    const result = await joinChallenge(challenge.id);
-    setJoining(false);
-    if (result.ok) showToast("Joined · +1 point");
-    else setJoinError(result.error);
+    setShowJoin(true);
   };
 
   // Returns an error message for the modal to show, or nothing on success.
@@ -863,7 +905,15 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
     const result = await submitResult(challenge.id, value, proof);
     if (!result.ok) return result.error;
     setShowModal(false);
-    showToast(result.earned ? "Result submitted · +1 point" : "Result updated");
+    showToast(
+      result.finished
+        ? `${competitive ? "Video submitted" : "Result submitted"} · ${result.earned} pts earned`
+        : result.earned
+          ? "Result submitted · +1 point"
+          : competitive
+            ? "Video replaced"
+            : "Result updated"
+    );
   };
 
   const handleDeleteRun = async (run) => {
@@ -932,12 +982,10 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                       </p>
                     )}
                   </div>
-                  <div className="text-right">
-                    <p className="text-label uppercase text-muted-2">Points</p>
-                    <p className="mt-1 text-subheading text-rival-red">{challenge.myResult?.pointsEarned ?? 0}</p>
-                  </div>
+                  <PointsStat challenge={challenge} />
                 </div>
               )}
+              {!challenge.disqualified && <PointsStatusLine challenge={challenge} />}
             </div>
           )}
 
@@ -1255,13 +1303,10 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
           </div>
         ) : (
           <>
-            {joinError && <p className="mb-2 text-center text-meta text-rival-red">{joinError}</p>}
-            <button onClick={handleJoin} disabled={joining || !challenge.joinable} className="btn btn-primary w-full">
+            <button onClick={handleJoin} disabled={!challenge.joinable} className="btn btn-primary w-full">
               {!user
                 ? "Sign In to Join"
-                : joining
-                  ? "Joining…"
-                  : challenge.joinable
+                : challenge.joinable
                     ? challenge.upcoming
                       ? `Join · Starts ${challenge.startLabel}`
                       : "Join Challenge"
@@ -1285,6 +1330,16 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
         />
       )}
       {runSaved && <RunSavedSheet saved={runSaved} onClose={() => setRunSaved(null)} />}
+      {showJoin && !challenge.joined && (
+        <JoinWelcomeSheet
+          challenge={challenge}
+          onClose={() => setShowJoin(false)}
+          onJoined={() => {
+            setShowJoin(false);
+            showToast(`Joined · ${FINISH_POINTS} pts pending`);
+          }}
+        />
+      )}
 
       {flagTarget && (
         <FlagResultModal
@@ -1298,6 +1353,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
       {showLeaveConfirm && (
         <LeaveChallengeModal
           pointsEarned={challenge.myResult?.pointsEarned ?? 0}
+          pendingPoints={challenge.myResult?.pendingPoints ?? 0}
           rejoinNote={runningGoal && !challenge.joinable ? "Joining closed when this challenge started, so you can't rejoin." : null}
           onCancel={() => setShowLeaveConfirm(false)}
           onLeave={handleLeave}

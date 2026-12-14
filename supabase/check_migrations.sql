@@ -19,6 +19,7 @@ from (values
                                                          where table_schema = 'public' and table_name = 'profiles' and column_name = 'avatar_path')),
   (11, '20261216000000_notification_preferences.sql',  to_regclass('public.notification_preferences') is not null),
   (12, '20261217000000_strength_challenges.sql',       to_regclass('public.strength_challenge_plans') is not null),
-  (13, '20261218000000_program_enrollments.sql',       to_regclass('public.program_enrollments') is not null)
+  (13, '20261218000000_program_enrollments.sql',       to_regclass('public.program_enrollments') is not null),
+  (14, '20261219000000_challenge_join_agreements.sql', to_regclass('public.challenge_join_agreements') is not null)
 ) as m(n, migration, applied)
 order by n;

@@ -1,0 +1,119 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useChallenges } from "@/app/lib/ChallengesContext";
+import { startDayLabel } from "@/app/lib/challengeDates";
+import { challengeStartLine } from "@/app/lib/kairosCopy";
+import { FINISH_POINTS, PLACEMENT_BONUS } from "@/app/lib/challengePoints";
+import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
+import CategoryIcon, { CheckIcon } from "@/app/components/CategoryIcon";
+
+// The join screen every Join button opens (challenge cards, challenge pages, the "compete while you
+// train" suggestion): the challenge, its dates and short rules, then "I agree, let's go", which is
+// the only thing that actually joins. The server saves that they agreed
+// (app/api/challenges/[id]/participation).
+
+const bonusLine = `${PLACEMENT_BONUS[1]} / ${PLACEMENT_BONUS[2]} / ${PLACEMENT_BONUS[3]}`;
+
+// Short rules: how to log, the goal, the top-3 bonuses.
+export function joinRules(challenge) {
+  if (challenge.kind === "running-goal") {
+    return [
+      "Log each run with its miles and a photo of your watch or running app. Two-a-days count.",
+      `Goal: reach ${challenge.goalMiles} miles by ${challenge.endDate}. That's finishing, and it earns ${FINISH_POINTS} points.`,
+      `Top 3 who reach the goal earn ${bonusLine} bonus points when it ends.`,
+    ];
+  }
+  if (isCompetitiveStrength(challenge)) {
+    return [
+      `Film one set and submit your count with the video. You can replace it until ${challenge.endDate}.`,
+      `Goal: ${challenge.goal.toLowerCase()}. Submitting your video is finishing, and it earns ${FINISH_POINTS} points.`,
+      `Top 3 earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
+    ];
+  }
+  if (isTrainingChallenge(challenge)) {
+    return [
+      "Log your number with a photo each time you do it.",
+      `Goal: ${challenge.goal}.`,
+      "Personal challenge: earn a badge, no points.",
+    ];
+  }
+  return [
+    "Submit your result with a photo that shows it.",
+    `Goal: ${challenge.goal}. Submitting is finishing, and it earns ${FINISH_POINTS} points.`,
+    `Top 3 earn ${bonusLine} bonus points when it ends.`,
+  ];
+}
+
+const datesOf = (c) => c.dateRange || `${c.startDate} – ${c.endDate}`;
+
+export default function JoinWelcomeSheet({ challenge, onClose, onJoined }) {
+  const router = useRouter();
+  const { joinChallenge } = useChallenges();
+  const [joining, setJoining] = useState(false);
+  const [error, setError] = useState(null);
+  const training = isTrainingChallenge(challenge);
+  const day = challenge.upcoming ? startDayLabel(challenge) : "today";
+
+  const agree = async () => {
+    setJoining(true);
+    setError(null);
+    const result = await joinChallenge(challenge.id);
+    if (result.needsLogin) return router.push("/login");
+    setJoining(false);
+    if (!result.ok) return setError(result.error);
+    onJoined?.(result);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="join-welcome-title"
+      onClick={onClose}
+    >
+      <div
+        className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-rival-red/10 px-3 py-1 text-meta font-semibold text-rival-red">
+          <CategoryIcon category={challenge.category} size={14} />
+          {challenge.category}
+        </span>
+        <p className="mt-3 text-label uppercase text-muted-2">Welcome to</p>
+        <h3 id="join-welcome-title" className="text-heading text-foreground">
+          {challenge.title}
+        </h3>
+        <p className="mt-1 text-meta text-muted">{datesOf(challenge)}</p>
+
+        <ul className="mt-4 space-y-2.5">
+          {joinRules(challenge).map((rule) => (
+            <li key={rule} className="flex gap-2 text-body text-foreground-secondary">
+              <CheckIcon size={14} className="mt-1 shrink-0 text-rival-red" />
+              <span>{rule}</span>
+            </li>
+          ))}
+        </ul>
+
+        <p className="mt-4 rounded-xl bg-surface-raised px-3 py-2.5 text-meta text-foreground-secondary">
+          {training
+            ? "You can leave anytime."
+            : "You can leave anytime, but points are only kept if you finish the challenge."}
+        </p>
+
+        {error && <p className="mt-3 text-center text-meta text-rival-red">{error}</p>}
+
+        <button autoFocus onClick={agree} disabled={joining} className="btn btn-primary mt-4 w-full">
+          {joining ? "Joining…" : "I agree, let's go"}
+        </button>
+        <button onClick={onClose} className="btn btn-secondary mt-2 w-full">
+          Not yet
+        </button>
+
+        {day && <p className="mt-4 text-center text-meta font-semibold text-muted-2">{challengeStartLine(day)}</p>}
+      </div>
+    </div>
+  );
+}

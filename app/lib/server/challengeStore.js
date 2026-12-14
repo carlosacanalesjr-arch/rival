@@ -5,11 +5,16 @@
 //
 // Points rules (each change applies to both the lifetime and the spendable balance; see
 // app/lib/server/pointsWallet.js — programs earn too, see app/lib/server/shopStore.js):
-//   +1 for joining a challenge, +1 for the first photo-backed result submitted to it
-//   (resubmitting never earns again). Nothing else while the challenge is open.
-//   When the challenge's end date passes: +15 / +10 / +5 for 1st / 2nd / 3rd. Running mileage
-//   goals pay these only to members who reached the goal (see earnsPlacementBonus).
-//   Leaving removes every point earned from that challenge.
+//   Finish rule (app/lib/challengePoints.js; every record with `pointsModel: "finish"`, i.e.
+//   joined after it shipped): joining + the first entry are worth FINISH_POINTS, shown as pending
+//   until the member finishes (Running: reaches the goal; competitive Strength: submits a video),
+//   then paid once and stored as `points.finish` (syncFinishPoints). Un-finishing while the
+//   challenge is open (deleting runs below the goal) takes them back to pending. If it ends
+//   unfinished, nothing is paid: pending is worked out, never stored, so there's nothing to remove.
+//   Older records keep the old rule: +1 for joining, +1 for the first result, paid straight away.
+//   When the challenge's end date passes: +15 / +10 / +5 for 1st / 2nd / 3rd, only to members who
+//   finished (see earnsPlacementBonus).
+//   Leaving removes every point earned from that challenge (and any pending ones).
 //   A result marked invalid removes every point earned from that challenge, plus 1 penalty
 //   point; if the challenge is already finalized, everyone below moves up and placement
 //   bonuses are re-awarded to match.
@@ -51,11 +56,16 @@ import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
 import { addToBothBalances, readBalances } from "@/app/lib/server/pointsWallet";
-import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
+import {
+  getCompetitiveStrengthChallenge,
+  isCompetitiveStrength,
+  isCompetitiveStrengthId,
+  isTrainingChallenge,
+} from "@/app/lib/strengthChallenges";
 
-import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS } from "@/app/lib/challengePoints";
+import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POINTS_MODEL } from "@/app/lib/challengePoints";
 
-export { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS };
+export { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POINTS_MODEL };
 export const INVALID_PENALTY = 1;
 const ORDINAL = { 1: "1st", 2: "2nd", 3: "3rd" };
 
@@ -68,10 +78,11 @@ export const participantKey = (challengeId, userId) => `${challengeId}:${userId}
 export const photoPath = (challengeId, userId) =>
   `/api/challenges/photo/${encodeURIComponent(participantKey(challengeId, userId))}`;
 
-// Seeded challenges from mockData.js, or a running mileage goal for any week/month
-// (app/lib/runningGoals.js builds those from their id).
+// Seeded challenges from mockData.js, a running mileage goal for any week/month
+// (app/lib/runningGoals.js builds those from their id), or a monthly competitive Strength challenge
+// (strengthChallenges.js, also built from its id).
 export function getChallenge(id) {
-  return challenges.find((c) => c.id === id) || getRunningGoalChallenge(id);
+  return challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id);
 }
 
 // Running goals keep one photo per logged run, plus a copy of the newest under photoPath() so the
@@ -86,6 +97,7 @@ export const runPhotoPath = (challengeId, userId, runId) =>
 // Strength: training challenges never pay; competitive ones pay only results an admin approved.
 export function earnsPlacementBonus(challenge, p) {
   if (isTrainingChallenge(challenge)) return false;
+  if (usesFinishRule(p) && !isFinished(challenge, p)) return false;
   if (isCompetitiveStrength(challenge)) return p?.reviewStatus === "approved";
   return challenge.kind !== "running-goal" || Boolean(p?.completedAt);
 }
@@ -95,15 +107,55 @@ export const logPhotoPath = (challengeId, userId, logId) => runPhotoPath(challen
 
 export function earnedPoints(p) {
   const pts = p?.points || {};
-  return (pts.join || 0) + (pts.submit || 0) + (pts.placement || 0);
+  return (pts.join || 0) + (pts.submit || 0) + (pts.finish || 0) + (pts.placement || 0);
+}
+
+// --- finish rule ------------------------------------------------------------------------------
+
+export const usesFinishRule = (p) => p?.pointsModel === FINISH_POINTS_MODEL;
+
+// Has the member finished? Running: reached the mileage goal. Competitive Strength: submitted a
+// video. Anything else with a single result: submitted it. Training challenges: reached the target.
+export function isFinished(challenge, p) {
+  if (!p || p.disqualified) return false;
+  if (challenge.kind === "running-goal" || isTrainingChallenge(challenge)) return Boolean(p.completedAt);
+  if (isCompetitiveStrength(challenge)) return Boolean(p.videoPath) && p.score != null;
+  return p.score != null;
+}
+
+// Points shown as pending: the finish points while the member is in, hasn't finished, and the
+// challenge hasn't ended. Worked out, never stored.
+export function pendingPoints(challenge, p, now = Date.now()) {
+  if (!usesFinishRule(p) || p.disqualified || isFinished(challenge, p) || isChallengeEnded(challenge, now)) return 0;
+  return FINISH_POINTS;
+}
+
+// Makes `points.finish` match whether the member has finished, paying or taking back the
+// difference. Call under the user's lock, with the record as just saved; saves it again if it
+// changes. Returns { participant, delta, total } (`total` only when points moved).
+export async function syncFinishPoints(challenge, p) {
+  if (!usesFinishRule(p) || p.disqualified) return { participant: p, delta: 0 };
+  // Once a challenge has ended, what's earned stays earned.
+  const desired = isFinished(challenge, p) ? FINISH_POINTS : isChallengeEnded(challenge) ? p.points?.finish || 0 : 0;
+  const delta = desired - (p.points?.finish || 0);
+  if (delta === 0) return { participant: p, delta: 0 };
+  const updated = { ...p, points: { ...p.points, finish: desired }, finishedAt: desired ? p.finishedAt || new Date().toISOString() : null };
+  await saveParticipant(updated);
+  const { total } = await addPoints(p.userId, delta, { reason: delta > 0 ? "finished_challenge" : "unfinished_challenge", challenge });
+  return { participant: updated, delta, total };
 }
 
 // What the client is allowed to see about its own participation (no email).
 export function publicParticipation(p) {
   if (!p) return null;
+  const challenge = getChallenge(p.challengeId);
   return {
     challengeId: p.challengeId,
     joinedAt: p.joinedAt,
+    // "finish" (points pending until finished) or null (the old rule: earned straight away).
+    pointsModel: p.pointsModel ?? null,
+    pendingPoints: challenge ? pendingPoints(challenge, p) : 0,
+    finished: challenge ? isFinished(challenge, p) : false,
     score: p.score ?? null,
     verification: p.verification ?? null,
     submittedAt: p.submittedAt ?? null,
@@ -412,8 +464,11 @@ export async function finalizeEndedChallenges() {
   // Running goals aren't in mockData.js: find the ones anybody joined from the participant keys
   // (`${challengeId}:${userId}`).
   const participantKeys = (await redis.hkeys(PARTICIPANTS_KEY)) || [];
-  const runningIds = [...new Set(participantKeys.map((k) => k.split(":")[0]).filter(isRunningGoalId))];
-  const runningGoals = runningIds.map(getRunningGoalChallenge).filter(Boolean);
+  // The same for the monthly competitive Strength challenges.
+  const generatedIds = [
+    ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id))),
+  ].filter((id) => !challenges.some((c) => c.id === id));
+  const runningGoals = generatedIds.map(getChallenge).filter(Boolean);
   // Training challenges have no leaderboard, so nothing to finalize.
   const ended = [...challenges, ...runningGoals].filter((c) => !isTrainingChallenge(c) && isChallengeEnded(c));
   if (ended.length === 0) return;
@@ -473,7 +528,7 @@ async function invalidateLocked(challenge, userId, { reviewedBy }) {
     ...p,
     disqualified: true,
     disqualifiedAt: at,
-    points: { join: 0, submit: 0, placement: 0 },
+    points: { join: 0, submit: 0, finish: 0, placement: 0 },
     placementRank: null,
   });
 

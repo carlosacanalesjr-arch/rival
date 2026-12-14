@@ -7,9 +7,11 @@
 // the total of its runs, so the leaderboard, placement bonuses, flags and invalid-result penalties
 // all work exactly as for every other challenge.
 //
-// Points: the first run logged earns SUBMIT_POINTS (the "first submission" point). Later runs,
-// and deleting runs, never change points. Reaching the goal sets `completedAt` (the completion
-// badge) and notifies the member; deleting runs below the goal clears it again.
+// Points: under the finish rule (challengePoints.js) nothing is paid until the goal is reached;
+// then the pending FINISH_POINTS are paid (syncFinishPoints), and deleting runs below the goal
+// while it's open takes them back. Older records: the first run earns SUBMIT_POINTS straight away,
+// and later runs never change points. Reaching the goal sets `completedAt` (the completion badge)
+// and notifies the member; deleting runs below the goal clears it again.
 //
 // One log counts toward every open running goal the member has joined (logRunToJoined): the run is
 // copied into each of those records with the same id (and its own copy of the photo, so leaving or
@@ -28,6 +30,9 @@ import {
   runPhotoKey,
   saveParticipant,
   SUBMIT_POINTS,
+  syncFinishPoints,
+  usesFinishRule,
+  FINISH_POINTS,
 } from "@/app/lib/server/challengeStore";
 import {
   currentRunningGoalChallenges,
@@ -78,7 +83,9 @@ async function settle(challenge, p, runs) {
   if (newlyReached) {
     await notify(p.userId, {
       title: `Goal reached: ${challenge.title}`,
-      body: `You ran ${score} miles and earned the ${challenge.goalMiles}-mile completion badge.`,
+      body: `You ran ${score} miles and earned the ${challenge.goalMiles}-mile completion badge.${
+        usesFinishRule(p) ? ` Your ${FINISH_POINTS} pending points are now earned.` : ""
+      }`,
     });
   }
   return { updated, newlyReached };
@@ -97,6 +104,17 @@ export async function logRun(challenge, userId, { id, miles, date, photoUrl, ver
   const run = { id: id || newRunId(), miles: roundMiles(miles), date, verification, detectedValue, at: new Date().toISOString() };
   await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, run.id)]: photoUrl });
 
+  if (usesFinishRule(p)) {
+    const { updated, newlyReached } = await settle(challenge, p, [...runs, run]);
+    const finish = await syncFinishPoints(challenge, updated);
+    return {
+      participant: finish.participant,
+      earned: Math.max(0, finish.delta),
+      total: finish.total ?? (await getPointsTotal(userId)),
+      newlyReached,
+    };
+  }
+
   const firstRun = !p.points?.submit;
   const withPoints = firstRun ? { ...p, points: { ...p.points, submit: SUBMIT_POINTS } } : p;
   const { updated, newlyReached } = await settle(challenge, withPoints, [...runs, run]);
@@ -107,7 +125,8 @@ export async function logRun(challenge, userId, { id, miles, date, photoUrl, ver
   return { participant: updated, earned: firstRun ? SUBMIT_POINTS : 0, total, newlyReached };
 }
 
-// Removes one of the member's own runs (e.g. a typo). Points don't change.
+// Removes one of the member's own runs (e.g. a typo). Points don't change, except under the finish
+// rule when it drops the total below the goal.
 export async function deleteRun(challenge, userId, runId) {
   const p = await getParticipant(challenge.id, userId);
   if (!p) throw new RunError("Join this challenge first");
@@ -117,7 +136,9 @@ export async function deleteRun(challenge, userId, runId) {
 
   await getRedis().hdel(RESULT_PHOTOS_KEY, runPhotoKey(challenge.id, userId, runId));
   const { updated } = await settle(challenge, p, runs.filter((r) => r.id !== runId));
-  return { participant: updated, total: await getPointsTotal(userId) };
+  // Finish rule: dropping below the goal takes the finish points back to pending.
+  const { participant } = await syncFinishPoints(challenge, updated);
+  return { participant, total: await getPointsTotal(userId) };
 }
 
 // The member's other running goals a run dated `date` can count toward right now: open, in a

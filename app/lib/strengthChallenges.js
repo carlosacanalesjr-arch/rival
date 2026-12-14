@@ -7,13 +7,14 @@
 //                 completion badge on their profile. Each has a plan (sets / reps / rest): the one
 //                 here is the default, and you can change it at /admin/strength (saved in the
 //                 database once supabase/migrations/20261217000000_strength_challenges.sql is run).
-//   competitive   Points + leaderboard, the same point rules as Running: +1 join, +1 first result,
-//                 +15 / +10 / +5 for 1st / 2nd / 3rd when it ends. Every result needs a video (rules
-//                 below). The top 3 go to the review queue at /admin/strength, and placement points
-//                 are paid only once you approve a result. Rejecting one marks it invalid (it loses
-//                 every point from the challenge, plus 1).
+//   competitive   Points + leaderboard, monthly (COMPETITIVE_STRENGTH_TEMPLATES below). Joining and
+//                 submitting a video are worth 2 points, pending until the video is in (that's
+//                 finishing); +15 / +10 / +5 for 1st / 2nd / 3rd when the month ends (challengePoints.js).
+//                 Every result needs a video (rules below). The top 3 go to the review queue at
+//                 /admin/strength, and placement points are paid only once you approve a result.
+//                 Rejecting one marks it invalid (it loses every point from the challenge, plus 1).
 //
-// To add a challenge, copy one of the same type and give it a new `id` (lowercase letters, numbers
+// To add a training challenge, copy one and give it a new `id` (lowercase letters, numbers
 // and dashes). Don't change an id once members have joined it: their progress is stored under it.
 // Dates are YYYY-MM-DD, Central time, both days included. Members can join any time before a
 // challenge ends (including before it starts); logging and submitting open on the start day. To run one again next month, add a copy
@@ -23,6 +24,8 @@
 //   { kind: "once" }                    log it once to complete it ("100 push-ups for time")
 //   { kind: "daily", perDay, days }     at least `perDay` on `days` days in a row
 //   { kind: "total", total }            add up to `total` over the challenge
+
+import { zonedDate } from "@/app/lib/challengeTimeZone";
 
 // Video rules for competitive challenges. MAX_VIDEO_MB must match file_size_limit for the
 // challenge-videos bucket in the migration (52428800 = 50 MB). 50 MB is also the largest upload
@@ -104,34 +107,6 @@ export const STRENGTH_CHALLENGES = [
       notes: "About 20 a day gets you there. Three or four sessions a week works too.",
     },
   },
-
-  // --- Competitive ------------------------------------------------------------------------------
-  {
-    id: "strength-max-pushups-30s",
-    type: "competitive",
-    title: "Max Push-Ups in 30 Seconds",
-    summary: "As many push-ups as you can in 30 seconds, on video.",
-    description: "Set a 30-second timer and do as many push-ups as you can. Film the whole set and submit your count.",
-    goal: "Most push-ups in 30 seconds",
-    seconds: 30,
-    startDay: "2027-01-01",
-    endDay: "2027-01-31",
-    prize: "Leaderboard feature",
-    standard: PUSH_UP_STANDARD,
-  },
-  {
-    id: "strength-max-pushups-60s",
-    type: "competitive",
-    title: "Max Push-Ups in 1 Minute",
-    summary: "As many push-ups as you can in 1 minute, on video.",
-    description: "Set a 1-minute timer and do as many push-ups as you can. Film the whole set and submit your count.",
-    goal: "Most push-ups in 1 minute",
-    seconds: 60,
-    startDay: "2027-01-01",
-    endDay: "2027-01-31",
-    prize: "Leaderboard feature",
-    standard: PUSH_UP_STANDARD,
-  },
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -203,7 +178,81 @@ function toChallenge(c) {
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// COMPETITIVE: these run every month (the 1st to the last day, Central), created automatically
+// like the Running challenges: this month's and next month's show, and members can join either.
+// One video per member per challenge; they can replace it until the month ends.
+// ---------------------------------------------------------------------------------------------
+export const COMPETITIVE_STRENGTH_TEMPLATES = [
+  {
+    key: "max-pushups-30s",
+    title: "Max Push-Ups in 30 Seconds",
+    summary: "As many push-ups as you can in 30 seconds, on video.",
+    description: "Set a 30-second timer and do as many push-ups as you can. Film the whole set and submit your count.",
+    goal: "Most push-ups in 30 seconds",
+    seconds: 30,
+  },
+  {
+    key: "max-pushups-60s",
+    title: "Max Push-Ups in 1 Minute",
+    summary: "As many push-ups as you can in 1 minute, on video.",
+    description: "Set a 1-minute timer and do as many push-ups as you can. Film the whole set and submit your count.",
+    goal: "Most push-ups in 1 minute",
+    seconds: 60,
+  },
+];
+// The first month they run (YYYY-MM). January 2027 keeps the ids it launched with
+// ("strength-max-pushups-30s"), so anyone who already joined stays joined; later months add the
+// month ("strength-max-pushups-30s-2027-02").
+export const COMPETITIVE_FIRST_MONTH = "2027-01";
+
 export const strengthChallenges = STRENGTH_CHALLENGES.map(toChallenge);
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const pad2 = (n) => String(n).padStart(2, "0");
+const COMPETITIVE_ID = /^strength-([a-z0-9-]+?)(?:-(\d{4})-(\d{2}))?$/;
+
+function competitiveFor(template, y, m) {
+  const month = `${y}-${pad2(m)}`;
+  if (month < COMPETITIVE_FIRST_MONTH) return null;
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const legacy = month === COMPETITIVE_FIRST_MONTH;
+  return toChallenge({
+    ...template,
+    id: legacy ? `strength-${template.key}` : `strength-${template.key}-${month}`,
+    type: "competitive",
+    title: `${template.title} · ${MONTH_NAMES[m - 1]}`,
+    startDay: `${month}-01`,
+    endDay: `${month}-${pad2(last)}`,
+    period: "monthly",
+    standard: PUSH_UP_STANDARD,
+  });
+}
+
+// The competitive challenge for an id (any month), or null.
+export function getCompetitiveStrengthChallenge(id) {
+  const match = typeof id === "string" && id.match(COMPETITIVE_ID);
+  if (!match) return null;
+  const [, key, y, m] = match;
+  const template = COMPETITIVE_STRENGTH_TEMPLATES.find((t) => t.key === key);
+  if (!template) return null;
+  if (!y) {
+    const [fy, fm] = COMPETITIVE_FIRST_MONTH.split("-").map(Number);
+    return competitiveFor(template, fy, fm);
+  }
+  const month = Number(m);
+  if (month < 1 || month > 12 || `${y}-${m}` === COMPETITIVE_FIRST_MONTH) return null;
+  return competitiveFor(template, Number(y), month);
+}
+
+export const isCompetitiveStrengthId = (id) => Boolean(getCompetitiveStrengthChallenge(id));
+
+// This month's and next month's competitive challenges (Central), none before the first month.
+export function currentCompetitiveStrengthChallenges(now = Date.now()) {
+  const { y, m } = zonedDate(now);
+  const next = m === 12 ? [y + 1, 1] : [y, m + 1];
+  return [[y, m], next].flatMap(([yy, mm]) => COMPETITIVE_STRENGTH_TEMPLATES.map((t) => competitiveFor(t, yy, mm))).filter(Boolean);
+}
 
 // The day a log counts for (YYYY-MM-DD).
 const logDay = (log) => log.date;
