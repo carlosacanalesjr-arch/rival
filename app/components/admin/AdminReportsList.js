@@ -1,6 +1,9 @@
 "use client";
 
+import { useState } from "react";
+import Link from "next/link";
 import { useReports } from "@/app/lib/ReportsContext";
+import { useEvents } from "@/app/lib/EventsContext";
 
 const KIND_LABELS = {
   event: "Event",
@@ -25,6 +28,20 @@ function formatTimestamp(iso) {
 
 export default function AdminReportsList() {
   const { reports, loading, markReviewed } = useReports();
+  const { removeEvent } = useEvents();
+  // Event ids removed from this screen (so the button shows it's done).
+  const [removed, setRemoved] = useState(() => new Set());
+  const [removeError, setRemoveError] = useState(null);
+
+  // Moderation: takes a reported event off Explore for everyone, then marks the report reviewed.
+  const remove = async (r) => {
+    if (!window.confirm(`Remove "${r.itemLabel || "this event"}" from Explore for everyone?`)) return;
+    setRemoveError(null);
+    const result = await removeEvent(r.itemId);
+    if (result?.status !== "ok") return setRemoveError(result?.error || "Couldn't remove the event.");
+    setRemoved((prev) => new Set(prev).add(r.itemId));
+    markReviewed(r.id);
+  };
 
   const active = reports
     .filter((r) => !r.reviewed)
@@ -34,6 +51,8 @@ export default function AdminReportsList() {
     <div>
       <h1 className="text-xl font-extrabold text-foreground">Reports</h1>
       <p className="mt-1 text-sm text-muted-2">Event/deal reports and app feedback from athletes.</p>
+
+      {removeError && <p className="mt-3 text-sm text-rival-red">{removeError}</p>}
 
       <div className="mt-4 space-y-3">
         {loading && (
@@ -65,6 +84,25 @@ export default function AdminReportsList() {
             )}
 
             <p className="mt-2 text-[11px] text-muted-2">Reported by {r.reporterEmail || "anonymous"}</p>
+
+            {r.kind === "event" && r.itemId && (
+              <div className="mt-3 flex gap-2">
+                <Link
+                  href={`/explore/events/${encodeURIComponent(r.itemId)}`}
+                  className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-border-subtle text-xs font-bold text-foreground-secondary hover:bg-surface-raised"
+                >
+                  Open event
+                </Link>
+                <button
+                  type="button"
+                  disabled={removed.has(r.itemId)}
+                  onClick={() => remove(r)}
+                  className="min-h-11 flex-1 rounded-full border border-rival-red/50 text-xs font-bold text-rival-red disabled:opacity-50"
+                >
+                  {removed.has(r.itemId) ? "Removed" : "Remove event"}
+                </button>
+              </div>
+            )}
 
             <button
               type="button"

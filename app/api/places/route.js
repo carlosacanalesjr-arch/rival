@@ -2,7 +2,7 @@ import { getVerifiedUser, unauthorized } from "@/app/lib/server/auth";
 
 export const dynamic = "force-dynamic";
 
-// Location search for story locations, backed by Photon (OpenStreetMap data, built for
+// Location search for story locations and Explore event cities, backed by Photon (OpenStreetMap data, built for
 // search-as-you-type, no API key). Proxied so the client gets one stable shape and the external
 // service only ever sees the search text. place_id is the OSM element, e.g. "osm:N123".
 const PHOTON_URL = "https://photon.komoot.io/api/";
@@ -37,13 +37,21 @@ export async function GET(request) {
 
     const seen = new Set();
     const places = [];
-    for (const { properties: p } of features) {
+    for (const { properties: p, geometry } of features) {
       if (!p?.name || !p.osm_id) continue;
       const placeId = `osm:${p.osm_type || ""}${p.osm_id}`;
       if (seen.has(placeId)) continue;
       seen.add(placeId);
       const area = [type === "city" ? null : p.city, p.state, p.country].filter(Boolean);
-      places.push({ placeId, name: p.name, type, detail: [...new Set(area)].join(", ") });
+      // [longitude, latitude] (GeoJSON); used by the Explore events distance filter.
+      const [lng, lat] = Array.isArray(geometry?.coordinates) ? geometry.coordinates : [];
+      places.push({
+        placeId,
+        name: p.name,
+        type,
+        detail: [...new Set(area)].join(", "),
+        ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}),
+      });
     }
     return Response.json(places);
   } catch (err) {

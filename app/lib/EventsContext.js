@@ -1,11 +1,23 @@
 "use client";
 
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useAuth } from "@/app/lib/AuthContext";
+import {
+  deleteEvent as dbDeleteEvent,
+  fetchLiveEvents,
+  insertEvent,
+  legacyToEvent,
+  updateEvent,
+  uploadEventImage,
+} from "@/app/lib/exploreEvents";
+import { isEventLive } from "@/app/lib/eventDisplay";
 
-// Same useSyncExternalStore + localStorage pattern as ExerciseContentContext/MediaContext —
-// this app has no backend, so this is the only way posted events survive a reload. Unlike
-// those two (which only ever hold trainer *overlays* on top of programsData.js), there's no
-// separate seed-data module for events: the store starts empty and persists every post.
+// Explore > Races & Events. Events live in Supabase (app/lib/exploreEvents.js), shared by
+// everyone. Until that migration is run, this falls back to the old on-device store below
+// (localStorage), where a post is only seen on the device that made it.
+//
+// Past events drop out on their own: the database only returns events that haven't ended, and the
+// list is filtered again here so one that ends while the app is open disappears too.
 const EventsContext = createContext(null);
 const STORAGE_KEY = "rival_events_v1";
 const HIDDEN_EVENTS_KEY = "rival_events_hidden_v1";
@@ -117,55 +129,143 @@ function writeHiddenMap(next) {
   hiddenListeners.forEach((listener) => listener());
 }
 
+const blobToDataUrl = (blob) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+
 export function EventsProvider({ children }) {
-  const events = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const { user } = useAuth();
+  const localEvents = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const hiddenMap = useSyncExternalStore(subscribeHidden, getHiddenSnapshot, getHiddenServerSnapshot);
+  // { mode: "loading" | "db" | "local", events } — "local" until the migration is run.
+  const [remote, setRemote] = useState({ mode: "loading", events: [] });
+  const [now, setNow] = useState(() => Date.now());
 
-  // New posts go live immediately (reactive moderation via reporting, not pre-review — there's
-  // no reviewer/admin queue in this app, so requiring pre-approval would leave posts stuck
-  // forever). postedByEmail is how a business finds its own posts in the dashboard, since
-  // business accounts have no separate stable id beyond their email.
-  const addEvent = (data, postedByEmail) => {
-    const event = {
-      id: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      status: "approved",
-      reports: [],
-      createdAt: new Date().toISOString(),
-      postedByEmail,
-      ...data,
+  const refresh = useCallback(async () => {
+    const result = await fetchLiveEvents();
+    if (result.status === "ok") setRemote({ mode: "db", events: result.events });
+    else if (result.status === "unavailable") setRemote({ mode: "local", events: [] });
+    else setRemote((prev) => (prev.mode === "loading" ? { mode: "db", events: [] } : prev));
+  }, []);
+
+  // Load on start and again when the account changes (posters and the admin can see more).
+  useEffect(() => {
+    let cancelled = false;
+    fetchLiveEvents().then((result) => {
+      if (cancelled) return;
+      if (result.status === "ok") setRemote({ mode: "db", events: result.events });
+      else if (result.status === "unavailable") setRemote({ mode: "local", events: [] });
+      else setRemote({ mode: "db", events: [] });
+    });
+    return () => {
+      cancelled = true;
     };
-    writeEvents([event, ...events]);
-    return event;
+  }, [user?.id]);
+
+  // Once a minute, so an event that ends while the app is open drops out.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const mode = remote.mode;
+  const events = useMemo(() => {
+    const all = mode === "local" ? localEvents.map(legacyToEvent) : remote.events;
+    return all
+      .filter((e) => e.status !== "removed" && isEventLive(e, now))
+      .sort((a, b) => (a.startsAt || "").localeCompare(b.startsAt || ""));
+  }, [mode, localEvents, remote.events, now]);
+
+  // Business accounts and the admin. `event` is the app's shape without id/ownerId; `image` is a
+  // cropped JPEG blob or null. Goes live right away; moderation is by report. Returns
+  // { ok, event } or { ok: false, error }.
+  const addEvent = async (event, image) => {
+    if (!user) return { ok: false, error: "Sign in to post events." };
+    if (mode === "local") {
+      const saved = {
+        ...event,
+        id: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        status: "approved",
+        reports: [],
+        createdAt: new Date().toISOString(),
+        postedByEmail: user.email,
+        imageUrl: image ? await blobToDataUrl(image) : null,
+      };
+      writeEvents([saved, ...localEvents]);
+      return { ok: true, event: legacyToEvent(saved) };
+    }
+    try {
+      const imageUrl = image ? await uploadEventImage(user.id, image) : null;
+      const result = await insertEvent({ ...event, imageUrl });
+      if (result.status !== "ok") return { ok: false, error: result.error || "Couldn't post the event. Try again." };
+      setRemote((prev) => ({ ...prev, events: [...prev.events, result.event] }));
+      return { ok: true, event: result.event };
+    } catch (err) {
+      return { ok: false, error: err.message || "Couldn't upload the image. Try again." };
+    }
   };
 
-  const reportEvent = (id, reason, note) => {
-    writeEvents(
-      events.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              status: "reported",
-              reports: [...(e.reports || []), { reason, note: note || null, reportedAt: new Date().toISOString() }],
-            }
-          : e
-      )
-    );
+  // Reporting hides the event for the member who reported it; the report itself goes to Admin >
+  // Reports (submitReport, called by the screens), where the admin can remove the event for all.
+  const reportEvent = (id, email) => {
+    if (mode === "local") {
+      writeEvents(localEvents.map((e) => (e.id === id ? { ...e, status: "reported" } : e)));
+      return;
+    }
+    hideEvent(id, email);
   };
 
-  const hideEvent = (eventId, email) => {
+  function hideEvent(eventId, email) {
     if (!email || !eventId) return;
     const current = hiddenMap[email] || [];
     if (current.includes(eventId)) return;
     writeHiddenMap({ ...hiddenMap, [email]: [...current, eventId] });
+  }
+
+  // Admin: paid promotion on/off, or remove an event for everyone (moderation).
+  const setSponsored = async (id, sponsored) => {
+    const result = await updateEvent(id, { sponsored });
+    if (result.status === "ok") setRemote((prev) => ({ ...prev, events: prev.events.map((e) => (e.id === id ? result.event : e)) }));
+    return result;
+  };
+
+  const removeEvent = async (id) => {
+    if (mode === "local") {
+      writeEvents(localEvents.filter((e) => e.id !== id));
+      return { status: "ok" };
+    }
+    const result = await updateEvent(id, { status: "removed" });
+    if (result.status === "ok") setRemote((prev) => ({ ...prev, events: prev.events.filter((e) => e.id !== id) }));
+    return result;
+  };
+
+  // The poster (or admin) deletes their own event.
+  const deleteEvent = async (id) => {
+    if (mode === "local") return removeEvent(id);
+    const result = await dbDeleteEvent(id);
+    if (result.status === "ok") setRemote((prev) => ({ ...prev, events: prev.events.filter((e) => e.id !== id) }));
+    return result;
   };
 
   const value = {
     events,
+    loaded: mode !== "loading",
+    mode,
+    // Old on-device posts, for the business dashboard's "Your events" while in "local" mode.
+    localEvents: mode === "local" ? localEvents.map(legacyToEvent) : [],
+    refresh,
     addEvent,
     reportEvent,
     getEvent: (id) => events.find((e) => e.id === id),
     hideEvent,
     isEventHidden: (eventId, email) => Boolean(email && (hiddenMap[email] || []).includes(eventId)),
+    setSponsored,
+    removeEvent,
+    deleteEvent,
   };
 
   return <EventsContext.Provider value={value}>{children}</EventsContext.Provider>;
