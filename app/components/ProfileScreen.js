@@ -11,7 +11,7 @@ import { useFoundation } from "@/app/lib/FoundationContext";
 import { useAuth } from "@/app/lib/AuthContext";
 import { supabase } from "@/app/lib/supabase";
 import { getInitials } from "@/app/lib/initials";
-import { formatMilesProgress } from "@/app/lib/runningGoals";
+import { formatGoalProgress } from "@/app/lib/runningGoals";
 import BadgeIcon from "@/app/components/BadgeIcon";
 import ReportIssueModal from "@/app/components/ReportIssueModal";
 import BottomNav from "@/app/components/BottomNav";
@@ -50,7 +50,7 @@ const TABS = ["Challenges", "Achievements"];
 function challengeStatus(c) {
   if (c.disqualified) return "Result removed after review";
   if (c.kind === "running-goal") {
-    const miles = formatMilesProgress(c.myResult?.score, c.goalMiles);
+    const miles = formatGoalProgress(c.sport, c.myResult?.score, c.goalAmount);
     if (c.completed) return `${miles} · Goal reached`;
     if (c.upcoming) return `Starts ${c.startLabel}`;
     return c.ended ? `${miles} · Ended` : miles;

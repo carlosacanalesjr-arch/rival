@@ -19,6 +19,9 @@ import { TRAINING_KIND } from "@/app/lib/strengthChallenges";
 // ---------------------------------------------------------------------------------------------
 export const PROGRAM_CHALLENGE_LINKS = {
   Running: "Running",
+  // Row / SkiErg and Bike goals (runningGoals.js): start showing once HYROX / DEKA challenges launch.
+  HYROX: "HYROX",
+  DEKA: "DEKA",
   // Strength & Conditioning programs are Coming Soon: this starts working when they launch.
   "Strength & Conditioning": "Strength",
 };
@@ -67,7 +70,7 @@ export function joinableInCategory(challenges, category) {
   const startOf = (c) => (Number.isFinite(c.startsAt) ? c.startsAt : Date.parse(c.startDate) || 0);
   return challenges
     .filter((c) => c.category === category && !c.joined && c.joinable && !c.ended)
-    .sort((a, b) => startOf(a) - startOf(b) || (a.goalMiles || 0) - (b.goalMiles || 0));
+    .sort((a, b) => startOf(a) - startOf(b) || (a.goalAmount || 0) - (b.goalAmount || 0));
 }
 
 // Joined, open challenges in the category a workout can be logged to.

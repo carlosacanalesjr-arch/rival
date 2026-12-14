@@ -22,6 +22,7 @@ from (values
   (13, '20261218000000_program_enrollments.sql',       to_regclass('public.program_enrollments') is not null),
   (14, '20261219000000_challenge_join_agreements.sql', to_regclass('public.challenge_join_agreements') is not null),
   (15, '20261220000000_challenge_disputes.sql',         exists (select 1 from information_schema.columns
-                                                         where table_schema = 'public' and table_name = 'notification_preferences' and column_name = 'challenge_dispute_updates'))
+                                                         where table_schema = 'public' and table_name = 'notification_preferences' and column_name = 'challenge_dispute_updates')),
+  (16, '20261221000000_challenge_analytics.sql',        to_regclass('public.challenge_suggestion_events') is not null)
 ) as m(n, migration, applied)
 order by n;

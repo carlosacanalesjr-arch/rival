@@ -35,7 +35,7 @@ export default function AdminLayout({ children }) {
         <Link href="/admin" className="text-sm font-extrabold text-foreground">
           Admin <span className="text-rival-red">·</span> Kairos
         </Link>
-        <nav className="ml-auto flex items-center gap-4">
+        <nav className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
           <Link
             href="/admin"
             className={`text-xs font-semibold ${pathname === "/admin" ? "text-foreground" : "text-muted hover:text-foreground"}`}
@@ -60,6 +60,12 @@ export default function AdminLayout({ children }) {
           >
             Strength
           </Link>
+          <Link
+            href="/admin/analytics"
+            className={`text-xs font-semibold ${pathname === "/admin/analytics" ? "text-foreground" : "text-muted hover:text-foreground"}`}
+          >
+            Analytics
+          </Link>
           {isDisputeAdminEmail(user?.email) && (
             <Link
               href="/admin/disputes"
@@ -73,7 +79,8 @@ export default function AdminLayout({ children }) {
           </Link>
         </nav>
       </header>
-      <main className="mx-auto w-full max-w-md flex-1 px-4 pb-12 pt-4">{children}</main>
+      {/* Analytics has wide tables and charts; every other admin page is phone width. */}
+      <main className={`mx-auto w-full flex-1 px-4 pb-12 pt-4 ${pathname === "/admin/analytics" ? "max-w-6xl" : "max-w-md"}`}>{children}</main>
     </div>
   );
 }

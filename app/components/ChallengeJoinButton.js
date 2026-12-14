@@ -1,5 +1,6 @@
 "use client";
 
+import { goalWords } from "@/app/lib/runningGoals";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -37,7 +38,7 @@ export default function ChallengeJoinButton({ challenge, size = "md", className 
     variant = "btn-secondary text-muted";
   } else if (challenge.joined) {
     label =
-      challenge.kind === "running-goal" ? "Log a Run" : challenge.kind === "strength-training" ? "Log Progress" : "Submit Results";
+      challenge.kind === "running-goal" ? goalWords(challenge.sport).logLabel : challenge.kind === "strength-training" ? "Log Progress" : "Submit Results";
     variant = "btn-accent-outline";
   } else if (challenge.kind === "running-goal" && !challenge.joinable) {
     label = "Joining Closed";

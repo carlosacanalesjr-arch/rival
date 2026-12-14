@@ -13,7 +13,7 @@ export default function Evidence({ evidence, unit }) {
       {evidence.runs?.length > 0 ? (
         <div className="mt-2">
           <p className="text-[10px] font-bold uppercase tracking-wide text-muted-2">
-            {evidence.runs.length} logged run{evidence.runs.length === 1 ? "" : "s"}
+            {evidence.runs.length} logged session{evidence.runs.length === 1 ? "" : "s"}
           </p>
           <div className="mt-1.5 grid grid-cols-3 gap-2">
             {evidence.runs.map((run) => (
@@ -21,11 +21,11 @@ export default function Evidence({ evidence, unit }) {
                 {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
                 <img
                   src={run.photoUrl}
-                  alt={`Run of ${run.miles} mi`}
+                  alt={`Log of ${run.miles.toLocaleString()} ${unit || "mi"}`}
                   className="aspect-square w-full rounded-lg border border-border-subtle bg-background object-cover"
                 />
                 <span className="mt-0.5 block text-center text-[10px] text-muted-2">
-                  {run.miles} mi · {new Date(run.at).toLocaleDateString()}
+                  {run.miles.toLocaleString()} {unit || "mi"} · {new Date(run.at).toLocaleDateString()}
                 </span>
               </a>
             ))}

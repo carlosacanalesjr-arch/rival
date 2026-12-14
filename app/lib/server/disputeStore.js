@@ -461,6 +461,7 @@ export async function adminDisputes() {
     const p = await getParticipant(d.challengeId, d.accusedId);
     withEvidence.push({
       ...d,
+      unit: getChallenge(d.challengeId)?.unit || "",
       votes: { valid: d.judges.filter((j) => j.vote === VOTE_VALID).length, notValid: d.judges.filter((j) => j.vote === VOTE_NOT_VALID).length },
       judges: undefined,
       evidence: p ? realResultSnapshot(d.challengeId, d.accusedId, p) : null,

@@ -12,7 +12,7 @@ import CategoryIcon from "@/app/components/CategoryIcon";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
 import OverallRankings from "@/app/components/OverallRankings";
-import { formatMilesProgress } from "@/app/lib/runningGoals";
+import { formatGoalProgress, GOAL_SPORTS } from "@/app/lib/runningGoals";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 
 // Running goals say whether they're weekly or monthly. Any other challenge is Monthly unless it
@@ -187,7 +187,7 @@ function ChallengeCard({ challenge, onOpen }) {
           <div className="mt-3">
             <div className="flex items-center justify-between text-meta">
               <span className="font-semibold text-foreground">
-                {formatMilesProgress(challenge.myResult?.score, challenge.goalMiles)}
+                {formatGoalProgress(challenge.sport, challenge.myResult?.score, challenge.goalAmount)}
               </span>
               {challenge.completed && <span className="font-semibold text-emerald-400">Goal reached 🏅</span>}
             </div>
@@ -267,14 +267,15 @@ export default function ChallengesScreen() {
   // Running shows next week's / month's card for every mileage goal (runningGoals.js), since
   // joining closes the moment a week/month starts and Join signs up for the one starting next
   // Monday / the 1st. This week's / month's card shows too while the member is in it.
-  // Ended challenges move to Past Challenges (for Running, only the ones the member was in).
+  // The same goes for HYROX Row/SkiErg and DEKA Bike goals (runningGoals.js GOAL_SPORTS).
+  // Ended challenges move to Past Challenges (for goal challenges, only the ones the member was in).
   const listed = challenges.filter((c) => {
     if (c.ended) return false;
-    if (c.category !== "Running") return true;
+    if (c.kind !== "running-goal") return true;
     if (c.upcoming) return true;
     return c.open && (c.joined || c.joinable);
   });
-  const past = challenges.filter((c) => c.ended && (c.category !== "Running" || c.joined));
+  const past = challenges.filter((c) => c.ended && (c.kind !== "running-goal" || c.joined));
   const counts = Object.fromEntries(
     CHALLENGE_CATEGORIES.map(({ name }) => [name, listed.filter((c) => c.category === name).length])
   );
@@ -283,7 +284,9 @@ export default function ChallengesScreen() {
   const dailyItems = items.filter((c) => getCadence(c) === "daily");
   const weeklyItems = items.filter((c) => getCadence(c) === "weekly");
   const monthlyItems = items.filter((c) => getCadence(c) === "monthly");
-  const isRunning = selectedCategory.name === "Running";
+  // Goal sports in this category (Running: run; HYROX: row, ski; DEKA: bike): a weekly and a
+  // monthly row for each.
+  const goalSports = Object.entries(GOAL_SPORTS).filter(([, sport]) => sport.category === selectedCategory.name);
   const isStrength = selectedCategory.name === "Strength";
   const trainingItems = items.filter(isTrainingChallenge);
   const competitiveItems = items.filter((c) => !isTrainingChallenge(c));
@@ -353,11 +356,16 @@ export default function ChallengesScreen() {
             <ChallengeRow title="Training Challenges" items={trainingItems} onOpen={openChallenge} />
             <ChallengeRow title="Competitive Challenges" items={competitiveItems} onOpen={openChallenge} />
           </>
-        ) : isRunning ? (
-          <>
-            <ChallengeRow title="Weekly Challenges" items={weeklyItems} onOpen={openChallenge} />
-            <ChallengeRow title="Monthly Challenges" items={monthlyItems} onOpen={openChallenge} />
-          </>
+        ) : goalSports.length > 0 ? (
+          goalSports.map(([key, sport]) => {
+            const prefix = goalSports.length > 1 ? `${sport.name} · ` : "";
+            return (
+              <div key={key}>
+                <ChallengeRow title={`${prefix}Weekly Challenges`} items={weeklyItems.filter((c) => c.sport === key)} onOpen={openChallenge} />
+                <ChallengeRow title={`${prefix}Monthly Challenges`} items={monthlyItems.filter((c) => c.sport === key)} onOpen={openChallenge} />
+              </div>
+            );
+          })
         ) : (
           <>
             <ChallengeRow title="Daily Challenges" items={dailyItems} onOpen={openChallenge} />

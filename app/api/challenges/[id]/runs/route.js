@@ -2,7 +2,7 @@ import { getVerifiedUser } from "@/app/lib/server/auth";
 import { flagForReview, getChallenge, publicParticipation } from "@/app/lib/server/challengeStore";
 import { deleteRunEverywhere, logRunToJoined, RunError } from "@/app/lib/server/runningGoalStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
-import { formatRunDay, isValidRunDate, MAX_MILES_PER_RUN, REVIEW_MILES_PER_RUN } from "@/app/lib/runningGoals";
+import { formatAmount, formatRunDay, goalSport, goalWords, isValidRunDate } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 
@@ -21,7 +21,7 @@ async function load(request, params) {
     return { response: Response.json({ error: "Challenge not found" }, { status: 404 }) };
   }
   if (!canOpenChallenge(challenge, caller.isAdmin)) {
-    return { response: Response.json({ error: "Running challenges are coming soon." }, { status: 403 }) };
+    return { response: Response.json({ error: `${challenge.category} challenges are coming soon.` }, { status: 403 }) };
   }
   if (!isChallengeOpen(challenge)) {
     const error = Date.now() < challenge.startsAt ? `This challenge starts ${challenge.startLabel}.` : "This challenge has ended.";
@@ -40,24 +40,32 @@ const handled = (fn) =>
     }
   });
 
-// Log a run toward a running goal: { miles, date, photoUrl, verification, detectedValue }.
+// Log a run (or a Row / SkiErg / Bike session) toward a goal challenge:
+// { miles, date, photoUrl, verification, detectedValue }. `miles` is the amount in the challenge's
+// unit (miles, meters or calories; runningGoals.js GOAL_SPORTS).
 // `date` (YYYY-MM-DD) is the day the run happened: any day of the challenge window up to today,
 // including days before the member joined. Any number of runs a day. The run also counts toward
 // every other open running goal the member has joined whose window includes that day
 // (logRunToJoined); each challenge's first run earns its +1 submission point.
-// A run over REVIEW_MILES_PER_RUN is saved as "needs review" and goes to the admin review queue.
+// A single log over the sport's `reviewOver` is saved as "needs review" and goes to the admin
+// review queue; over `maxPerLog` it's refused.
 export async function POST(request, { params }) {
   const { response, caller, challenge } = await load(request, params);
   if (response) return response;
 
   const body = (await request.json().catch(() => null)) || {};
+  const sport = goalSport(challenge);
+  const words = goalWords(challenge.sport);
   const miles = Number(body.miles);
-  if (!Number.isFinite(miles) || miles <= 0 || miles > MAX_MILES_PER_RUN) {
-    return Response.json({ error: `Enter the miles for this run (up to ${MAX_MILES_PER_RUN}).` }, { status: 400 });
+  if (!Number.isFinite(miles) || miles <= 0 || miles > sport.maxPerLog) {
+    return Response.json(
+      { error: `Enter the ${words.amountWord} for this ${words.noun} (up to ${formatAmount(challenge.sport, sport.maxPerLog)}).` },
+      { status: 400 }
+    );
   }
   if (!isValidRunDate(challenge, body.date)) {
     return Response.json(
-      { error: `Pick the day you ran, between ${formatRunDay(challenge.startDay)} and today.` },
+      { error: `Pick the day of the ${words.noun}, between ${formatRunDay(challenge.startDay)} and today.` },
       { status: 400 }
     );
   }
@@ -67,7 +75,7 @@ export async function POST(request, { params }) {
   if (body.photoUrl.length > MAX_PHOTO_CHARS) {
     return Response.json({ error: "Photo is too large. Try a smaller image." }, { status: 413 });
   }
-  const needsReview = miles > REVIEW_MILES_PER_RUN;
+  const needsReview = miles > sport.reviewOver;
   const verification = needsReview ? "needs_review" : VERIFICATIONS.has(body.verification) ? body.verification : "needs_review";
   const detectedValue = Number.isFinite(Number(body.detectedValue)) ? Number(body.detectedValue) : null;
 
@@ -85,8 +93,8 @@ export async function POST(request, { params }) {
     if (needsReview) {
       for (const { challenge: c } of outcome.results) {
         await flagForReview(c, caller.userId, {
-          reason: `Single run over ${REVIEW_MILES_PER_RUN} miles`,
-          note: `${miles} mi logged for ${formatRunDay(body.date)}.`,
+          reason: `Single ${words.noun} over ${formatAmount(challenge.sport, sport.reviewOver)}`,
+          note: `${formatAmount(challenge.sport, miles)} logged for ${formatRunDay(body.date)}.`,
         }).catch((err) => console.error("Couldn't queue long run for review", err));
       }
     }

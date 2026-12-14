@@ -464,6 +464,7 @@ export default function TrainingFlow({ id, justStarted = false }) {
 
       {showSuggestion && (
         <ChallengeSuggestionSheet
+          programId={id}
           category={challengeCategory}
           challenges={suggested}
           onNotNow={() => {

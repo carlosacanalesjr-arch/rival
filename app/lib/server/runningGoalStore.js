@@ -13,7 +13,7 @@
 // and later runs never change points. Reaching the goal sets `completedAt` (the completion badge)
 // and notifies the member; deleting runs below the goal clears it again.
 //
-// One log counts toward every open running goal the member has joined (logRunToJoined): the run is
+// One log counts toward every open goal challenge of the same sport the member has joined (logRunToJoined): the run is
 // copied into each of those records with the same id (and its own copy of the photo, so leaving or
 // being removed from one challenge never touches another), and deleteRunEverywhere removes it from
 // all of them again.
@@ -38,7 +38,8 @@ import {
   currentRunningGoalChallenges,
   isValidRunDate,
   MAX_RUNS_PER_CHALLENGE,
-  roundMiles,
+  formatAmount,
+  roundAmount,
 } from "@/app/lib/runningGoals";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
@@ -50,14 +51,15 @@ export class RunError extends Error {
   }
 }
 
-const totalOf = (runs) => roundMiles(runs.reduce((sum, r) => sum + r.miles, 0));
+// `miles` on a run is the amount in the challenge's unit (miles, meters or calories).
+const totalOf = (challenge, runs) => roundAmount(challenge.sport, runs.reduce((sum, r) => sum + r.miles, 0));
 
 // Saves the record with its score/completion recomputed from `runs`, keeps the "latest run" photo
 // copy in step, and announces a newly reached goal. Returns the saved record.
 async function settle(challenge, p, runs) {
   const redis = getRedis();
-  const score = runs.length ? totalOf(runs) : null;
-  const reached = score != null && score >= challenge.goalMiles;
+  const score = runs.length ? totalOf(challenge, runs) : null;
+  const reached = score != null && score >= challenge.goalAmount;
   const newlyReached = reached && !p.completedAt;
   const latest = [...runs].sort((a, b) => b.at.localeCompare(a.at))[0] || null;
 
@@ -83,7 +85,7 @@ async function settle(challenge, p, runs) {
   if (newlyReached) {
     await notify(p.userId, {
       title: `Goal reached: ${challenge.title}`,
-      body: `You ran ${score} miles and earned the ${challenge.goalMiles}-mile completion badge.${
+      body: `You logged ${formatAmount(challenge.sport, score)} and earned the ${challenge.prize}.${
         usesFinishRule(p) ? ` Your ${FINISH_POINTS} pending points are now earned.` : ""
       }`,
     });
@@ -101,7 +103,7 @@ export async function logRun(challenge, userId, { id, miles, date, photoUrl, ver
   const runs = Array.isArray(p.runs) ? p.runs : [];
   if (runs.length >= MAX_RUNS_PER_CHALLENGE) throw new RunError("You've logged the most runs this challenge allows.");
 
-  const run = { id: id || newRunId(), miles: roundMiles(miles), date, verification, detectedValue, at: new Date().toISOString() };
+  const run = { id: id || newRunId(), miles: roundAmount(challenge.sport, miles), date, verification, detectedValue, at: new Date().toISOString() };
   await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, run.id)]: photoUrl });
 
   if (usesFinishRule(p)) {
@@ -145,7 +147,7 @@ export async function deleteRun(challenge, userId, runId) {
 // category they can use, the day inside the window, joined and not removed after review.
 // Returns [{ challenge, participant }].
 async function otherJoinedGoals(challenge, userId, date, isAdmin) {
-  const candidates = currentRunningGoalChallenges().filter(
+  const candidates = currentRunningGoalChallenges(Date.now(), [challenge.sport || "run"]).filter(
     (c) => c.id !== challenge.id && isChallengeOpen(c) && canOpenChallenge(c, isAdmin) && isValidRunDate(c, date)
   );
   if (candidates.length === 0) return [];
@@ -183,7 +185,7 @@ export async function logRunToJoined(challenge, userId, run, { isAdmin = false }
 export async function deleteRunEverywhere(challenge, userId, runId, { isAdmin = false } = {}) {
   const { participant } = await deleteRun(challenge, userId, runId);
   const participants = [participant];
-  const candidates = currentRunningGoalChallenges().filter(
+  const candidates = currentRunningGoalChallenges(Date.now(), [challenge.sport || "run"]).filter(
     (c) => c.id !== challenge.id && isChallengeOpen(c) && canOpenChallenge(c, isAdmin)
   );
   if (candidates.length) {

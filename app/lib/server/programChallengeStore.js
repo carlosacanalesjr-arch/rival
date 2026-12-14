@@ -7,6 +7,7 @@ import { canOpenChallengeCategory } from "@/app/lib/challengeCategories";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { challengeToday, runDay } from "@/app/lib/runningGoals";
 import { getChallenge, notify } from "@/app/lib/server/challengeStore";
+import { getUserSupabase } from "@/app/lib/server/auth";
 import {
   LOGGABLE_KINDS,
   PROGRAM_LOG_REMINDER_DELAY_HOURS,
@@ -23,6 +24,21 @@ export function linkedProgram(programId) {
   const program = typeof programId === "string" ? getProgram(programId) : null;
   if (!program || isComingSoon(program) || !linkedChallengeCategory(program.category)) return null;
   return program;
+}
+
+// Analytics: the member was shown a program's challenge suggestion, tapped "Not now", or joined
+// from it. Saved as the member in challenge_suggestion_events
+// (20261221000000_challenge_analytics.sql). Best effort and never throws: before the migration is
+// run it's simply not recorded.
+export async function recordSuggestionEvent(request, userId, { programId, category, event, challengeId = null }) {
+  try {
+    const { error } = await getUserSupabase(request)
+      .from("challenge_suggestion_events")
+      .insert({ user_id: userId, program_id: programId, challenge_category: category, event, challenge_id: challengeId });
+    if (error && !["PGRST205", "42P01"].includes(error.code)) console.error("Couldn't record a suggestion event", error);
+  } catch (err) {
+    console.error("Couldn't record a suggestion event", err);
+  }
 }
 
 // Records (or, when unchecked, forgets) that the member checked off a day of `program` today.
