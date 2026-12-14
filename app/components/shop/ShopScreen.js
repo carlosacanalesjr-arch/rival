@@ -443,7 +443,7 @@ function ShopBody({ user }) {
         <h1 className="text-display text-foreground">Shop</h1>
         {canOpenShopManage(user) && <ManageLink user={user} />}
       </div>
-      <p className="mt-1 px-4 text-body text-muted">Turn your points into partner discounts.</p>
+      <p className="mt-1 px-4 text-body text-muted">Earn points. Unlock discounts on Kairos gear.</p>
 
       <PointsHeader state={state} />
       {stateError && <p className="mx-4 mt-2 text-sm text-rival-red">{stateError}</p>}

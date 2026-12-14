@@ -39,9 +39,9 @@ export const DEFAULT_CATEGORY_ID = "kairos-general";
 // from cheapest to most expensive.
 // ---------------------------------------------------------------------------------------------
 export const DISCOUNT_TIERS = [
-  { percent: 10, points: 10 },
-  { percent: 15, points: 25 },
-  { percent: 20, points: 40 },
+  { percent: 10, points: 25 },
+  { percent: 15, points: 50 },
+  { percent: 20, points: 100 },
 ];
 
 // Largest discount one code can give, in dollars, however big the order.
