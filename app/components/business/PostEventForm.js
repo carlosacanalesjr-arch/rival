@@ -1,71 +1,145 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useEvents } from "@/app/lib/EventsContext";
-import { eventTypes } from "@/app/lib/exploreSeedData";
+import { EVENT_TYPES } from "@/app/lib/eventTypes";
+import { searchPlaces } from "@/app/lib/stories";
+import ImageCropper from "@/app/components/shop/ImageCropper";
 import ContentGuidelinesModal, { acknowledgeGuidelines, hasAcknowledgedGuidelines } from "@/app/components/explore/ContentGuidelinesModal";
 
-const MAX_BYTES = 4 * 1024 * 1024;
+const inputClass =
+  "min-h-11 w-full rounded-xl border border-border-subtle bg-surface px-3 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none";
 
-const EMPTY = { title: "", type: "", date: "", location: "", description: "", registrationLink: "" };
+const EMPTY = {
+  title: "",
+  type: "",
+  startDate: "",
+  startTime: "",
+  endDate: "",
+  endTime: "",
+  venue: "",
+  cityText: "",
+  city: null, // { label, lat, lng } once picked from the suggestions
+  price: "",
+  hostName: "",
+  description: "",
+  linkUrl: "",
+  linkLabel: "Register",
+  sponsored: false,
+};
 
-export default function PostEventForm() {
+function Label({ children, htmlFor }) {
+  return (
+    <label htmlFor={htmlFor} className="text-xs font-medium text-muted">
+      {children}
+    </label>
+  );
+}
+
+// "2026-01-10" + "07:30" in this device's time zone -> ISO string, or null.
+function toIso(date, time) {
+  if (!date) return null;
+  const d = new Date(`${date}T${time || "00:00"}`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+const addHours = (iso, hours) => (iso ? new Date(Date.parse(iso) + hours * 60 * 60 * 1000).toISOString() : null);
+const hasPassed = (iso) => Date.parse(iso) <= Date.now();
+
+// Business accounts and the admin post Explore events here. The admin can also mark one as
+// Sponsored (paid promotion). Posts go live right away; moderation is by report (Admin > Reports).
+// `onPosted(event)` runs after a successful post.
+export default function PostEventForm({ onPosted }) {
   const { user } = useAuth();
   const { addEvent } = useEvents();
-  const [form, setForm] = useState(EMPTY);
-  const [imageUrl, setImageUrl] = useState(null);
-  const [imageError, setImageError] = useState(null);
+  const isAdmin = Boolean(user?.isTrainer);
+  const [form, setForm] = useState(() => ({ ...EMPTY, hostName: user?.businessName || (isAdmin ? "Kairos" : "") }));
+  const [image, setImage] = useState(null); // { blob, preview }
+  const [cropperKey, setCropperKey] = useState(0);
+  const [suggestions, setSuggestions] = useState([]);
   const [showGuidelines, setShowGuidelines] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
   const [posted, setPosted] = useState(false);
+  const latestCity = useRef("");
 
-  const update = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const update = (key) => (e) => set({ [key]: e.target.value });
 
-  const isValid =
-    form.title.trim() && form.type && form.date.trim() && form.location.trim() && form.description.trim() && form.registrationLink.trim();
+  const cityQuery = form.city ? "" : form.cityText.trim();
+  useEffect(() => {
+    latestCity.current = cityQuery;
+    if (cityQuery.length < 2) return;
+    const timer = setTimeout(() => {
+      searchPlaces(cityQuery, "city")
+        .then((places) => {
+          if (latestCity.current === cityQuery) setSuggestions(places.slice(0, 5));
+        })
+        .catch(() => {});
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [cityQuery]);
 
-  const handleFile = (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setImageError("Choose an image file.");
-      return;
-    }
-    if (file.size > MAX_BYTES) {
-      setImageError("Image is too large (max 4MB).");
-      return;
-    }
-    setImageError(null);
-    const reader = new FileReader();
-    reader.onload = () => setImageUrl(reader.result);
-    reader.readAsDataURL(file);
-  };
+  const startsAt = toIso(form.startDate, form.startTime);
+  // No end given: all day (to 11:59 PM), or 2 hours after a start time.
+  const fixedEnd =
+    form.endDate || form.endTime
+      ? toIso(form.endDate || form.startDate, form.endTime || "23:59")
+      : form.startTime
+        ? addHours(startsAt, 2)
+        : toIso(form.startDate, "23:59");
+  const price = form.price.trim() === "" ? 0 : Number(form.price);
+  const link = form.linkUrl.trim();
 
-  const doSubmit = () => {
-    addEvent(
+  const problems = [];
+  if (!form.title.trim()) problems.push("a name");
+  if (!form.type) problems.push("a type");
+  if (!startsAt) problems.push("a start date");
+  if (startsAt && fixedEnd && Date.parse(fixedEnd) < Date.parse(startsAt)) problems.push("an end after the start");
+  if (fixedEnd && hasPassed(fixedEnd)) problems.push("a date that hasn't passed");
+  if (!form.venue.trim() && !form.cityText.trim()) problems.push("a location");
+  if (!Number.isFinite(price) || price < 0) problems.push("a valid price");
+  if (!form.hostName.trim()) problems.push("a host name");
+  if (!/^https:\/\/[^\s]+\.[^\s]+/.test(link)) problems.push("a link starting with https://");
+  const isValid = problems.length === 0;
+
+  const doSubmit = async () => {
+    setSaving(true);
+    setError(null);
+    const result = await addEvent(
       {
         title: form.title.trim(),
         type: form.type,
-        date: form.date.trim(),
-        location: form.location.trim(),
         description: form.description.trim(),
-        registrationLink: form.registrationLink.trim(),
-        hostName: user.businessName,
-        hostEmail: user.email,
-        imageUrl,
+        startsAt,
+        endsAt: fixedEnd,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        venue: form.venue.trim(),
+        city: form.city?.label || form.cityText.trim(),
+        lat: form.city?.lat ?? null,
+        lng: form.city?.lng ?? null,
+        priceCents: Math.round(price * 100),
+        hostName: form.hostName.trim(),
+        linkUrl: link,
+        linkLabel: form.linkLabel,
+        sponsored: isAdmin && form.sponsored,
       },
-      user.email
+      image?.blob || null
     );
-    setForm(EMPTY);
-    setImageUrl(null);
+    setSaving(false);
+    if (!result.ok) return setError(result.error);
+    setForm({ ...EMPTY, hostName: form.hostName });
+    setImage(null);
+    setCropperKey((k) => k + 1);
     setPosted(true);
     setTimeout(() => setPosted(false), 3000);
+    onPosted?.(result.event);
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!isValid) return;
+    if (!isValid || saving) return;
     if (!hasAcknowledgedGuidelines(user.email)) {
       setShowGuidelines(true);
       return;
@@ -74,75 +148,153 @@ export default function PostEventForm() {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3">
-      <input
-        value={form.title}
-        onChange={update("title")}
-        placeholder="Event name"
-        className="min-h-11 w-full rounded-xl border border-border-subtle bg-surface px-3 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
-      />
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div>
+        <Label htmlFor="ev-title">Event name</Label>
+        <input id="ev-title" value={form.title} onChange={update("title")} maxLength={120} className={`${inputClass} mt-1`} />
+      </div>
 
-      <div className="flex flex-wrap gap-2">
-        {eventTypes.map((type) => (
-          <button
-            key={type}
-            type="button"
-            onClick={() => setForm((f) => ({ ...f, type }))}
-            className={`min-h-11 rounded-full border px-4 text-xs font-bold transition ${
-              form.type === type
-                ? "border-rival-red bg-rival-red/15 text-rival-red"
-                : "border-border-subtle bg-background text-muted hover:border-border-strong"
-            }`}
-          >
-            {type}
-          </button>
-        ))}
+      <div>
+        <p className="text-xs font-medium text-muted">Type</p>
+        <div className="mt-1.5 grid gap-2">
+          {EVENT_TYPES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => set({ type: t.id })}
+              aria-pressed={form.type === t.id}
+              className={`flex min-h-11 flex-col items-start justify-center rounded-xl border px-3 py-2 text-left transition ${
+                form.type === t.id ? "border-rival-red bg-rival-red/10" : "border-border-subtle bg-surface hover:border-border-strong"
+              }`}
+            >
+              <span className={`text-sm font-bold ${form.type === t.id ? "text-rival-red" : "text-foreground"}`}>{t.label}</span>
+              <span className="text-[11px] text-muted-2">{t.hint}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <input
-          value={form.date}
-          onChange={update("date")}
-          placeholder="Date (e.g. Oct 18, 2026)"
-          className="min-h-11 rounded-xl border border-border-subtle bg-surface px-3 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
-        />
-        <input
-          value={form.location}
-          onChange={update("location")}
-          placeholder="Location"
-          className="min-h-11 rounded-xl border border-border-subtle bg-surface px-3 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
-        />
+        <div>
+          <Label htmlFor="ev-start-date">Start date</Label>
+          <input id="ev-start-date" type="date" value={form.startDate} onChange={update("startDate")} className={`${inputClass} mt-1`} />
+        </div>
+        <div>
+          <Label htmlFor="ev-start-time">Start time (optional)</Label>
+          <input id="ev-start-time" type="time" value={form.startTime} onChange={update("startTime")} className={`${inputClass} mt-1`} />
+        </div>
+        <div>
+          <Label htmlFor="ev-end-date">End date (optional)</Label>
+          <input id="ev-end-date" type="date" value={form.endDate} onChange={update("endDate")} className={`${inputClass} mt-1`} />
+        </div>
+        <div>
+          <Label htmlFor="ev-end-time">End time (optional)</Label>
+          <input id="ev-end-time" type="time" value={form.endTime} onChange={update("endTime")} className={`${inputClass} mt-1`} />
+        </div>
       </div>
-
-      <textarea
-        value={form.description}
-        onChange={update("description")}
-        placeholder="Description"
-        rows={3}
-        className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
-      />
-
-      <input
-        value={form.registrationLink}
-        onChange={update("registrationLink")}
-        placeholder="Registration link (https://…)"
-        className="min-h-11 w-full rounded-xl border border-border-subtle bg-surface px-3 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
-      />
+      <p className="-mt-2 text-[11px] text-muted-2">
+        No end? It runs all day, or 2 hours if you give a start time. It disappears from Explore once it ends.
+      </p>
 
       <div>
-        <label className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-dashed border-border-subtle bg-surface text-xs font-semibold text-muted hover:border-border-strong">
-          {imageUrl ? "Image selected — tap to replace" : "Add a thumbnail image (optional)"}
-          <input type="file" accept="image/*" className="hidden" onChange={handleFile} />
-        </label>
-        {imageError && <p className="mt-1 text-xs text-rival-red">{imageError}</p>}
+        <Label htmlFor="ev-venue">Venue or address</Label>
+        <input id="ev-venue" value={form.venue} onChange={update("venue")} maxLength={200} className={`${inputClass} mt-1`} />
       </div>
+      <div className="relative">
+        <Label htmlFor="ev-city">City</Label>
+        <input
+          id="ev-city"
+          value={form.cityText}
+          onChange={(e) => {
+            set({ cityText: e.target.value, city: null });
+            if (e.target.value.trim().length < 2) setSuggestions([]);
+          }}
+          placeholder="Start typing, then pick it from the list"
+          className={`${inputClass} mt-1`}
+        />
+        {cityQuery.length >= 2 && suggestions.length > 0 && (
+          <ul className="absolute inset-x-0 z-20 mt-1 overflow-hidden rounded-xl border border-border-subtle bg-surface-raised shadow-lg">
+            {suggestions.map((p) => (
+              <li key={p.placeId}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const label = [p.name, p.detail].filter(Boolean).join(", ");
+                    setSuggestions([]);
+                    set({ cityText: label, city: { label, lat: p.lat ?? null, lng: p.lng ?? null } });
+                  }}
+                  className="flex min-h-11 w-full flex-col justify-center px-3 py-1.5 text-left hover:bg-black/20"
+                >
+                  <span className="text-sm font-semibold text-foreground">{p.name}</span>
+                  {p.detail && <span className="text-[11px] text-muted-2">{p.detail}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-1 text-[11px] text-muted-2">Picking the city from the list lets members find it with the distance filter.</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <Label htmlFor="ev-price">Price ($)</Label>
+          <input id="ev-price" inputMode="decimal" value={form.price} onChange={update("price")} placeholder="Blank = Free" className={`${inputClass} mt-1`} />
+        </div>
+        <div>
+          <Label htmlFor="ev-host">Host name</Label>
+          <input id="ev-host" value={form.hostName} onChange={update("hostName")} maxLength={120} className={`${inputClass} mt-1`} />
+        </div>
+      </div>
+
+      <div>
+        <Label htmlFor="ev-desc">Description</Label>
+        <textarea id="ev-desc" value={form.description} onChange={update("description")} rows={3} maxLength={4000} className={`${inputClass} mt-1 py-2.5`} />
+      </div>
+
+      <div>
+        <Label htmlFor="ev-link">Link to register or learn more</Label>
+        <input id="ev-link" type="url" value={form.linkUrl} onChange={update("linkUrl")} placeholder="https://…" className={`${inputClass} mt-1`} />
+        <div className="mt-2 flex gap-2">
+          {["Register", "Learn more"].map((label) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => set({ linkLabel: label })}
+              aria-pressed={form.linkLabel === label}
+              className={`min-h-11 flex-1 rounded-full border text-xs font-bold ${
+                form.linkLabel === label ? "border-rival-red bg-rival-red/15 text-rival-red" : "border-border-subtle text-muted"
+              }`}
+            >
+              Button: {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div key={cropperKey}>
+        <ImageCropper label="Event image (optional)" outputWidth={1200} outputHeight={630} onCropped={(blob, preview) => setImage({ blob, preview })} />
+      </div>
+
+      {isAdmin && (
+        <label className="flex min-h-11 items-center gap-3 rounded-xl border border-border-subtle bg-surface px-3">
+          <input type="checkbox" checked={form.sponsored} onChange={(e) => set({ sponsored: e.target.checked })} className="h-4 w-4 accent-rival-red" />
+          <span className="text-sm text-foreground">
+            Sponsored <span className="text-muted-2">(paid promotion)</span>
+          </span>
+        </label>
+      )}
+
+      {!isValid && (form.title || form.type || form.startDate) && (
+        <p className="text-xs text-muted-2">Still needed: {problems.join(", ")}.</p>
+      )}
+      {error && <p className="text-xs text-rival-red">{error}</p>}
 
       <button
         type="submit"
-        disabled={!isValid}
+        disabled={!isValid || saving}
         className="min-h-11 w-full rounded-full bg-rival-red text-sm font-extrabold tracking-wide text-white disabled:opacity-40"
       >
-        POST EVENT
+        {saving ? "POSTING…" : "POST EVENT"}
       </button>
 
       {posted && <p className="text-center text-xs font-semibold text-emerald-400">Event posted ✓</p>}

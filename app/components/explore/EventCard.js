@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import ReportModal from "@/app/components/explore/ReportModal";
+import { eventTypeLabel } from "@/app/lib/eventTypes";
+import { formatEventLocation, formatEventPrice, formatEventWhen } from "@/app/lib/eventDisplay";
 
 function CalendarIcon() {
   return (
@@ -41,11 +43,23 @@ function KebabIcon() {
   );
 }
 
-// Full-width version, same fields the request asked for: name, type badge, date, location,
-// host, thumbnail, plus the report kebab menu every UGC card needs (Apple guideline 1.2).
-export default function EventCard({ event, onOpen, onReport }) {
+function TagIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z" strokeLinejoin="round" />
+      <circle cx="7.5" cy="7.5" r="1.5" />
+    </svg>
+  );
+}
+
+// Image, name, type badge, date and time, location, price (or "Free"), host, and the Register /
+// Learn more link (new tab), plus "Sponsored" for paid promotion and the report menu every
+// member-posted card has (Apple guideline 1.2). `distance` (miles) shows when filtering by place.
+export default function EventCard({ event, onOpen, onReport, distance = null }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [showReport, setShowReport] = useState(false);
+  const price = formatEventPrice(event);
+  const location = formatEventLocation(event);
 
   return (
     <div
@@ -60,35 +74,61 @@ export default function EventCard({ event, onOpen, onReport }) {
       }}
       className="relative cursor-pointer overflow-hidden rounded-2xl border border-border-subtle bg-surface"
     >
-      <div className="flex gap-3 p-3 pr-11">
-        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border-subtle bg-surface-raised text-muted-3">
-          {event.imageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- runtime data URLs, not static assets
-            <img src={event.imageUrl} alt={event.title} className="h-full w-full object-cover" />
-          ) : (
-            <ImagePlaceholderIcon />
-          )}
-        </div>
+      <div className="relative flex h-36 w-full items-center justify-center overflow-hidden bg-surface-raised text-muted-3">
+        {event.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- runtime uploads, not static assets
+          <img src={event.imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+        ) : (
+          <ImagePlaceholderIcon />
+        )}
+        {event.sponsored && (
+          <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+            Sponsored
+          </span>
+        )}
+      </div>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">{event.title}</p>
-            <span className="shrink-0 rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">
-              {event.type}
-            </span>
-          </div>
-          <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted">
-            <CalendarIcon /> {event.date}
+      <div className="p-3 pr-3">
+        <div className="flex items-start gap-2 pr-8">
+          <span className="shrink-0 rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">
+            {eventTypeLabel(event.type)}
+          </span>
+        </div>
+        <p className="mt-1.5 text-base font-bold leading-snug text-foreground">{event.title}</p>
+        <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted">
+          <CalendarIcon /> {formatEventWhen(event)}
+        </p>
+        {location && (
+          <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted">
+            <PinIcon /> <span className="truncate">{location}</span>
+            {distance != null && <span className="shrink-0 text-muted-2">· {Math.round(distance)} mi</span>}
           </p>
-          <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted">
-            <PinIcon /> {event.location}
+        )}
+        {price && (
+          <p className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-foreground-secondary">
+            <TagIcon /> {price}
           </p>
-          <p className="mt-1 truncate text-[11px] text-muted-2">Hosted by {event.hostName}</p>
+        )}
+        <div className="mt-2.5 flex items-center gap-2">
+          <p className="min-w-0 flex-1 truncate text-[11px] text-muted-2">Hosted by {event.hostName}</p>
+          {event.linkUrl && (
+            <a
+              href={event.linkUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              className="flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-rival-red px-3.5 text-xs font-bold text-white hover:bg-red-600"
+            >
+              {event.linkLabel || "Register"} <span aria-hidden>↗</span>
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          )}
         </div>
       </div>
 
       <div
-        className="absolute right-1 top-1"
+        className="absolute right-1 top-[9.25rem]"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
       >

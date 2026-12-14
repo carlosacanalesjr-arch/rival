@@ -7,7 +7,8 @@ import BottomNav from "@/app/components/BottomNav";
 import SegmentedControl from "@/app/components/explore/SegmentedControl";
 import EventCard from "@/app/components/explore/EventCard";
 import DealCard from "@/app/components/explore/DealCard";
-import EventsFilterBar from "@/app/components/explore/EventsFilterBar";
+import EventsFilterBar, { DEFAULT_EVENT_FILTERS } from "@/app/components/explore/EventsFilterBar";
+import { matchesDateFilter, milesBetween } from "@/app/lib/eventDisplay";
 import DealsFilterBar from "@/app/components/explore/DealsFilterBar";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useEvents } from "@/app/lib/EventsContext";
@@ -16,38 +17,40 @@ import { submitReport } from "@/app/lib/ReportsContext";
 
 const SEGMENTS = ["Races & Events", "Deals"];
 
-function matchesDateRange(dateStr, fromStr, toStr) {
-  const date = new Date(dateStr);
-  if (Number.isNaN(date.getTime())) return true;
-  if (fromStr && date < new Date(fromStr)) return false;
-  if (toStr && date > new Date(toStr)) return false;
-  return true;
+// Text match on the event's city or venue, for a typed location that wasn't picked from the list.
+function matchesLocationText(event, text) {
+  const q = text.trim().toLowerCase();
+  if (!q) return true;
+  return `${event.city} ${event.venue}`.toLowerCase().includes(q);
 }
 
 export default function ExploreScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { events, reportEvent, isEventHidden } = useEvents();
+  const { events, loaded: eventsLoaded, reportEvent, isEventHidden } = useEvents();
   const { deals, reportDeal, isDealHidden } = useDeals();
 
   const [segment, setSegment] = useState(SEGMENTS[0]);
-  const [eventFilters, setEventFilters] = useState({ type: "All", location: "", dateFrom: "", dateTo: "" });
+  const [eventFilters, setEventFilters] = useState(DEFAULT_EVENT_FILTERS);
+  // Business accounts and the admin post events.
+  const canPost = Boolean(user?.isBusiness || user?.isTrainer);
   const [dealFilters, setDealFilters] = useState({ category: "All", location: "" });
 
-  // "Normal browsing" excludes anything reported (hidden pending review, per Apple guideline
-  // 1.2) and anything this athlete has personally marked "Not interested" in.
-  const visibleEvents = useMemo(
-    () =>
-      events.filter((e) => {
-        if (e.status === "reported") return false;
-        if (isEventHidden(e.id, user?.email)) return false;
-        if (eventFilters.type !== "All" && e.type !== eventFilters.type) return false;
-        if (eventFilters.location && !e.location.toLowerCase().includes(eventFilters.location.toLowerCase())) return false;
-        if (!matchesDateRange(e.date, eventFilters.dateFrom, eventFilters.dateTo)) return false;
-        return true;
-      }),
-    [events, eventFilters, isEventHidden, user?.email]
-  );
+  // Excludes anything this member reported or marked "Not interested", then applies the filters.
+  // Past events are already gone (EventsContext). With a place and a distance picked, only events
+  // with a known location within that distance show, each with its distance.
+  const visibleEvents = useMemo(() => {
+    const { type, date, locationText, point, distance } = eventFilters;
+    return events
+      .filter((e) => !isEventHidden(e.id, user?.email))
+      .filter((e) => type === "all" || e.type === type)
+      .filter((e) => matchesDateFilter(e, date))
+      .map((e) => ({
+        event: e,
+        miles: point && Number.isFinite(e.lat) && Number.isFinite(e.lng) ? milesBetween(point, e) : null,
+      }))
+      .filter(({ event, miles }) => (point ? !distance || (miles != null && miles <= distance) : matchesLocationText(event, locationText)));
+  }, [events, eventFilters, isEventHidden, user?.email]);
 
   const visibleDeals = useMemo(
     () =>
@@ -68,7 +71,7 @@ export default function ExploreScreen() {
       <main className="mx-auto w-full max-w-md flex-1 pb-24">
         <div className="px-4 pt-5">
           <h1 className="text-xl font-extrabold text-foreground">Explore</h1>
-          <p className="mt-1 text-sm text-muted">Races, events, and deals from the community.</p>
+          <p className="mt-1 text-sm text-muted">Races, expos, wellness events, workshops, and deals near you.</p>
         </div>
 
         <div className="px-4 pt-4">
@@ -77,22 +80,36 @@ export default function ExploreScreen() {
 
         {segment === "Races & Events" ? (
           <>
+            {canPost && (
+              <div className="px-4 pt-4">
+                <button
+                  type="button"
+                  onClick={() => router.push("/explore/events/new")}
+                  className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border border-rival-red/50 bg-rival-red/10 text-sm font-bold text-rival-red hover:bg-rival-red/15"
+                >
+                  + Post an event
+                </button>
+              </div>
+            )}
             <div className="mt-4">
-              <EventsFilterBar filters={eventFilters} onChange={setEventFilters} />
+              <EventsFilterBar filters={eventFilters} onChange={setEventFilters} canSearchPlaces={Boolean(user)} />
             </div>
             <div className="space-y-3 px-4">
-              {visibleEvents.length === 0 ? (
+              {!eventsLoaded ? (
+                <p className="mt-6 text-center text-sm text-muted-2">Loading events…</p>
+              ) : visibleEvents.length === 0 ? (
                 <p className="mt-6 text-center text-sm text-muted-2">
-                  {events.length === 0 ? "No events posted yet." : "No events match those filters."}
+                  {events.length === 0 ? "No upcoming events yet." : "No events match those filters."}
                 </p>
               ) : (
-                visibleEvents.map((event) => (
+                visibleEvents.map(({ event, miles }) => (
                   <EventCard
                     key={event.id}
                     event={event}
+                    distance={miles}
                     onOpen={(id) => router.push(`/explore/events/${id}`)}
                     onReport={(id, reason, note) => {
-                      reportEvent(id, reason, note);
+                      reportEvent(id, user?.email);
                       submitReport({
                         kind: "event",
                         itemId: id,

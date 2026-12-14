@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useEvents } from "@/app/lib/EventsContext";
 import { submitReport } from "@/app/lib/ReportsContext";
 import ReportModal from "@/app/components/explore/ReportModal";
+import { fetchEvent } from "@/app/lib/exploreEvents";
+import { eventTypeLabel } from "@/app/lib/eventTypes";
+import { formatEventLocation, formatEventPrice, formatEventWhen, isEventLive } from "@/app/lib/eventDisplay";
 
 function BackIcon() {
   return (
@@ -27,15 +30,40 @@ function InfoTile({ label, value }) {
 export default function EventDetailScreen({ id }) {
   const router = useRouter();
   const { user } = useAuth();
-  const { getEvent, reportEvent, hideEvent } = useEvents();
-  const event = getEvent(id);
+  const { getEvent, reportEvent, hideEvent, loaded, mode, setSponsored, removeEvent, deleteEvent } = useEvents();
+  const listed = getEvent(id);
+  // Not in the live list: a past or removed event its poster or the admin opened, or one that
+  // isn't loaded yet. { id, event } once looked up.
+  const [fetched, setFetched] = useState(null);
   const [showReport, setShowReport] = useState(false);
   const [reported, setReported] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [adminError, setAdminError] = useState(null);
+
+  useEffect(() => {
+    if (listed || !loaded || mode !== "db") return;
+    let cancelled = false;
+    fetchEvent(id).then((r) => {
+      if (!cancelled) setFetched({ id, event: r.event || null });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [listed, loaded, mode, id]);
+
+  const event = listed || (fetched?.id === id ? fetched.event : null);
+  const isAdmin = Boolean(user?.isTrainer);
+  const isPoster = Boolean(user && event && (event.ownerId ? event.ownerId === user.id : event.postedByEmail === user.email));
+
+  if (!event && (!loaded || (mode === "db" && fetched?.id !== id))) {
+    return <div className="min-h-screen bg-background" />;
+  }
 
   if (!event) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center">
-        <p className="text-lg font-bold text-foreground">Event not found</p>
+        <p className="text-lg font-bold text-foreground">This event isn&apos;t available</p>
+        <p className="text-sm text-muted-2">It may have ended or been removed.</p>
         <button
           onClick={() => router.push("/explore")}
           className="min-h-11 rounded-full bg-rival-red px-5 text-sm font-bold text-white"
@@ -45,6 +73,19 @@ export default function EventDetailScreen({ id }) {
       </div>
     );
   }
+
+  const price = formatEventPrice(event);
+  const location = formatEventLocation(event);
+  const ended = !isEventLive(event);
+
+  const adminAction = async (fn) => {
+    setBusy(true);
+    setAdminError(null);
+    const result = await fn();
+    setBusy(false);
+    if (result?.status !== "ok") setAdminError(result?.error || "That didn't work. Try again.");
+    return result;
+  };
 
   const handleNotInterested = () => {
     hideEvent(event.id, user?.email);
@@ -78,15 +119,32 @@ export default function EventDetailScreen({ id }) {
 
         <div className="relative border-b border-border-subtle bg-surface px-4 pb-5 pt-5">
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-rival-red to-orange-500" aria-hidden />
-          <span className="inline-block rounded-full bg-rival-red/15 px-2.5 py-1 text-[11px] font-bold text-rival-red">
-            {event.type}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-block rounded-full bg-rival-red/15 px-2.5 py-1 text-[11px] font-bold text-rival-red">
+              {eventTypeLabel(event.type)}
+            </span>
+            {event.sponsored && (
+              <span className="inline-block rounded-full bg-surface-raised px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-muted">
+                Sponsored
+              </span>
+            )}
+            {(ended || event.status === "removed") && (
+              <span className="inline-block rounded-full bg-surface-raised px-2.5 py-1 text-[11px] font-bold text-muted">
+                {event.status === "removed" ? "Removed" : "Ended"}
+              </span>
+            )}
+          </div>
           <h2 className="mt-3 text-2xl font-extrabold text-foreground">{event.title}</h2>
           <p className="mt-3 text-sm leading-relaxed text-muted">{event.description}</p>
 
           <div className="mt-4 grid grid-cols-2 gap-2">
-            <InfoTile label="Date" value={event.date} />
-            <InfoTile label="Location" value={event.location} />
+            <InfoTile label="When" value={formatEventWhen(event)} />
+            <InfoTile label="Price" value={price || "See link"} />
+            {location && (
+              <div className="col-span-2">
+                <InfoTile label="Location" value={location} />
+              </div>
+            )}
           </div>
         </div>
 
@@ -103,7 +161,6 @@ export default function EventDetailScreen({ id }) {
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-bold text-foreground">{event.hostName}</p>
-              <p className="truncate text-xs text-muted-2">{event.hostEmail}</p>
             </div>
           </div>
 
@@ -123,17 +180,74 @@ export default function EventDetailScreen({ id }) {
           </div>
 
           {reported && <p className="mt-2 text-center text-xs font-semibold text-emerald-400">Report submitted — thanks.</p>}
+
+          {(isAdmin || isPoster) && (
+            <div className="mt-6 rounded-2xl border border-border-subtle bg-surface p-4">
+              <p className="text-xs font-bold uppercase tracking-wide text-muted-2">{isAdmin ? "Admin" : "Your event"}</p>
+              {isAdmin && event.source === "db" && (
+                <label className="mt-3 flex min-h-11 items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={event.sponsored}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      adminAction(() => setSponsored(event.id, next)).then((r) => {
+                        if (r?.status === "ok" && fetched?.event) setFetched({ id, event: r.event });
+                      });
+                    }}
+                    className="h-4 w-4 accent-rival-red"
+                  />
+                  <span className="text-sm text-foreground">
+                    Sponsored <span className="text-muted-2">(paid promotion)</span>
+                  </span>
+                </label>
+              )}
+              <div className="mt-3 flex gap-2">
+                {isAdmin && event.status !== "removed" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (!window.confirm("Remove this event from Explore for everyone?")) return;
+                      const r = await adminAction(() => removeEvent(event.id));
+                      if (r?.status === "ok") router.push("/explore");
+                    }}
+                    className="min-h-11 flex-1 rounded-full border border-rival-red/50 text-xs font-bold text-rival-red disabled:opacity-50"
+                  >
+                    Remove event
+                  </button>
+                )}
+                {isPoster && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (!window.confirm("Delete your event? This can't be undone.")) return;
+                      const r = await adminAction(() => deleteEvent(event.id));
+                      if (r?.status === "ok") router.push("/explore");
+                    }}
+                    className="min-h-11 flex-1 rounded-full border border-border-subtle text-xs font-bold text-foreground-secondary disabled:opacity-50"
+                  >
+                    Delete event
+                  </button>
+                )}
+              </div>
+              {adminError && <p className="mt-2 text-xs text-rival-red">{adminError}</p>}
+            </div>
+          )}
         </section>
       </main>
 
       <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-md border-t border-border-subtle bg-background/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
         <a
-          href={event.registrationLink}
+          href={event.linkUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex min-h-11 w-full items-center justify-center rounded-full bg-rival-red text-sm font-extrabold tracking-wide text-white hover:bg-red-600"
+          className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full bg-rival-red text-sm font-extrabold tracking-wide text-white hover:bg-red-600"
         >
-          REGISTER
+          {(event.linkLabel || "Register").toUpperCase()} <span aria-hidden>↗</span>
+          <span className="sr-only">(opens in a new tab)</span>
         </a>
       </div>
 
@@ -142,7 +256,7 @@ export default function EventDetailScreen({ id }) {
           targetLabel={event.title}
           onClose={() => setShowReport(false)}
           onSubmit={(reason, note) => {
-            reportEvent(event.id, reason, note);
+            reportEvent(event.id, user?.email);
             submitReport({
               kind: "event",
               itemId: event.id,

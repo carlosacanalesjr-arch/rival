@@ -1,6 +1,5 @@
-// Explore tab options: the event types and deal categories the filters and the business post
-// forms offer.
-export const eventTypes = ["HYROX", "CrossFit", "DEKA", "Spartan", "Other"];
+// Explore tab options: the deal categories the Deals filter and the business deal form offer.
+// Event types are in app/lib/eventTypes.js.
 
 export const dealCategories = [
   "Gear & Apparel",
