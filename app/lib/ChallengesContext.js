@@ -115,7 +115,7 @@ export function ChallengesProvider({ children }) {
           ? training.percent
           : mine
           ? runningGoal
-            ? Math.min(100, Math.round(((mine.score || 0) / c.goalMiles) * 100))
+            ? Math.min(100, Math.round(((mine.score || 0) / c.goalAmount) * 100))
             : mine.score != null
               ? 100
               : 0
@@ -163,11 +163,11 @@ export function ChallengesProvider({ children }) {
 
   // Only called from the join screen (JoinWelcomeSheet.js), once the member tapped "I agree,
   // let's go": the server refuses a join without `agreed`.
-  const joinChallenge = async (id) => {
+  const joinChallenge = async (id, source = null) => {
     if (!user) return { ok: false, needsLogin: true };
     const result = await callApi(`/api/challenges/${id}/participation`, {
       method: "POST",
-      body: { name: user.firstName, initials: getInitials(user), agreed: true },
+      body: { name: user.firstName, initials: getInitials(user), agreed: true, ...(source ? { source } : {}) },
     });
     if (result.ok) applyParticipation(id, result.participation, result.points);
     return result;

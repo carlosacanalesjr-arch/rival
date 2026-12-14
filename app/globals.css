@@ -19,6 +19,12 @@
   --rival-red: #ff1f3d;
   --rival-red-dim: #7a0f1e;
   --rival-red-glow: #ff1f3d66;
+  /* Chart series (admin analytics), fixed order, validated for color-vision deficiency. */
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-4: #d28e05;
+  --viz-5: #e24d8b;
 }
 
 /* System preference, only when no explicit choice overrides it. */
@@ -34,11 +40,21 @@
     --muted: #71717a;
     --muted-2: #8a8a94;
     --muted-3: #a1a1aa;
+    --viz-1: #257de0;
+    --viz-2: #f47230;
+    --viz-3: #00b894;
+    --viz-4: #f2a600;
+    --viz-5: #ee7fac;
   }
 }
 
 /* Explicit Settings choice — wins over the system preference either direction. */
 :root[data-theme="light"] {
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-4: #f2a600;
+  --viz-5: #ee7fac;
   --background: #ffffff;
   --surface: #f7f7f8;
   --surface-raised: #eeeef0;
@@ -52,6 +68,11 @@
 }
 
 :root[data-theme="dark"] {
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-4: #d28e05;
+  --viz-5: #e24d8b;
   --background: #000000;
   --surface: #0d0d0d;
   --surface-raised: #161616;

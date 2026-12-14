@@ -1,5 +1,6 @@
 "use client";
 
+import { goalSport } from "@/app/lib/runningGoals";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { authFetch } from "@/app/lib/authFetch";
@@ -68,6 +69,12 @@ export function markSuggestionShown(programId, today) {
   try {
     if (today) localStorage.setItem(shownKey(programId), today);
   } catch {}
+  // For analytics (/admin/analytics: program → challenge conversion). Best effort.
+  authFetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "shown", programId }),
+  }).catch(() => {});
 }
 function lastShownDay(programId) {
   try {
@@ -103,11 +110,18 @@ function challengeWhen(c) {
 // "Want to compete while you train? Join a running challenge." Join opens the same join screen as
 // everywhere else (JoinWelcomeSheet: rules + "I agree, let's go"); once they've joined, the
 // training screen stops showing this (they're in a challenge).
-export function ChallengeSuggestionSheet({ category, challenges, onNotNow }) {
+export function ChallengeSuggestionSheet({ programId, category, challenges, onNotNow }) {
   const words = linkWords(category);
   const [joining, setJoining] = useState(null); // the challenge whose join screen is open
   if (joining) {
-    return <JoinWelcomeSheet challenge={joining} onClose={() => setJoining(null)} onJoined={() => setJoining(null)} />;
+    return (
+      <JoinWelcomeSheet
+        challenge={joining}
+        source={{ type: "program_suggestion", programId }}
+        onClose={() => setJoining(null)}
+        onJoined={() => setJoining(null)}
+      />
+    );
   }
   return (
     <Sheet labelledBy="challenge-suggestion-title">
@@ -139,12 +153,14 @@ export function ChallengeSuggestionSheet({ category, challenges, onNotNow }) {
 }
 
 // "Nice work! Log this run for your challenge?" Log opens the challenge's log form (today's date is
-// already picked); the member still enters the miles and adds the photo. Running: one button, since
-// a run counts toward every running challenge they've joined. Others: one per challenge.
+// already picked); the member still enters the amount and adds the photo. Goal challenges: one
+// button per sport, since a log counts toward every challenge of that sport they've joined
+// (HYROX: one for Row, one for SkiErg). Others: one per challenge.
 export function LogWorkoutPrompt({ category, challenges, onLater }) {
   const words = linkWords(category);
-  const running = challenges.every((c) => c.kind === "running-goal");
-  const targets = running ? challenges.slice(0, 1) : challenges;
+  const goalKey = (c) => (c.kind === "running-goal" ? `goal:${c.sport || "run"}` : c.id);
+  const targets = [...new Map(challenges.map((c) => [goalKey(c), c])).values()];
+  const running = challenges.every((c) => c.kind === "running-goal") && targets.length === 1;
   return (
     <Sheet labelledBy="log-workout-title">
       <h3 id="log-workout-title" className="text-base font-bold text-foreground">
@@ -153,14 +169,18 @@ export function LogWorkoutPrompt({ category, challenges, onLater }) {
       <p className="mt-1 text-sm text-muted">
         {running
           ? challenges.length > 1
-            ? `It counts toward all ${challenges.length} of your running challenges.`
+            ? `It counts toward all ${challenges.length} of your ${category === "Running" ? "running" : category} challenges.`
             : `It counts toward ${challenges[0].title}.`
           : "Add your result and photo so it counts."}
       </p>
       <div className="mt-4 space-y-2">
         {targets.map((c) => (
           <Link key={c.id} href={`/challenges/${c.id}?submit=1`} className="btn btn-primary w-full">
-            {running || targets.length === 1 ? words.logLabel : `${words.logLabel} · ${c.title}`}
+            {targets.length === 1
+              ? words.logLabel
+              : c.kind === "running-goal"
+                ? `${words.logLabel} · ${goalSport(c).name}`
+                : `${words.logLabel} · ${c.title}`}
           </Link>
         ))}
         <button onClick={onLater} className="btn btn-secondary w-full">

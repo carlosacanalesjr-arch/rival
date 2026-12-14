@@ -7,6 +7,7 @@ import { startDayLabel } from "@/app/lib/challengeDates";
 import { challengeStartLine } from "@/app/lib/kairosCopy";
 import { FINISH_POINTS, PLACEMENT_BONUS } from "@/app/lib/challengePoints";
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
+import { formatAmount, goalWords } from "@/app/lib/runningGoals";
 import CategoryIcon, { CheckIcon } from "@/app/components/CategoryIcon";
 
 // The join screen every Join button opens (challenge cards, challenge pages, the "compete while you
@@ -20,8 +21,10 @@ const bonusLine = `${PLACEMENT_BONUS[1]} / ${PLACEMENT_BONUS[2]} / ${PLACEMENT_B
 export function joinRules(challenge) {
   if (challenge.kind === "running-goal") {
     return [
-      "Log each run with its miles and a photo of your watch or running app. Two-a-days count.",
-      `Goal: reach ${challenge.goalMiles} miles by ${challenge.endDate}. That's finishing, and it earns ${FINISH_POINTS} points.`,
+      challenge.sport && challenge.sport !== "run"
+        ? `Log each session with its ${goalWords(challenge.sport).amountWord} and a photo of the machine's monitor. Two-a-days count.`
+        : "Log each run with its miles and a photo of your watch or running app. Two-a-days count.",
+      `Goal: reach ${formatAmount(challenge.sport, challenge.goalAmount)} by ${challenge.endDate}. That's finishing, and it earns ${FINISH_POINTS} points.`,
       `Top 3 who reach the goal earn ${bonusLine} bonus points when it ends.`,
     ];
   }
@@ -48,7 +51,8 @@ export function joinRules(challenge) {
 
 const datesOf = (c) => c.dateRange || `${c.startDate} – ${c.endDate}`;
 
-export default function JoinWelcomeSheet({ challenge, onClose, onJoined }) {
+// `source`: where the join came from, for analytics (e.g. a program's suggestion).
+export default function JoinWelcomeSheet({ challenge, source = null, onClose, onJoined }) {
   const router = useRouter();
   const { joinChallenge } = useChallenges();
   const [joining, setJoining] = useState(false);
@@ -59,7 +63,7 @@ export default function JoinWelcomeSheet({ challenge, onClose, onJoined }) {
   const agree = async () => {
     setJoining(true);
     setError(null);
-    const result = await joinChallenge(challenge.id);
+    const result = await joinChallenge(challenge.id, source);
     if (result.needsLogin) return router.push("/login");
     setJoining(false);
     if (!result.ok) return setError(result.error);

@@ -76,11 +76,11 @@ function FlaggedResultCard({ result, priorPenalties, onReview }) {
                 {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
                 <img
                   src={run.photoUrl}
-                  alt={`Run of ${run.miles} mi`}
+                  alt={`Log of ${run.miles.toLocaleString()} ${result.unit || "mi"}`}
                   className="aspect-square w-full rounded-lg border border-border-subtle bg-background object-cover"
                 />
                 <span className="mt-0.5 block text-center text-[10px] text-muted-2">
-                  {run.miles} mi · {new Date(run.at).toLocaleDateString()}
+                  {run.miles.toLocaleString()} {result.unit || "mi"} · {new Date(run.at).toLocaleDateString()}
                 </span>
               </a>
             ))}

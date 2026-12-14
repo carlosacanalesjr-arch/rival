@@ -46,7 +46,7 @@ function DisputeCard({ d, onDecided }) {
       </p>
       <p className="mt-2 rounded-lg bg-background px-2.5 py-2 text-xs text-muted">&ldquo;{d.reason}&rdquo;</p>
       <div className="mt-3">
-        <Evidence evidence={d.evidence} unit="" />
+        <Evidence evidence={d.evidence} unit={d.unit} />
       </div>
       <p className="mt-3 text-xs text-muted-2">
         Judges: {d.votes.notValid} not valid · {d.votes.valid} valid

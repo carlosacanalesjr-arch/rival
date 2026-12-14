@@ -8,7 +8,7 @@ import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import { endsInLabel, isChallengeNotStarted } from "@/app/lib/challengeDates";
 import CardCarousel from "@/app/components/CardCarousel";
-import { formatMilesProgress } from "@/app/lib/runningGoals";
+import { formatGoalProgress } from "@/app/lib/runningGoals";
 
 // Home's two challenge rows. Ended challenges never show here (the Challenges tab lists them
 // under Past Challenges).
@@ -26,7 +26,7 @@ function Progress({ c }) {
   const runningGoal = c.kind === "running-goal";
   const training = c.trainingProgress; // Strength training challenges
   const text = runningGoal
-    ? formatMilesProgress(c.myResult?.score, c.goalMiles)
+    ? formatGoalProgress(c.sport, c.myResult?.score, c.goalAmount)
     : training
       ? training.label
       : c.myResult?.score != null

@@ -34,7 +34,7 @@ export function isChallengeEnded(challenge, now = Date.now()) {
   return endsAt != null && now >= endsAt;
 }
 
-function challengeStartsAt(challenge) {
+export function challengeStartsAt(challenge) {
   return Number.isFinite(challenge.startsAt) ? challenge.startsAt : parseDay(challenge.startDate);
 }
 

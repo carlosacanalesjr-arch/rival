@@ -56,6 +56,7 @@ import { challengeToday, dueJoinReminders, getRunningGoalChallenge, isRunningGoa
 import { challengeEndsAt, isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
 import { disputeWindowClosesAt, OPEN_STATUSES } from "@/app/lib/challengeDisputes";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
+import { isChallengeCategoryLaunched } from "@/app/lib/challengeCategories";
 import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
 import { addToBothBalances, readBalances } from "@/app/lib/server/pointsWallet";
 import {
@@ -290,7 +291,7 @@ export async function notify(userId, { title, body, action }) {
 // when the member opens the app (the challenges state call), so there's no scheduled job.
 // `joinedIds` is a Set of the challenge ids the member has joined.
 export async function sendDueJoinReminders(userId, joinedIds, now = Date.now()) {
-  for (const reminder of dueJoinReminders(now)) {
+  for (const reminder of dueJoinReminders(now, isChallengeCategoryLaunched)) {
     if (reminder.challengeIds.some((id) => joinedIds.has(id))) continue;
     // Claim it first so two app loads at once can't both send it.
     const first = await getRedis().set(joinReminderSentKey(userId, reminder.key), 1, { nx: true, ex: 60 * 60 * 24 * 10 });
@@ -317,14 +318,14 @@ export async function sendDueDailyReminders(userId, records, now = Date.now()) {
   if (due.length === 0) return;
 
   const verb = (c) =>
-    c.kind === "running-goal" ? "Log your first run" : isTrainingChallenge(c) ? "Log your first set" : "Submit your result";
+    c.kind === "running-goal" ? (c.sport && c.sport !== "run" ? "Log your first session" : "Log your first run") : isTrainingChallenge(c) ? "Log your first set" : "Submit your result";
   if (due.length === 1) {
     const [c] = due;
     await notify(userId, {
       title: `${verb(c)}: ${c.title}`,
       body:
         c.kind === "running-goal"
-          ? "Every run you log counts toward your goal."
+          ? `Every ${c.sport && c.sport !== "run" ? "session" : "run"} you log counts toward your goal.`
           : isTrainingChallenge(c)
             ? "Log your progress to keep yourself accountable."
             : isCompetitiveStrength(c)

@@ -14,6 +14,9 @@ import { isRunningGoalJoinClosed, isRunningGoalJoinable } from "@/app/lib/runnin
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { isTrainingChallenge, VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
+import { isMissingColumnError } from "@/app/lib/notificationPrefs";
+import { linkedProgram, recordSuggestionEvent } from "@/app/lib/server/programChallengeStore";
+import { linkedChallengeCategory } from "@/app/lib/programChallenges";
 
 export const dynamic = "force-dynamic";
 
@@ -25,11 +28,15 @@ const isMissingTable = (error) => ["PGRST205", "42P01"].includes(error?.code);
 // Saves the agreement in challenge_join_agreements, as the member (row-level security: own rows
 // only). Best effort: before the migration is run, or if it fails, the join still goes through and
 // the agreement is still on the participant record.
-async function saveJoinAgreement(request, userId, challengeId, agreedAt) {
+// `source`: { type: "program_suggestion", programId } when they joined from a program's
+// suggestion (its columns come with 20261221000000_challenge_analytics.sql; before that it's
+// saved without them).
+async function saveJoinAgreement(request, userId, challengeId, agreedAt, source = null) {
   try {
-    const { error } = await getUserSupabase(request)
-      .from("challenge_join_agreements")
-      .insert({ user_id: userId, challenge_id: challengeId, version: JOIN_AGREEMENT_VERSION, agreed_at: agreedAt });
+    const table = getUserSupabase(request).from("challenge_join_agreements");
+    const row = { user_id: userId, challenge_id: challengeId, version: JOIN_AGREEMENT_VERSION, agreed_at: agreedAt };
+    let { error } = await table.insert(source ? { ...row, source: source.type, program_id: source.programId } : row);
+    if (source && isMissingColumnError(error)) ({ error } = await table.insert(row));
     if (error && !isMissingTable(error)) console.error("Couldn't save a challenge join agreement", error);
   } catch (err) {
     console.error("Couldn't save a challenge join agreement", err);
@@ -57,6 +64,13 @@ export async function POST(request, { params }) {
   if (body.agreed !== true) {
     return Response.json({ error: "Agree to the challenge rules to join." }, { status: 400 });
   }
+  // Joined from a program's "Want to compete while you train?" suggestion (analytics). Only kept
+  // when that program really links to this challenge's category.
+  const program = body.source?.type === "program_suggestion" ? linkedProgram(body.source.programId) : null;
+  const source =
+    program && linkedChallengeCategory(program.category) === challenge.category
+      ? { type: "program_suggestion", programId: program.id }
+      : null;
 
   // Under the user's lock so a double-tapped Join can't create two records / award two points.
   return lockedResponse(() =>
@@ -96,9 +110,18 @@ export async function POST(request, { params }) {
         ...(isTrainingChallenge(challenge) ? {} : { pointsModel: FINISH_POINTS_MODEL }),
         agreedAt,
         agreementVersion: JOIN_AGREEMENT_VERSION,
+        ...(source ? { joinSource: source.type, joinProgramId: source.programId } : {}),
       };
       await saveParticipant(participant);
-      await saveJoinAgreement(request, caller.userId, challenge.id, agreedAt);
+      await saveJoinAgreement(request, caller.userId, challenge.id, agreedAt, source);
+      if (source) {
+        await recordSuggestionEvent(request, caller.userId, {
+          programId: source.programId,
+          category: challenge.category,
+          event: "joined",
+          challengeId: challenge.id,
+        });
+      }
 
       return Response.json({ participation: publicParticipation(participant) }, { status: 201 });
     }),

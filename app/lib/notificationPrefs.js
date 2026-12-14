@@ -23,7 +23,7 @@ export const NOTIFICATION_PREF_OPTIONS = [
     key: "challengeJoinReminder",
     column: "challenge_join_reminder",
     label: "Challenge join reminders",
-    description: "A reminder 3 days before next week's or next month's Running challenges start, if you haven't joined.",
+    description: "A reminder 3 days before next week's or next month's challenges start (Running, plus HYROX and DEKA once they launch), if you haven't joined.",
   },
   {
     key: "challengeDisputeUpdates",
