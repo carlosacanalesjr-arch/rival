@@ -533,6 +533,49 @@ export async function removeParticipant(challenge, p) {
   return { total };
 }
 
+// What a flag record shows the admin about a real member's result, from the server's own data:
+// athlete, score, and the proof (photo, video, or every logged run's photo).
+export function realResultSnapshot(challengeId, userId, p) {
+  return {
+    userId,
+    athleteName: p.name,
+    athleteInitials: p.initials,
+    score: p.score,
+    photoUrl: p.videoPath ? null : photoPath(challengeId, userId),
+    // Strength competitive: the result's video (the admin page gets a signed link to it).
+    videoPath: p.videoPath || null,
+    // Running goals: every logged run, so the admin can check each photo.
+    runs: Array.isArray(p.runs)
+      ? p.runs.map((r) => ({ miles: r.miles, at: r.at, photoUrl: runPhotoPath(challengeId, userId, r.id) }))
+      : null,
+  };
+}
+
+// Puts a member's result in the admin review queue (/admin/flags) without a member reporting it,
+// e.g. a single run over REVIEW_MILES_PER_RUN. The flag has no reporter email, so it never blocks
+// a member from flagging the same result. Takes the result's flag lock: call it *without* holding
+// the user lock (lock order: flag → user).
+export async function flagForReview(challenge, userId, { reason, note = null }) {
+  const key = resultKey(challenge.id, realEntryId(userId));
+  await withLock(`flag:${key}`, async () => {
+    const redis = getRedis();
+    const p = await getParticipant(challenge.id, userId);
+    if (!p || p.score == null || p.disqualified) return;
+    const existing = await redis.hget(CHALLENGE_FLAGS_KEY, key);
+    const flag = { reporterEmail: null, automatic: true, reason, note, createdAt: new Date().toISOString() };
+    await redis.hset(CHALLENGE_FLAGS_KEY, {
+      [key]: {
+        ...(existing || { key, challengeId: challenge.id, entryId: realEntryId(userId), createdAt: flag.createdAt }),
+        challengeTitle: challenge.title,
+        unit: challenge.unit,
+        ...realResultSnapshot(challenge.id, userId, p),
+        flags: [...(existing?.flags || []), flag],
+        reporters: existing?.reporters || [],
+      },
+    });
+  });
+}
+
 // Clears any open flags on a member's result (after they leave), under that result's flag lock.
 export async function clearOpenFlags(challengeId, userId) {
   const flagKey = resultKey(challengeId, realEntryId(userId));

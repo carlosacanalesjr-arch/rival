@@ -10,6 +10,7 @@ import {
   sendDueDailyReminders,
 } from "@/app/lib/server/challengeStore";
 import { getNotificationPrefs } from "@/app/lib/server/notificationPrefs";
+import { sendDueProgramLogReminders } from "@/app/lib/server/programChallengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,8 @@ export const dynamic = "force-dynamic";
 // admin removed, and — for a signed-in caller — their own participations, points, and unread
 // notification count. Also the lazy trigger for awarding placement bonuses on ended challenges and
 // for sending the caller any reminder that's due (Running join reminders, daily challenge
-// reminders), skipping any the caller turned off in Settings.
+// reminders, including "log the program workout you checked off today"), skipping any the caller
+// turned off in Settings.
 export async function GET(request) {
   await finalizeEndedChallenges();
 
@@ -41,7 +43,12 @@ export async function GET(request) {
     // (couldn't read them) means no reminders this time.
     const prefs = await getNotificationPrefs(request, caller.userId);
     if (prefs?.challengeJoinReminder) await sendDueJoinReminders(caller.userId, new Set(Object.keys(participations)));
-    if (prefs?.dailyChallengeReminder) await sendDueDailyReminders(caller.userId, records);
+    if (prefs?.dailyChallengeReminder) {
+      // Program workouts checked off today but not logged first; the general reminder skips the
+      // challenges that one already covers.
+      const covered = await sendDueProgramLogReminders(caller.userId, records, { isAdmin: caller.isAdmin });
+      await sendDueDailyReminders(caller.userId, records.filter((p) => !covered.has(p.challengeId)));
+    }
     const [{ lifetime, spendable }, unread] = await Promise.all([getBalances(caller.userId), getUnreadCount(caller.userId)]);
     // `points` is the lifetime total (leaderboards, badges); `spendable` is what the Shop can spend.
     me = { participations, points: lifetime, spendable, unread };

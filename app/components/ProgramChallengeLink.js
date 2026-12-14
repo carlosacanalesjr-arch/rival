@@ -1,0 +1,166 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { authFetch } from "@/app/lib/authFetch";
+import { linkWords, SUGGESTION_MAX_DISMISSALS } from "@/app/lib/programChallenges";
+import CategoryIcon from "@/app/components/CategoryIcon";
+
+// Programs ↔ challenges UI (rules in app/lib/programChallenges.js): the "Want to compete while you
+// train?" suggestion and the "Nice work! Log this run for your challenge?" prompt, both shown on a
+// program's training screen (TrainingFlow.js).
+
+const API = "/api/programs/challenge-link";
+
+// Tells the server a linked program's day was checked off (or unchecked) today, for the daily
+// "log it" reminder. Best effort: nothing in the app waits on it.
+export function recordProgramWorkout(programId, done) {
+  authFetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "workout", programId, done }),
+  }).catch(() => {});
+}
+
+// How many times the member said "Not now" to each program's suggestion, from the server.
+// `loaded` stays false until it's known (and on any error, so nothing shows by mistake).
+export function useSuggestionDismissals(enabled) {
+  const [state, setState] = useState({ dismissals: {}, today: null, loaded: false });
+
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    authFetch(API)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setState({ dismissals: data.dismissals || {}, today: data.today, loaded: true });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+
+  const dismiss = useCallback((programId) => {
+    // Count it locally right away; the server keeps the real number.
+    setState((prev) => {
+      const current = prev.dismissals[programId]?.count || 0;
+      return {
+        ...prev,
+        dismissals: { ...prev.dismissals, [programId]: { count: Math.min(SUGGESTION_MAX_DISMISSALS, current + 1), day: prev.today } },
+      };
+    });
+    authFetch(API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "dismiss", programId }),
+    }).catch(() => {});
+  }, []);
+
+  return { ...state, dismiss };
+}
+
+// The day the suggestion last showed for a program on this device, so coming back to the training
+// screen (e.g. after looking at a challenge and not joining) doesn't show it again the same day.
+const shownKey = (programId) => `rival:challenge-suggestion-shown:${programId}`;
+export function markSuggestionShown(programId, today) {
+  try {
+    if (today) localStorage.setItem(shownKey(programId), today);
+  } catch {}
+}
+function lastShownDay(programId) {
+  try {
+    return localStorage.getItem(shownKey(programId));
+  } catch {
+    return null;
+  }
+}
+
+// Should the suggestion show for this program now? Always on starting it (until "Not now" twice);
+// otherwise at most once a day, never on the day of a "Not now".
+export function shouldSuggest({ programId, dismissal, today, justStarted }) {
+  const count = dismissal?.count || 0;
+  if (count >= SUGGESTION_MAX_DISMISSALS) return false;
+  if (justStarted) return true;
+  if (!today || dismissal?.day === today) return false;
+  return lastShownDay(programId) !== today;
+}
+
+function Sheet({ labelledBy, children }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center" role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
+      <div className="w-full max-w-sm rounded-2xl border border-border-subtle bg-surface p-5">{children}</div>
+    </div>
+  );
+}
+
+function challengeWhen(c) {
+  if (c.dateRange) return c.upcoming ? `${c.dateRange} · starts ${c.startLabel}` : c.dateRange;
+  return c.upcoming ? `Starts ${c.startLabel}` : `Ends ${c.endDate}`;
+}
+
+// "Want to compete while you train? Join a running challenge." Join opens the challenge's own page
+// (its rules and the Join button), the same as joining from the Challenges tab.
+export function ChallengeSuggestionSheet({ category, challenges, onNotNow }) {
+  const words = linkWords(category);
+  return (
+    <Sheet labelledBy="challenge-suggestion-title">
+      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-rival-red/10 text-rival-red">
+        <CategoryIcon category={category} size={20} />
+      </span>
+      <h3 id="challenge-suggestion-title" className="mt-3 text-base font-bold text-foreground">
+        {words.suggestTitle}
+      </h3>
+      <p className="mt-1 text-sm text-muted">{words.suggestLine}</p>
+      <ul className="mt-4 max-h-72 divide-y divide-border-subtle overflow-y-auto rounded-xl border border-border-subtle">
+        {challenges.map((c) => (
+          <li key={c.id} className="flex items-center gap-3 px-3 py-2.5">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-body font-semibold text-foreground">{c.title}</span>
+              <span className="block truncate text-meta text-muted-2">{challengeWhen(c)}</span>
+            </span>
+            <Link href={`/challenges/${c.id}`} className="btn btn-sm btn-primary shrink-0">
+              Join
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <button autoFocus onClick={onNotNow} className="btn btn-secondary mt-4 w-full">
+        Not now
+      </button>
+    </Sheet>
+  );
+}
+
+// "Nice work! Log this run for your challenge?" Log opens the challenge's log form (today's date is
+// already picked); the member still enters the miles and adds the photo. Running: one button, since
+// a run counts toward every running challenge they've joined. Others: one per challenge.
+export function LogWorkoutPrompt({ category, challenges, onLater }) {
+  const words = linkWords(category);
+  const running = challenges.every((c) => c.kind === "running-goal");
+  const targets = running ? challenges.slice(0, 1) : challenges;
+  return (
+    <Sheet labelledBy="log-workout-title">
+      <h3 id="log-workout-title" className="text-base font-bold text-foreground">
+        {words.promptTitle}
+      </h3>
+      <p className="mt-1 text-sm text-muted">
+        {running
+          ? challenges.length > 1
+            ? `It counts toward all ${challenges.length} of your running challenges.`
+            : `It counts toward ${challenges[0].title}.`
+          : "Add your result and photo so it counts."}
+      </p>
+      <div className="mt-4 space-y-2">
+        {targets.map((c) => (
+          <Link key={c.id} href={`/challenges/${c.id}?submit=1`} className="btn btn-primary w-full">
+            {running || targets.length === 1 ? words.logLabel : `${words.logLabel} · ${c.title}`}
+          </Link>
+        ))}
+        <button onClick={onLater} className="btn btn-secondary w-full">
+          Later
+        </button>
+      </div>
+    </Sheet>
+  );
+}

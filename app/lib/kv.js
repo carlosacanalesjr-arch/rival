@@ -83,3 +83,11 @@ export const SHOP_CODES_KEY = "rival:shop-codes";
 export const SHOP_CODE_STATUS_KEY = "rival:shop-code-status";
 // code -> 1, one hash per member: every code they've redeemed.
 export const shopUserCodesKey = (userId) => `rival:shop-user-codes:${userId}`;
+
+// --- Programs ↔ challenges (see app/lib/server/programChallengeStore.js)
+// programId -> { at } for each program day a member checked off on a given day (YYYY-MM-DD,
+// Central), so the daily reminder can remind them to log it. Expires after two days.
+export const programWorkoutsKey = (userId, day) => `rival:program-workouts:${userId}:${day}`;
+// programId -> { count, day }: how many times the member tapped "Not now" on that program's
+// challenge suggestion, and the day they last did.
+export const challengeSuggestionDismissalsKey = (userId) => `rival:challenge-suggestion-dismissals:${userId}`;

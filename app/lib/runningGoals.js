@@ -28,9 +28,16 @@ export const MONTHLY_GOAL_MILES = [80, 120, 160, 200]; // calendar month
 // challenges get an in-app reminder (3 = Friday for weekly, 3 days before the 1st for monthly).
 export const JOIN_REMINDER_DAYS_BEFORE_START = 3;
 
-// Limits on one logged run.
-export const MAX_MILES_PER_RUN = 100;
+// Limits on one logged run. Members can log as many runs a day as they like (two-a-days): each is
+// its own entry with its own miles and photo. A single run over REVIEW_MILES_PER_RUN still counts,
+// but goes to the admin review queue (/admin/flags); MAX_MILES_PER_RUN only stops typos.
+export const REVIEW_MILES_PER_RUN = 50;
+export const MAX_MILES_PER_RUN = 200;
 export const MAX_RUNS_PER_CHALLENGE = 200;
+
+// ONE LOG, EVERY CHALLENGE: a logged run counts toward every open running challenge the member has
+// joined whose window includes the run's day (e.g. this week's and this month's). Deleting it
+// takes it off all of them.
 
 // ---------------------------------------------------------------------------------------------
 
@@ -235,4 +242,16 @@ export const roundMiles = (n) => Math.round(n * 100) / 100;
 // "24.5 / 30 mi"
 export function formatMilesProgress(total, goal) {
   return `${roundMiles(total || 0).toLocaleString("en-US")} / ${goal.toLocaleString("en-US")} mi`;
+}
+
+// Runs grouped by day, newest day first: [{ date, miles, runs }]. Runs keep their order.
+export function groupRunsByDay(runs) {
+  const days = new Map();
+  for (const run of runs) {
+    const day = days.get(run.date) || { date: run.date, miles: 0, runs: [] };
+    day.runs.push(run);
+    day.miles = roundMiles(day.miles + run.miles);
+    days.set(run.date, day);
+  }
+  return [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
 }

@@ -19,6 +19,20 @@ import { useChallenges } from "@/app/lib/ChallengesContext";
 import { authFetch } from "@/app/lib/authFetch";
 import { getInitials } from "@/app/lib/initials";
 import { PROGRAM_COMPLETE_POINTS, PROGRAM_WEEK_POINTS } from "@/app/lib/shop/shopConfig";
+import {
+  isInCategoryChallenge,
+  joinableInCategory,
+  liveChallengeCategory,
+  loggableInCategory,
+} from "@/app/lib/programChallenges";
+import {
+  ChallengeSuggestionSheet,
+  LogWorkoutPrompt,
+  markSuggestionShown,
+  recordProgramWorkout,
+  shouldSuggest,
+  useSuggestionDismissals,
+} from "@/app/components/ProgramChallengeLink";
 
 function BackIcon() {
   return (
@@ -197,12 +211,24 @@ function WeekPanel({ program, week, onDayToggle }) {
   );
 }
 
-export default function TrainingFlow({ id }) {
+export default function TrainingFlow({ id, justStarted = false }) {
   const router = useRouter();
   const { programs, toggleDayComplete } = usePrograms();
   const { user } = useAuth();
-  const { refresh: refreshPoints } = useChallenges();
+  const { refresh: refreshPoints, challenges, loaded: challengesLoaded } = useChallenges();
   const program = programs.find((p) => p.id === id);
+
+  // Programs ↔ challenges (app/lib/programChallenges.js): the challenge category this program
+  // feeds, when both are live for this member.
+  const challengeCategory = user && program ? liveChallengeCategory(program, user.isTrainer) : null;
+  const suggestionState = useSuggestionDismissals(Boolean(challengeCategory));
+  // The suggestion was closed on this visit; the challenges the after-check-off prompt offers.
+  const [suggestionClosed, setSuggestionClosed] = useState(false);
+  const [logPrompt, setLogPrompt] = useState(null);
+  // Decided once per visit (when everything it needs has loaded), so it doesn't flicker away.
+  const [suggestionDecided, setSuggestionDecided] = useState(null); // null | true | false
+  // `?started=1` is dropped from the URL right away, so remember it for this visit.
+  const [startedOnArrival] = useState(justStarted);
 
   const scrollRef = useRef(null);
   const hasScrolledOnce = useRef(false);
@@ -233,6 +259,29 @@ export default function TrainingFlow({ id }) {
       if (toastTimer.current) clearTimeout(toastTimer.current);
     };
   }, []);
+
+  // Drop `?started=1` once read, so a refresh doesn't count as starting again.
+  useEffect(() => {
+    if (justStarted) router.replace(`/programs/${id}/train`, { scroll: false });
+  }, [justStarted, id, router]);
+
+  // "Want to compete while you train?": not in any of the category's challenges, there's one to
+  // join, and they haven't said "Not now" too often (ProgramChallengeLink.js shouldSuggest).
+  const suggested = challengeCategory && challengesLoaded ? joinableInCategory(challenges, challengeCategory).slice(0, 8) : [];
+  const suggestionReady = Boolean(challengeCategory && challengesLoaded && suggestionState.loaded);
+  if (suggestionReady && suggestionDecided === null) {
+    // Adjusting state while rendering (React's pattern for state derived once from loaded data).
+    setSuggestionDecided(
+      suggested.length > 0 &&
+        !isInCategoryChallenge(challenges, challengeCategory) &&
+        shouldSuggest({ programId: id, dismissal: suggestionState.dismissals[id], today: suggestionState.today, justStarted: startedOnArrival })
+    );
+  }
+  useEffect(() => {
+    if (suggestionDecided) markSuggestionShown(id, suggestionState.today);
+  }, [suggestionDecided, id, suggestionState.today]);
+  const showSuggestion =
+    suggestionDecided === true && !suggestionClosed && !logPrompt && suggested.length > 0 && !isInCategoryChallenge(challenges, challengeCategory);
 
   if (!program) {
     return (
@@ -293,8 +342,14 @@ export default function TrainingFlow({ id }) {
     const wasComplete = getCompletedDays(program, week.week).includes(day.day);
     const completedCountBefore = getCompletedDays(program, week.week).length;
     toggleDayComplete(program.id, week.week, day.day, totalDays);
+    // For the daily "log it" reminder (only programs linked to a challenge category).
+    if (challengeCategory) recordProgramWorkout(program.id, !wasComplete);
 
     if (wasComplete) return; // unchecking — no celebration, no notification
+
+    // In a challenge this workout can be logged to: offer to log it (never logged automatically).
+    const loggable = challengeCategory ? loggableInCategory(challenges, challengeCategory) : [];
+    if (loggable.length > 0) setLogPrompt(loggable);
 
     const willFinishWeek = completedCountBefore + 1 >= totalDays;
     const isCurrentWeek = week.week === program.currentWeek;
@@ -315,7 +370,8 @@ export default function TrainingFlow({ id }) {
       showToast(title, body);
       if (user) awardWeekPoints(week.week, title, body);
     } else {
-      showToast("Nice work!", "Day complete.");
+      // The log prompt already says "Nice work!".
+      if (loggable.length === 0) showToast("Nice work!", "Day complete.");
       firePushNotification("Nice work! 💪", "Day complete.");
     }
   };
@@ -405,6 +461,18 @@ export default function TrainingFlow({ id }) {
           <WeekPanel key={w.week} program={program} week={w} onDayToggle={handleDayToggle} />
         ))}
       </main>
+
+      {showSuggestion && (
+        <ChallengeSuggestionSheet
+          category={challengeCategory}
+          challenges={suggested}
+          onNotNow={() => {
+            suggestionState.dismiss(id);
+            setSuggestionClosed(true);
+          }}
+        />
+      )}
+      {logPrompt && <LogWorkoutPrompt category={challengeCategory} challenges={logPrompt} onLater={() => setLogPrompt(null)} />}
 
       {toast && (
         <div className="fixed inset-x-0 top-16 z-50 flex justify-center px-4" aria-live="polite">

@@ -178,16 +178,23 @@ export function ChallengesProvider({ children }) {
   };
 
   // Running goals: log one run (miles, the day it happened, and { photoUrl, verification,
-  // detectedValue }) or delete one.
+  // detectedValue }) or delete one. A run counts toward every open running challenge the member
+  // has joined (the server returns each one it changed in `participations`, and the titles in
+  // `countedToward`); deleting it takes it off all of them.
+  const applyParticipations = (id, result) => {
+    const changed = result.participations || { [id]: result.participation };
+    for (const [challengeId, participation] of Object.entries(changed)) applyParticipation(challengeId, participation, result.points);
+  };
+
   const logRun = async (id, miles, date, proof) => {
     const result = await callApi(`/api/challenges/${id}/runs`, { method: "POST", body: { miles, date, ...proof } });
-    if (result.ok) applyParticipation(id, result.participation, result.points);
+    if (result.ok) applyParticipations(id, result);
     return result;
   };
 
   const deleteRun = async (id, runId) => {
     const result = await callApi(`/api/challenges/${id}/runs?run=${encodeURIComponent(runId)}`, { method: "DELETE" });
-    if (result.ok) applyParticipation(id, result.participation, result.points);
+    if (result.ok) applyParticipations(id, result);
     return result;
   };
 

@@ -15,7 +15,8 @@ export const NOTIFICATION_PREF_OPTIONS = [
     key: "dailyChallengeReminder",
     column: "daily_challenge_reminder",
     label: "Daily challenge reminder",
-    description: "A reminder each day during a challenge you've joined, until you log a run or submit a result.",
+    description:
+      "A reminder each day during a challenge you've joined, until you log a run or submit a result. Also reminds you to log a program workout you checked off today.",
   },
   {
     key: "challengeJoinReminder",
