@@ -1,0 +1,20 @@
+{
+  "_howTo": [
+    "Add official events to the \"events\" list below, then deploy. Admin > Events imports new ones into the pending queue the next time it's opened; nothing shows to members until approved there.",
+    "Fields: name, type (an id from app/lib/eventTypes.js: races, expos, health, workshops, community), city, country, startDate and endDate (YYYY-MM-DD; endDate optional for one-day events), registrationUrl and sourceUrl (https). Optional: lat and lng, for the distance filter.",
+    "An event with the same name, start date and city as one already imported is skipped, so it's safe to leave old entries here. Copy the shape of \"_example\"; it is never imported."
+  ],
+  "_example": {
+    "name": "Example City Marathon",
+    "type": "races",
+    "city": "Austin, TX",
+    "country": "United States",
+    "startDate": "2027-02-14",
+    "endDate": "2027-02-14",
+    "registrationUrl": "https://www.example.com/register",
+    "sourceUrl": "https://www.example.com/calendar",
+    "lat": 30.2672,
+    "lng": -97.7431
+  },
+  "events": []
+}

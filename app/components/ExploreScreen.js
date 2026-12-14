@@ -38,11 +38,13 @@ export default function ExploreScreen() {
 
   // Excludes anything this member reported or marked "Not interested", then applies the filters.
   // Past events are already gone (EventsContext). With a place and a distance picked, only events
-  // with a known location within that distance show, each with its distance.
+  // with a known location within that distance show, each with its distance. Sponsored (paid)
+  // business events are placed first; the rest stay soonest first.
   const visibleEvents = useMemo(() => {
-    const { type, date, locationText, point, distance } = eventFilters;
-    return events
+    const { type, date, source, locationText, point, distance } = eventFilters;
+    const list = events
       .filter((e) => !isEventHidden(e.id, user?.email))
+      .filter((e) => source === "all" || (source === "official") === Boolean(e.official))
       .filter((e) => type === "all" || e.type === type)
       .filter((e) => matchesDateFilter(e, date))
       .map((e) => ({
@@ -50,6 +52,7 @@ export default function ExploreScreen() {
         miles: point && Number.isFinite(e.lat) && Number.isFinite(e.lng) ? milesBetween(point, e) : null,
       }))
       .filter(({ event, miles }) => (point ? !distance || (miles != null && miles <= distance) : matchesLocationText(event, locationText)));
+    return [...list.filter(({ event }) => event.sponsored), ...list.filter(({ event }) => !event.sponsored)];
   }, [events, eventFilters, isEventHidden, user?.email]);
 
   const visibleDeals = useMemo(

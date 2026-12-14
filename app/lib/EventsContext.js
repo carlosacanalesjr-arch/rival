@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import { useAuth } from "@/app/lib/AuthContext";
 import {
   deleteEvent as dbDeleteEvent,
+  fetchEvent,
   fetchLiveEvents,
   insertEvent,
   legacyToEvent,
@@ -11,10 +12,15 @@ import {
   uploadEventImage,
 } from "@/app/lib/exploreEvents";
 import { isEventLive } from "@/app/lib/eventDisplay";
+import { fetchApprovedOfficialEvents, fetchOfficialEvent, OFFICIAL_ID_PREFIX } from "@/app/lib/officialEvents";
 
 // Explore > Races & Events. Events live in Supabase (app/lib/exploreEvents.js), shared by
 // everyone. Until that migration is run, this falls back to the old on-device store below
 // (localStorage), where a post is only seen on the device that made it.
+//
+// Official events (HYROX, marathons…) come from their own table once the admin approves them
+// (app/lib/officialEvents.js) and are listed alongside, marked `official`. Nothing shows from
+// there until its migration is run.
 //
 // Past events drop out on their own: the database only returns events that haven't ended, and the
 // list is filtered again here so one that ends while the app is open disappears too.
@@ -143,6 +149,7 @@ export function EventsProvider({ children }) {
   const hiddenMap = useSyncExternalStore(subscribeHidden, getHiddenSnapshot, getHiddenServerSnapshot);
   // { mode: "loading" | "db" | "local", events } — "local" until the migration is run.
   const [remote, setRemote] = useState({ mode: "loading", events: [] });
+  const [official, setOfficial] = useState([]);
   const [now, setNow] = useState(() => Date.now());
 
   const refresh = useCallback(async () => {
@@ -150,6 +157,8 @@ export function EventsProvider({ children }) {
     if (result.status === "ok") setRemote({ mode: "db", events: result.events });
     else if (result.status === "unavailable") setRemote({ mode: "local", events: [] });
     else setRemote((prev) => (prev.mode === "loading" ? { mode: "db", events: [] } : prev));
+    const approved = await fetchApprovedOfficialEvents();
+    if (approved.status === "ok") setOfficial(approved.events);
   }, []);
 
   // Load on start and again when the account changes (posters and the admin can see more).
@@ -160,6 +169,9 @@ export function EventsProvider({ children }) {
       if (result.status === "ok") setRemote({ mode: "db", events: result.events });
       else if (result.status === "unavailable") setRemote({ mode: "local", events: [] });
       else setRemote({ mode: "db", events: [] });
+    });
+    fetchApprovedOfficialEvents().then((result) => {
+      if (!cancelled) setOfficial(result.status === "ok" ? result.events : []);
     });
     return () => {
       cancelled = true;
@@ -174,11 +186,11 @@ export function EventsProvider({ children }) {
 
   const mode = remote.mode;
   const events = useMemo(() => {
-    const all = mode === "local" ? localEvents.map(legacyToEvent) : remote.events;
-    return all
+    const posted = mode === "local" ? localEvents.map(legacyToEvent) : remote.events;
+    return [...posted, ...official]
       .filter((e) => e.status !== "removed" && isEventLive(e, now))
       .sort((a, b) => (a.startsAt || "").localeCompare(b.startsAt || ""));
-  }, [mode, localEvents, remote.events, now]);
+  }, [mode, localEvents, remote.events, official, now]);
 
   // Business accounts and the admin. `event` is the app's shape without id/ownerId; `image` is a
   // cropped JPEG blob or null. Goes live right away; moderation is by report. Returns
@@ -261,6 +273,8 @@ export function EventsProvider({ children }) {
     addEvent,
     reportEvent,
     getEvent: (id) => events.find((e) => e.id === id),
+    // Looks up one event that isn't in the live list (ended, removed, or not approved yet).
+    fetchAnyEvent: (id) => (String(id).startsWith(OFFICIAL_ID_PREFIX) ? fetchOfficialEvent(id) : fetchEvent(id)),
     hideEvent,
     isEventHidden: (eventId, email) => Boolean(email && (hiddenMap[email] || []).includes(eventId)),
     setSponsored,

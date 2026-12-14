@@ -3,6 +3,7 @@
 import { useState } from "react";
 import ReportModal from "@/app/components/explore/ReportModal";
 import { eventTypeLabel } from "@/app/lib/eventTypes";
+import EventTypeArt from "@/app/components/explore/EventTypeArt";
 import { formatEventLocation, formatEventPrice, formatEventWhen } from "@/app/lib/eventDisplay";
 
 function CalendarIcon() {
@@ -43,6 +44,14 @@ function KebabIcon() {
   );
 }
 
+function CheckIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+      <path d="m5 12 5 5 9-10" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function TagIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -55,11 +64,14 @@ function TagIcon() {
 // Image, name, type badge, date and time, location, price (or "Free"), host, and the Register /
 // Learn more link (new tab), plus "Sponsored" for paid promotion and the report menu every
 // member-posted card has (Apple guideline 1.2). `distance` (miles) shows when filtering by place.
+// Official events (approved by the admin) say "Official event", use the type's artwork instead
+// of a photo (no organizer logos), and link to the official site; they have no report menu.
 export default function EventCard({ event, onOpen, onReport, distance = null }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const price = formatEventPrice(event);
   const location = formatEventLocation(event);
+  const official = Boolean(event.official);
 
   return (
     <div
@@ -75,11 +87,18 @@ export default function EventCard({ event, onOpen, onReport, distance = null }) 
       className="relative cursor-pointer overflow-hidden rounded-2xl border border-border-subtle bg-surface"
     >
       <div className="relative flex h-36 w-full items-center justify-center overflow-hidden bg-surface-raised text-muted-3">
-        {event.imageUrl ? (
+        {official ? (
+          <EventTypeArt type={event.type} />
+        ) : event.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- runtime uploads, not static assets
           <img src={event.imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
         ) : (
           <ImagePlaceholderIcon />
+        )}
+        {official && (
+          <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+            <CheckIcon /> Official event
+          </span>
         )}
         {event.sponsored && (
           <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
@@ -110,7 +129,9 @@ export default function EventCard({ event, onOpen, onReport, distance = null }) 
           </p>
         )}
         <div className="mt-2.5 flex items-center gap-2">
-          <p className="min-w-0 flex-1 truncate text-[11px] text-muted-2">Hosted by {event.hostName}</p>
+          <p className="min-w-0 flex-1 truncate text-[11px] text-muted-2">
+            {official ? `Official site · ${event.hostName}` : `Hosted by ${event.hostName}`}
+          </p>
           {event.linkUrl && (
             <a
               href={event.linkUrl}
@@ -127,37 +148,39 @@ export default function EventCard({ event, onOpen, onReport, distance = null }) 
         </div>
       </div>
 
-      <div
-        className="absolute right-1 top-[9.25rem]"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          onClick={() => setMenuOpen((v) => !v)}
-          aria-label="More options"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          className="flex h-11 w-11 items-center justify-center text-muted-2 hover:text-foreground-secondary"
+      {!official && (
+        <div
+          className="absolute right-1 top-[9.25rem]"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
         >
-          <KebabIcon />
-        </button>
-        {menuOpen && (
-          <div role="menu" className="absolute right-1 top-11 z-10 w-36 overflow-hidden rounded-xl border border-border-subtle bg-surface-raised shadow-lg">
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setMenuOpen(false);
-                setShowReport(true);
-              }}
-              className="flex min-h-11 w-full items-center px-3 text-left text-sm font-semibold text-foreground-secondary hover:bg-black/40"
-            >
-              Report
-            </button>
-          </div>
-        )}
-      </div>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-label="More options"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            className="flex h-11 w-11 items-center justify-center text-muted-2 hover:text-foreground-secondary"
+          >
+            <KebabIcon />
+          </button>
+          {menuOpen && (
+            <div role="menu" className="absolute right-1 top-11 z-10 w-36 overflow-hidden rounded-xl border border-border-subtle bg-surface-raised shadow-lg">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setShowReport(true);
+                }}
+                className="flex min-h-11 w-full items-center px-3 text-left text-sm font-semibold text-foreground-secondary hover:bg-black/40"
+              >
+                Report
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {showReport && (
         // stopPropagation here too — ReportModal is a JSX child of this card's clickable
