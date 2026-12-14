@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/app/lib/AuthContext";
+import { isDisputeAdminEmail } from "@/app/lib/trainerAccess";
 
 export default function AdminLayout({ children }) {
   const { user, initializing } = useAuth();
@@ -59,6 +60,14 @@ export default function AdminLayout({ children }) {
           >
             Strength
           </Link>
+          {isDisputeAdminEmail(user?.email) && (
+            <Link
+              href="/admin/disputes"
+              className={`text-xs font-semibold ${pathname === "/admin/disputes" ? "text-foreground" : "text-muted hover:text-foreground"}`}
+            >
+              Disputes
+            </Link>
+          )}
           <Link href="/" className="text-xs font-semibold text-muted hover:text-foreground">
             Back to app
           </Link>

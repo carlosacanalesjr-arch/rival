@@ -7,6 +7,7 @@ export const NOTIFICATION_PREFS_TABLE = "notification_preferences";
 export const NOTIFICATION_PREF_DEFAULTS = {
   dailyChallengeReminder: true,
   challengeJoinReminder: true,
+  challengeDisputeUpdates: true,
 };
 
 // Settings rows, in the order they're shown.
@@ -24,6 +25,16 @@ export const NOTIFICATION_PREF_OPTIONS = [
     label: "Challenge join reminders",
     description: "A reminder 3 days before next week's or next month's Running challenges start, if you haven't joined.",
   },
+  {
+    key: "challengeDisputeUpdates",
+    column: "challenge_dispute_updates",
+    label: "Disputes and judging",
+    description:
+      "When your result is under review, when you're picked to judge a result, and the outcome of a dispute you're part of.",
+    // Added by 20261220000000_challenge_disputes.sql: until it's run the column doesn't exist, so
+    // this setting is hidden and stays on.
+    addedLater: true,
+  },
 ];
 
 // A database row (or null) -> { dailyChallengeReminder, challengeJoinReminder }.
@@ -36,6 +47,13 @@ export function prefsFromRow(row) {
 }
 
 export const NOTIFICATION_PREF_COLUMNS = NOTIFICATION_PREF_OPTIONS.map((o) => o.column).join(", ");
+// The columns the table was created with (before any later migration).
+export const NOTIFICATION_PREF_BASE_COLUMNS = NOTIFICATION_PREF_OPTIONS.filter((o) => !o.addedLater)
+  .map((o) => o.column)
+  .join(", ");
+
+// "That column doesn't exist" (a later migration hasn't been run yet).
+export const isMissingColumnError = (error) => ["42703", "PGRST204"].includes(error?.code);
 
 // PostgREST / Postgres codes for "that table doesn't exist" (the migration hasn't been run yet).
 export const isMissingTableError = (error) => ["PGRST205", "42P01"].includes(error?.code);

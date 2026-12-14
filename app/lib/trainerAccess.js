@@ -10,3 +10,12 @@ const TRAINER_EMAILS = new Set(["carlosa.canalesjr@gmail.com"]);
 export function isTrainerEmail(email) {
   return Boolean(email) && TRAINER_EMAILS.has(email.trim().toLowerCase());
 }
+
+// Who sees the dispute appeal queue (/admin/disputes) and makes the final call on appeals
+// (app/lib/challengeDisputes.js). Deliberately separate from trainers: adding a trainer doesn't
+// give them this.
+const DISPUTE_ADMIN_EMAILS = new Set(["carlosa.canalesjr@gmail.com"]);
+
+export function isDisputeAdminEmail(email) {
+  return Boolean(email) && DISPUTE_ADMIN_EMAILS.has(email.trim().toLowerCase());
+}

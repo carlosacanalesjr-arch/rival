@@ -42,6 +42,7 @@ import {
   PLACEMENTS_DIRTY_KEY,
   INVALID_RESULTS_KEY,
   CHALLENGE_FLAGS_KEY,
+  DISPUTES_KEY,
   pointsLedgerKey,
   notificationsKey,
   joinReminderSentKey,
@@ -52,7 +53,8 @@ import {
 } from "@/app/lib/kv";
 import { challenges } from "@/app/lib/mockData";
 import { challengeToday, dueJoinReminders, getRunningGoalChallenge, isRunningGoalId, runDay } from "@/app/lib/runningGoals";
-import { isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
+import { challengeEndsAt, isChallengeEnded, isChallengeOpen } from "@/app/lib/challengeDates";
+import { disputeWindowClosesAt, OPEN_STATUSES } from "@/app/lib/challengeDisputes";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
 import { addToBothBalances, readBalances } from "@/app/lib/server/pointsWallet";
@@ -359,7 +361,8 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
 
   const runningGoal = challenge.kind === "running-goal";
   const real = participants
-    .filter((p) => p.challengeId === challenge.id && (p.score != null || runningGoal) && !p.disqualified)
+    // `disputeHidden`: judges upheld a dispute against it, and it can still be appealed.
+    .filter((p) => p.challengeId === challenge.id && (p.score != null || runningGoal) && !p.disqualified && !p.disputeHidden)
     .map((p) => {
       const hasResult = p.score != null;
       return {
@@ -455,8 +458,18 @@ async function recomputePlacementsLocked(challenge) {
   }
 }
 
-// Awards placement bonuses for every challenge whose end date has passed and hasn't been
-// finalized yet, and retries any recompute left dirty by a failed run. Called lazily from the
+// Ids of challenges with a dispute or appeal still open (app/lib/server/disputeStore.js).
+export async function challengesWithOpenDisputes() {
+  const all = Object.values((await getRedis().hgetall(DISPUTES_KEY)) || {});
+  return new Set(all.filter((d) => OPEN_STATUSES.has(d.status)).map((d) => d.challengeId));
+}
+
+// When a challenge's placement points can be paid: its dispute window (challengeDisputes.js) has
+// closed. Null for challenges that never pay placements.
+export const placementsPayableAt = (challenge) => disputeWindowClosesAt(challenge, challengeEndsAt(challenge));
+
+// Awards placement bonuses for every challenge whose dispute window (48 hours after its end) has
+// closed with no dispute or appeal still open, and that hasn't been finalized yet, and retries any recompute left dirty by a failed run. Called lazily from the
 // challenge read endpoints (there's no scheduler in this app); HSETNX makes sure only one request
 // finalizes each challenge. Never throws — a page load shouldn't fail over bonus bookkeeping.
 export async function finalizeEndedChallenges() {
@@ -472,12 +485,24 @@ export async function finalizeEndedChallenges() {
   // Training challenges have no leaderboard, so nothing to finalize.
   const ended = [...challenges, ...runningGoals].filter((c) => !isTrainingChallenge(c) && isChallengeEnded(c));
   if (ended.length === 0) return;
-  const [finalized, dirty] = await Promise.all([redis.hgetall(FINALIZED_KEY), redis.hkeys(PLACEMENTS_DIRTY_KEY)]);
+  const [finalized, dirty, disputed] = await Promise.all([
+    redis.hgetall(FINALIZED_KEY),
+    redis.hkeys(PLACEMENTS_DIRTY_KEY),
+    challengesWithOpenDisputes(),
+  ]);
   const dirtySet = new Set(dirty || []);
+  const now = Date.now();
   for (const c of ended) {
     try {
       if (!finalized?.[c.id]) {
-        const claimed = await redis.hsetnx(FINALIZED_KEY, c.id, { finalizedAt: new Date().toISOString() });
+        // Placement points stay pending through the dispute window and any open dispute/appeal.
+        if (now < (placementsPayableAt(c) ?? 0) || disputed.has(c.id)) continue;
+        // Under the challenge's dispute lock, so a dispute filed at the last moment either lands
+        // first (and holds this back) or is refused because this finalized.
+        const claimed = await withLock(`dispute:${c.id}`, async () => {
+          if ((await challengesWithOpenDisputes()).has(c.id)) return false;
+          return redis.hsetnx(FINALIZED_KEY, c.id, { finalizedAt: new Date().toISOString() });
+        });
         if (claimed) await recomputePlacements(c);
       } else if (dirtySet.has(c.id)) {
         await recomputePlacements(c);
@@ -498,8 +523,10 @@ export async function isFinalized(challengeId) {
 // the penalty, disqualify them from it (hidden from the leaderboard, can't resubmit or rejoin),
 // record the penalty for repeat-offender review, notify them, and re-rank placements if the
 // challenge has already finalized.
-export async function invalidateRealResult(challenge, userId, { reviewedBy }) {
-  const outcome = await withUserLock(userId, () => invalidateLocked(challenge, userId, { reviewedBy }));
+// `silent`: don't send the usual "Result marked invalid" notification (disputes send their own,
+// following the member's settings). `source` labels the penalty in the admin's history.
+export async function invalidateRealResult(challenge, userId, { reviewedBy, silent = false, source = null }) {
+  const outcome = await withUserLock(userId, () => invalidateLocked(challenge, userId, { reviewedBy, silent, source }));
   // Outside the user lock (lock order: placements → user). The invalidation itself is already
   // committed, so a recompute failure is logged and left dirty for a later retry, not surfaced.
   if (outcome && (await isFinalized(challenge.id))) {
@@ -512,7 +539,7 @@ export async function invalidateRealResult(challenge, userId, { reviewedBy }) {
   return outcome;
 }
 
-async function invalidateLocked(challenge, userId, { reviewedBy }) {
+async function invalidateLocked(challenge, userId, { reviewedBy, silent, source }) {
   const redis = getRedis();
   const p = await getParticipant(challenge.id, userId);
   if (!p || p.disqualified) return null;
@@ -528,6 +555,7 @@ async function invalidateLocked(challenge, userId, { reviewedBy }) {
     ...p,
     disqualified: true,
     disqualifiedAt: at,
+    disputeHidden: false,
     points: { join: 0, submit: 0, finish: 0, placement: 0 },
     placementRank: null,
   });
@@ -551,6 +579,7 @@ async function invalidateLocked(challenge, userId, { reviewedBy }) {
           pointsActuallyDeducted: -applied,
           totalAfter: total,
           reviewedBy,
+          ...(source ? { source } : {}),
           at,
         },
       ],
@@ -561,7 +590,7 @@ async function invalidateLocked(challenge, userId, { reviewedBy }) {
     earned > 0
       ? `The ${earned} point${earned === 1 ? "" : "s"} you earned from this challenge ${earned === 1 ? "was" : "were"} removed and 1 point has been deducted from your total.`
       : "1 point has been deducted from your total.";
-  await notify(userId, {
+  if (!silent) await notify(userId, {
     title: "Result marked invalid",
     body: `Your result for ${challenge.title} was reviewed and marked invalid. It has been removed from the leaderboard. ${removedLine}`,
   });

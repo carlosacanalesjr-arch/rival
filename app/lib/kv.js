@@ -91,3 +91,10 @@ export const programWorkoutsKey = (userId, day) => `rival:program-workouts:${use
 // programId -> { count, day }: how many times the member tapped "Not now" on that program's
 // challenge suggestion, and the day they last did.
 export const challengeSuggestionDismissalsKey = (userId) => `rival:challenge-suggestion-dismissals:${userId}`;
+
+// --- Challenge disputes and judging (see app/lib/server/disputeStore.js)
+// disputeId -> dispute record (requester, accused, reason, judges and votes, decision, appeal)
+export const DISPUTES_KEY = "rival:challenge-disputes";
+// Dispute notifications waiting to be delivered to a member: sent (or dropped, if they turned
+// "Disputes and judging" off) the next time they open the app, when their settings can be read.
+export const disputeInboxKey = (userId) => `rival:dispute-inbox:${userId}`;

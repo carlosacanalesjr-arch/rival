@@ -235,6 +235,8 @@ export function ChallengesProvider({ children }) {
         points: serverState.me?.points ?? 0,
         spendablePoints: serverState.me?.spendable ?? 0,
         unreadNotifications: serverState.me?.unread ?? 0,
+        // Disputes the member was picked to judge and hasn't voted on (app/judging).
+        judgingCount: serverState.me?.judging ?? 0,
         leaderboardVersion: version,
         joinChallenge,
         leaveChallenge,
@@ -274,8 +276,8 @@ export function useChallengeLeaderboard(challengeId, enabled) {
       if (cancelled) return;
       setState(
         result.ok
-          ? { entries: result.entries, finalized: result.finalized, loading: false, error: null }
-          : { entries: [], finalized: false, loading: false, error: result.error }
+          ? { entries: result.entries, finalized: result.finalized, payableAt: result.payableAt ?? null, loading: false, error: null }
+          : { entries: [], finalized: false, payableAt: null, loading: false, error: result.error }
       );
     });
     return () => {

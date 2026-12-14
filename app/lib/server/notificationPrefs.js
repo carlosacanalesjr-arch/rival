@@ -4,6 +4,8 @@ import { getUserSupabase } from "@/app/lib/server/auth";
 import {
   NOTIFICATION_PREFS_TABLE,
   NOTIFICATION_PREF_COLUMNS,
+  NOTIFICATION_PREF_BASE_COLUMNS,
+  isMissingColumnError,
   NOTIFICATION_PREF_DEFAULTS,
   isMissingTableError,
   prefsFromRow,
@@ -14,11 +16,12 @@ import {
 // table doesn't exist and nobody can have turned anything off, so that reads as the defaults.
 export async function getNotificationPrefs(request, userId) {
   try {
-    const { data, error } = await getUserSupabase(request)
-      .from(NOTIFICATION_PREFS_TABLE)
-      .select(NOTIFICATION_PREF_COLUMNS)
-      .eq("user_id", userId)
-      .maybeSingle();
+    const supabase = getUserSupabase(request);
+    const read = (columns) => supabase.from(NOTIFICATION_PREFS_TABLE).select(columns).eq("user_id", userId).maybeSingle();
+    let { data, error } = await read(NOTIFICATION_PREF_COLUMNS);
+    // A later column isn't there yet (its migration hasn't run): read the original ones; the
+    // missing settings keep their defaults.
+    if (isMissingColumnError(error)) ({ data, error } = await read(NOTIFICATION_PREF_BASE_COLUMNS));
     if (error) {
       if (isMissingTableError(error)) return { ...NOTIFICATION_PREF_DEFAULTS };
       throw error;

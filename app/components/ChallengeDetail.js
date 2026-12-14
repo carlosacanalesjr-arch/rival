@@ -14,6 +14,9 @@ import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { MAX_PHOTO_BYTES as MAX_BYTES, readPhoto } from "@/app/lib/readPhoto";
 import { FINISH_POINTS, PLACEMENT_BONUS } from "@/app/lib/challengePoints";
 import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
+import { DisputeModal, DisputePanel } from "@/app/components/disputes/DisputeParts";
+import { useChallengeDisputes } from "@/app/lib/disputesClient";
+import { DISPUTE_WINDOW_HOURS } from "@/app/lib/challengeDisputes";
 import PhotoLightbox from "@/app/components/PhotoLightbox";
 import { ChallengeStartLine, CompletionBanner } from "@/app/components/KairosChallengeLines";
 import TrainingChallengeDetail from "@/app/components/strength/TrainingChallengeDetail";
@@ -135,6 +138,10 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
       </ul>
       <div className="mt-3 space-y-1 text-meta text-muted-2">
         <p>You must finish the challenge to earn any points. Places are awarded when the challenge ends.</p>
+        <p>
+          Place points are paid {DISPUTE_WINDOW_HOURS} hours after it ends, once any disputes are settled. In that time,
+          members who finished can dispute a result.
+        </p>
         {competitive && <p>The top 3 videos are reviewed before places are paid.</p>}
         {legacy && <p>You joined before this rule, so the points you already earned here stay yours.</p>}
       </div>
@@ -806,6 +813,9 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
   const challenge = challenges.find((c) => c.id === id);
   // Strength training challenges have no leaderboard.
   const board = useChallengeLeaderboard(id, Boolean(challenge?.joined) && !isTrainingChallenge(challenge));
+  // After it ends: the dispute window and any dispute the member is part of (challengeDisputes.js).
+  const disputes = useChallengeDisputes(id, Boolean(challenge?.joined && challenge?.ended) && !isTrainingChallenge(challenge));
+  const [disputeTarget, setDisputeTarget] = useState(null);
 
   const showToast = (text, tone = "red") => {
     setToast({ text, tone });
@@ -1132,6 +1142,8 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             </div>
           </div>
 
+          {challenge.joined && challenge.ended && <DisputePanel view={disputes.data} onChanged={disputes.reload} />}
+
           {!challenge.joined ? (
             <div className="mx-4 mt-4 flex flex-col items-center rounded-3xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
               <span className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-raised text-muted-2">
@@ -1180,6 +1192,14 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                           +{entry.bonus}
                         </span>
                       )}
+                      {entry.pendingBonus > 0 && (
+                        <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-label text-amber-400">
+                          +{entry.pendingBonus} pending
+                        </span>
+                      )}
+                      {disputes.data?.underReview?.includes(entry.id) && (
+                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-label text-amber-400">Under review</span>
+                      )}
                     </span>
                     {entry.proof && "reviewStatus" in entry.proof ? (
                       <span className="mt-1 flex items-center gap-2">
@@ -1227,8 +1247,19 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                       {entry.score.toLocaleString()}
                       <span className="ml-1 text-meta font-normal text-muted-2">{challenge.unit}</span>
                     </span>
-                    {/* No flagging your own result; flagging needs a signed-in account to dedupe on. */}
-                    {!entry.isSelf && !entry.noResult && user?.email &&
+                    {/* After it ends, finishers dispute a result (once per challenge) instead of flagging it. */}
+                    {disputes.data?.canDispute && !entry.isSelf && !entry.noResult && !disputes.data.underReview?.includes(entry.id) ? (
+                      <button
+                        type="button"
+                        onClick={() => setDisputeTarget(entry)}
+                        aria-label={`Dispute ${entry.name}'s result`}
+                        className="-my-1.5 -mr-2 flex min-h-8 items-center gap-1 rounded-full px-2 text-label text-muted-2 hover:bg-rival-red/10 hover:text-rival-red"
+                      >
+                        <FlagIcon size={12} /> Dispute
+                      </button>
+                    ) : (
+                    /* No flagging your own result; flagging needs a signed-in account to dedupe on. */
+                    !entry.isSelf && !entry.noResult && user?.email &&
                       (flaggedKeys.has(resultKey(challenge.id, entry.id)) ? (
                         <span className="flex items-center gap-1 text-label text-muted-3">
                           <FlagIcon size={12} /> Flagged
@@ -1242,7 +1273,8 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                         >
                           <FlagIcon size={12} /> Flag
                         </button>
-                      ))}
+                      ))
+                    )}
                   </span>
                 </li>
               ))}
@@ -1347,6 +1379,19 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
           entry={flagTarget}
           onClose={() => setFlagTarget(null)}
           onFlagged={() => markFlagged(resultKey(challenge.id, flagTarget.id))}
+        />
+      )}
+
+      {disputeTarget && (
+        <DisputeModal
+          challenge={challenge}
+          entry={disputeTarget}
+          onClose={() => setDisputeTarget(null)}
+          onFiled={() => {
+            setDisputeTarget(null);
+            disputes.reload();
+            showToast("Dispute sent to the judges", "neutral");
+          }}
         />
       )}
 
