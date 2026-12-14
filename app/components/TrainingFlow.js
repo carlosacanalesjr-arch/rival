@@ -33,6 +33,9 @@ import {
   shouldSuggest,
   useSuggestionDismissals,
 } from "@/app/components/ProgramChallengeLink";
+import { useCardioLog } from "@/app/lib/CardioLogContext";
+import CardioConverterSheet from "@/app/components/CardioConverterSheet";
+import { useCardioConversions } from "@/app/lib/CardioConversionsContext";
 
 function BackIcon() {
   return (
@@ -59,7 +62,17 @@ function CheckIcon() {
   );
 }
 
-function DayRow({ program, week, day, isComplete, onToggle, mediaKey }) {
+// Secondary Cardio Converter entry point (requirement 4) — small, header-only, opens the
+// converter blank/lookup-only rather than pre-filled like the per-exercise Swap button does.
+function SwapHeaderIcon() {
+  return (
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M7 3 3 7l4 4M3 7h13a4 4 0 0 1 4 4v1M17 21l4-4-4-4M21 17H8a4 4 0 0 1-4-4v-1" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExercise }) {
   const [expanded, setExpanded] = useState(false);
   const { content } = useDayContent(program, week.week, day.day, day.source);
   const hasBreakdown = Boolean(content.warmup?.length || content.exercises?.length || content.cooldown?.length);
@@ -69,6 +82,12 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey }) {
   const { toggleExerciseComplete } = usePrograms();
   const completedExercises = getCompletedExercises(program, week.week, day.day);
   const toggleExercise = (key) => toggleExerciseComplete(program.id, week.week, day.day, key);
+
+  // Wraps a bare {item, index, cardioName, parsedAmount} swap request (from ExerciseGroup)
+  // with this exact day's identity, so TrainingFlow's handler and the Cardio Converter's
+  // logged entry both know which program/week/day/section it came from.
+  const makeOnSwap = (sectionTitle) => (payload) =>
+    onSwapExercise({ ...payload, programId: program.id, week: week.week, day: day.day, section: sectionTitle });
 
   return (
     <div
@@ -158,6 +177,7 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey }) {
               keyPrefix={exerciseKeyPrefix}
               completed={completedExercises}
               onToggle={toggleExercise}
+              onSwap={onSwapExercise ? makeOnSwap(title) : undefined}
             />
           ))}
         </div>
@@ -166,7 +186,7 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey }) {
   );
 }
 
-function WeekPanel({ program, week, onDayToggle }) {
+function WeekPanel({ program, week, onDayToggle, onSwapExercise }) {
   const days = getDaysForWeek(program, week);
   const completed = getCompletedDays(program, week.week);
   const levelKey = resolveLevelKey(program);
@@ -204,6 +224,7 @@ function WeekPanel({ program, week, onDayToggle }) {
             isComplete={completed.includes(day.day)}
             onToggle={() => onDayToggle(week, day, days.length)}
             mediaKey={`day-thumb:${program.id}:${levelKey}:${week.week}:${day.day}`}
+            onSwapExercise={onSwapExercise}
           />
         ))}
       </div>
@@ -217,6 +238,7 @@ export default function TrainingFlow({ id, justStarted = false }) {
   const { user } = useAuth();
   const { refresh: refreshPoints, challenges, loaded: challengesLoaded } = useChallenges();
   const program = programs.find((p) => p.id === id);
+  const { logSubstitution } = useCardioLog();
 
   // Programs ↔ challenges (app/lib/programChallenges.js): the challenge category this program
   // feeds, when both are live for this member.
@@ -235,6 +257,13 @@ export default function TrainingFlow({ id, justStarted = false }) {
   const toastTimer = useRef(null);
   const [viewedWeek, setViewedWeek] = useState(program?.currentWeek ?? null);
   const [toast, setToast] = useState(null);
+  // null = closed. { blank: true } = opened from the header ⇄ icon, lookup-only. Otherwise a
+  // per-exercise Swap request: { programId, week, day, section, item, index, cardioName,
+  // parsedAmount } — see makeOnSwap in DayRow above.
+  const [converterRequest, setConverterRequest] = useState(null);
+  // The converter (header icon and Swap buttons) only shows once its table exists and has rows
+  // (20261222000000_cardio_converter.sql).
+  const { available: converterAvailable } = useCardioConversions();
 
   const weeks = program ? getActiveWeeks(program) : [];
   const status = program ? getEnrollmentStatus(program) : "not-enrolled";
@@ -338,6 +367,29 @@ export default function TrainingFlow({ id, justStarted = false }) {
     }
   };
 
+  // Saves the alternative the athlete actually picked in the Cardio Converter as what was
+  // really done for that exercise slot — see CardioLogContext.js for why this is a flagged
+  // local log rather than a leaderboard write (no per-exercise leaderboard exists yet for
+  // any TrainingFlow exercise to write into).
+  const handleLogSubstitution = ({ exerciseName, amount, unit }) => {
+    if (!converterRequest || converterRequest.blank) return;
+    const { programId, week, day, section, index, item, parsedAmount } = converterRequest;
+    logSubstitution({
+      programId,
+      week,
+      day,
+      exerciseKey: `${section}:${index}`,
+      exerciseName,
+      amount,
+      unit,
+      originalExerciseName: item.name,
+      originalAmount: parsedAmount.amount,
+      originalUnit: parsedAmount.unit,
+    });
+    showToast("Swap logged", `Logged ${exerciseName} in place of ${item.name}.`);
+    setConverterRequest(null);
+  };
+
   const handleDayToggle = (week, day, totalDays) => {
     const wasComplete = getCompletedDays(program, week.week).includes(day.day);
     const completedCountBefore = getCompletedDays(program, week.week).length;
@@ -399,6 +451,15 @@ export default function TrainingFlow({ id, justStarted = false }) {
           <BackIcon />
         </button>
         <h1 className="min-w-0 flex-1 truncate text-base font-bold text-foreground">{program.title}</h1>
+        {converterAvailable && (
+          <button
+            onClick={() => setConverterRequest({ blank: true })}
+            aria-label="Cardio Converter"
+            className="shrink-0 text-muted-2 hover:text-foreground"
+          >
+            <SwapHeaderIcon />
+          </button>
+        )}
         <button
           onClick={() => router.push(`/programs/${id}`)}
           className="shrink-0 text-xs font-semibold text-rival-red"
@@ -458,7 +519,7 @@ export default function TrainingFlow({ id, justStarted = false }) {
         className="no-scrollbar flex flex-1 snap-x snap-mandatory overflow-x-auto"
       >
         {weeks.map((w) => (
-          <WeekPanel key={w.week} program={program} week={w} onDayToggle={handleDayToggle} />
+          <WeekPanel key={w.week} program={program} week={w} onDayToggle={handleDayToggle} onSwapExercise={converterAvailable ? setConverterRequest : null} />
         ))}
       </main>
 
@@ -487,6 +548,16 @@ export default function TrainingFlow({ id, justStarted = false }) {
             </div>
           </div>
         </div>
+      )}
+
+      {converterRequest && (
+        <CardioConverterSheet
+          onClose={() => setConverterRequest(null)}
+          initialExerciseName={converterRequest.blank ? undefined : converterRequest.cardioName}
+          initialAmount={converterRequest.blank ? undefined : converterRequest.parsedAmount.amount}
+          initialUnit={converterRequest.blank ? undefined : converterRequest.parsedAmount.unit}
+          onLogSubstitution={converterRequest.blank ? undefined : handleLogSubstitution}
+        />
       )}
     </div>
   );
