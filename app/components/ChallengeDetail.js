@@ -20,10 +20,13 @@ import CompetitiveSubmitModal, { VideoLightbox, VideoRules } from "@/app/compone
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import {
   MAX_MILES_PER_RUN,
+  REVIEW_MILES_PER_RUN,
   challengeToday,
   formatMilesProgress,
   formatRunDay,
+  groupRunsByDay,
   isRunningGoalJoinClosed,
+  roundMiles,
 } from "@/app/lib/runningGoals";
 
 function BackIcon() {
@@ -156,7 +159,8 @@ function StatusPill({ verification }) {
 }
 
 // Also the "Log a Run" screen for running mileage goals (one run's miles + its photo).
-function SubmitResultModal({ challenge, onClose, onSubmit }) {
+// `countsToward(date)` lists the member's running challenges a run on that day counts toward.
+function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
   const runMode = challenge.kind === "running-goal";
   // Running goals: the day of the run, any day of the challenge up to today (Central), including
   // days before the member joined.
@@ -281,8 +285,29 @@ function SubmitResultModal({ challenge, onClose, onSubmit }) {
                   className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground focus:border-rival-red focus:outline-none"
                 />
                 <p className="mt-0.5 text-meta text-muted-2">
-                  Any day from {formatRunDay(challenge.startDay)} to today counts, even before you joined.
+                  Any day from {formatRunDay(challenge.startDay)} to today counts, even before you joined. Ran twice
+                  that day? Log each run on its own.
                 </p>
+              </div>
+            )}
+
+            {runMode && parsed > REVIEW_MILES_PER_RUN && parsed <= MAX_MILES_PER_RUN && (
+              <p className="flex items-start gap-1.5 rounded-xl bg-amber-500/10 px-3 py-2 text-meta text-amber-400">
+                <AlertIcon size={12} className="mt-px" />
+                Runs over {REVIEW_MILES_PER_RUN} miles count right away and are checked by an admin.
+              </p>
+            )}
+
+            {runMode && runDate && countsToward && (
+              <div>
+                <p className="text-xs font-medium text-muted">Counts toward</p>
+                <ul className="mt-1 space-y-0.5 text-meta text-foreground-secondary">
+                  {countsToward(runDate).map((c) => (
+                    <li key={c.id} className="flex items-center gap-1.5">
+                      <CheckIcon size={11} className="text-rival-red" /> {c.title}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
@@ -625,39 +650,93 @@ function RunningGoalProgress({ challenge, canEdit, onDeleteRun, onViewPhoto }) {
       )}
 
       {runs.length > 0 && (
-        <ul className="mt-4 divide-y divide-border-subtle border-t border-border-subtle">
-          {runs.map((run) => (
-            <li key={run.id} className="flex items-center gap-3 py-2.5">
-              <button
-                type="button"
-                onClick={() => onViewPhoto(run.photoUrl)}
-                className="shrink-0 overflow-hidden rounded-md border border-border-subtle"
-                aria-label="View run photo"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
-                <img src={run.photoUrl} alt="" loading="lazy" className="h-9 w-9 object-cover" />
-              </button>
-              <span className="min-w-0 flex-1">
-                <span className="block text-body font-semibold text-foreground">{run.miles} mi</span>
-                <span className="block text-meta text-muted-2">
-                  {formatRunDay(run.date)}
+        <div className="mt-4 space-y-3 border-t border-border-subtle pt-3">
+          {groupRunsByDay(runs).map((day) => (
+            <section key={day.date} aria-label={formatRunDay(day.date)}>
+              <h4 className="flex items-baseline justify-between text-label uppercase text-muted-2">
+                <span>{formatRunDay(day.date)}</span>
+                <span className="normal-case">
+                  {day.runs.length > 1 ? `${day.runs.length} runs · ` : ""}
+                  {roundMiles(day.miles)} mi
                 </span>
-              </span>
-              <StatusPill verification={run.verification} />
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => onDeleteRun(run)}
-                  aria-label={`Delete ${run.miles} mi run`}
-                  className="min-h-8 rounded-full px-2 text-label text-muted-2 hover:bg-rival-red/10 hover:text-rival-red"
-                >
-                  Delete
-                </button>
-              )}
+              </h4>
+              <ul className="mt-1 divide-y divide-border-subtle">
+                {day.runs.map((run, i) => (
+                  <li key={run.id} className="flex items-center gap-3 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onViewPhoto(run.photoUrl)}
+                      className="shrink-0 overflow-hidden rounded-md border border-border-subtle"
+                      aria-label="View run photo"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
+                      <img src={run.photoUrl} alt="" loading="lazy" className="h-9 w-9 object-cover" />
+                    </button>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-body font-semibold text-foreground">{run.miles} mi</span>
+                      {day.runs.length > 1 && (
+                        <span className="block text-meta text-muted-2">Run {day.runs.length - i}</span>
+                      )}
+                    </span>
+                    <StatusPill verification={run.verification} />
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteRun(run)}
+                        aria-label={`Delete ${run.miles} mi run`}
+                        className="min-h-8 rounded-full px-2 text-label text-muted-2 hover:bg-rival-red/10 hover:text-rival-red"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// After a run is saved: every challenge it counted toward.
+function RunSavedSheet({ saved, onClose }) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="run-saved-title"
+      onClick={onClose}
+    >
+      <div className="w-full max-w-sm rounded-2xl border border-border-subtle bg-surface p-5" onClick={(e) => e.stopPropagation()}>
+        <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
+          <CheckIcon size={18} />
+        </span>
+        <h3 id="run-saved-title" className="mt-3 text-center text-base font-bold text-foreground">
+          Run logged{saved.earned ? ` · +${saved.earned} point${saved.earned === 1 ? "" : "s"}` : ""}
+        </h3>
+        <p className="mt-3 text-label uppercase text-muted-2">Counted toward</p>
+        <ul className="mt-1.5 divide-y divide-border-subtle rounded-xl border border-border-subtle">
+          {saved.countedToward.map((c) => (
+            <li key={c.id} className="flex items-center gap-2 px-3 py-2.5 text-body text-foreground">
+              <CheckIcon size={14} className="shrink-0 text-rival-red" />
+              <span className="min-w-0 flex-1">{c.title}</span>
+              {c.goalReached && <span className="shrink-0 text-label text-emerald-400">Goal reached 🏅</span>}
             </li>
           ))}
         </ul>
-      )}
+        {saved.needsReview && (
+          <p className="mt-3 flex items-start gap-1.5 text-meta text-muted-2">
+            <AlertIcon size={12} className="mt-px text-amber-400" />
+            Runs over {REVIEW_MILES_PER_RUN} miles are checked by an admin. It counts in the meantime.
+          </p>
+        )}
+        <button autoFocus onClick={onClose} className="btn btn-primary mt-5 w-full">
+          Done
+        </button>
+      </div>
     </div>
   );
 }
@@ -676,6 +755,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
   const [joining, setJoining] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState(null);
   const [videoUrl, setVideoUrl] = useState(null);
+  const [runSaved, setRunSaved] = useState(null); // { countedToward, earned, needsReview }
 
   const challenge = challenges.find((c) => c.id === id);
   // Strength training challenges have no leaderboard.
@@ -751,18 +831,33 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
 
   const runningGoal = challenge.kind === "running-goal";
 
+  // Running goals: a run counts toward every open running challenge the member has joined whose
+  // dates include its day (the server decides; this is the preview), this one first.
+  const runCountsToward = (date) =>
+    [
+      challenge,
+      ...challenges.filter(
+        (c) =>
+          c.id !== challenge.id &&
+          c.kind === "running-goal" &&
+          c.joined &&
+          c.open &&
+          !c.disqualified &&
+          date >= c.startDay &&
+          date <= c.endDay
+      ),
+    ];
+
   const handleSubmitResult = async (value, proof, runDate) => {
     if (runningGoal) {
       const result = await logRun(challenge.id, value, runDate, proof);
       if (!result.ok) return result.error;
       setShowModal(false);
-      showToast(
-        result.goalReached
-          ? "Goal reached · badge earned 🏅"
-          : result.earned
-            ? "Run logged · +1 point"
-            : "Run logged"
-      );
+      setRunSaved({
+        countedToward: result.countedToward || [{ id: challenge.id, title: challenge.title, goalReached: result.goalReached }],
+        earned: result.earned || 0,
+        needsReview: Boolean(result.needsReview),
+      });
       return;
     }
     const result = await submitResult(challenge.id, value, proof);
@@ -772,7 +867,9 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
   };
 
   const handleDeleteRun = async (run) => {
-    if (!window.confirm(`Delete your ${run.miles} mi run? It comes off your total.`)) return;
+    const others = challenges.filter((c) => c.id !== challenge.id && c.myResult?.runs?.some((r) => r.id === run.id)).length;
+    const where = others > 0 ? ` It comes off this challenge and ${others} other${others === 1 ? "" : "s"} it counted toward.` : " It comes off your total.";
+    if (!window.confirm(`Delete your ${run.miles} mi run?${where}`)) return;
     const result = await deleteRun(challenge.id, run.id);
     if (!result.ok) showToast(result.error, "neutral");
     else showToast("Run deleted", "neutral");
@@ -900,7 +997,8 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
               {(runningGoal
                 ? [
                     "After each run, take a screenshot of your watch or running app showing the distance.",
-                    "Tap Log a Run, enter the miles and the day you ran, and attach the screenshot.",
+                    "Tap Log a Run, enter the miles and the day you ran, and attach the screenshot. Ran twice in a day? Log each run on its own.",
+                    "Each run counts toward every running challenge you've joined, so this week's and this month's both go up.",
                     `Your runs add up toward ${challenge.goalMiles} miles. Reach it before ${challenge.endDate} ends to earn the completion badge.`,
                   ]
                 : competitive
@@ -1183,8 +1281,10 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
           challenge={challenge}
           onClose={() => setShowModal(false)}
           onSubmit={handleSubmitResult}
+          countsToward={runningGoal ? runCountsToward : null}
         />
       )}
+      {runSaved && <RunSavedSheet saved={runSaved} onClose={() => setRunSaved(null)} />}
 
       {flagTarget && (
         <FlagResultModal

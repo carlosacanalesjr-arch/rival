@@ -127,10 +127,10 @@ function FlaggedResultCard({ result, priorPenalties, onReview }) {
         </ul>
         {notes.length > 0 && (
           <ul className="mt-2 space-y-1.5">
-            {notes.map((f) => (
-              <li key={f.reporterEmail} className="rounded-lg bg-background px-2.5 py-2 text-xs text-muted">
+            {notes.map((f, i) => (
+              <li key={`${f.reporterEmail || "auto"}-${i}`} className="rounded-lg bg-background px-2.5 py-2 text-xs text-muted">
                 &ldquo;{f.note}&rdquo;
-                <span className="mt-0.5 block text-[10px] text-muted-3">— {f.reporterEmail}</span>
+                <span className="mt-0.5 block text-[10px] text-muted-3">— {f.automatic ? "Automatic check" : f.reporterEmail}</span>
               </li>
             ))}
           </ul>

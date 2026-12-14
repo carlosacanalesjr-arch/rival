@@ -11,9 +11,14 @@
 // and deleting runs, never change points. Reaching the goal sets `completedAt` (the completion
 // badge) and notifies the member; deleting runs below the goal clears it again.
 //
+// One log counts toward every open running goal the member has joined (logRunToJoined): the run is
+// copied into each of those records with the same id (and its own copy of the photo, so leaving or
+// being removed from one challenge never touches another), and deleteRunEverywhere removes it from
+// all of them again.
+//
 // Call these under the member's lock (withUserLock): they read and rewrite the record.
 import { randomUUID } from "node:crypto";
-import { getRedis, RESULT_PHOTOS_KEY } from "@/app/lib/kv";
+import { getRedis, RESULT_PHOTOS_KEY, PARTICIPANTS_KEY } from "@/app/lib/kv";
 import {
   addPoints,
   getPointsTotal,
@@ -24,7 +29,14 @@ import {
   saveParticipant,
   SUBMIT_POINTS,
 } from "@/app/lib/server/challengeStore";
-import { MAX_RUNS_PER_CHALLENGE, roundMiles } from "@/app/lib/runningGoals";
+import {
+  currentRunningGoalChallenges,
+  isValidRunDate,
+  MAX_RUNS_PER_CHALLENGE,
+  roundMiles,
+} from "@/app/lib/runningGoals";
+import { isChallengeOpen } from "@/app/lib/challengeDates";
+import { canOpenChallenge } from "@/app/lib/challengeCategories";
 
 export class RunError extends Error {
   constructor(message, status = 409) {
@@ -72,15 +84,17 @@ async function settle(challenge, p, runs) {
   return { updated, newlyReached };
 }
 
+const newRunId = () => randomUUID().slice(0, 8);
+
 // Adds one run. Returns { participant, earned, total, newlyReached }.
-export async function logRun(challenge, userId, { miles, date, photoUrl, verification, detectedValue }) {
+export async function logRun(challenge, userId, { id, miles, date, photoUrl, verification, detectedValue }) {
   const p = await getParticipant(challenge.id, userId);
   if (!p) throw new RunError("Join this challenge first");
   if (p.disqualified) throw new RunError("Your result for this challenge was removed after review.");
   const runs = Array.isArray(p.runs) ? p.runs : [];
   if (runs.length >= MAX_RUNS_PER_CHALLENGE) throw new RunError("You've logged the most runs this challenge allows.");
 
-  const run = { id: randomUUID().slice(0, 8), miles: roundMiles(miles), date, verification, detectedValue, at: new Date().toISOString() };
+  const run = { id: id || newRunId(), miles: roundMiles(miles), date, verification, detectedValue, at: new Date().toISOString() };
   await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, run.id)]: photoUrl });
 
   const firstRun = !p.points?.submit;
@@ -104,4 +118,60 @@ export async function deleteRun(challenge, userId, runId) {
   await getRedis().hdel(RESULT_PHOTOS_KEY, runPhotoKey(challenge.id, userId, runId));
   const { updated } = await settle(challenge, p, runs.filter((r) => r.id !== runId));
   return { participant: updated, total: await getPointsTotal(userId) };
+}
+
+// The member's other running goals a run dated `date` can count toward right now: open, in a
+// category they can use, the day inside the window, joined and not removed after review.
+// Returns [{ challenge, participant }].
+async function otherJoinedGoals(challenge, userId, date, isAdmin) {
+  const candidates = currentRunningGoalChallenges().filter(
+    (c) => c.id !== challenge.id && isChallengeOpen(c) && canOpenChallenge(c, isAdmin) && isValidRunDate(c, date)
+  );
+  if (candidates.length === 0) return [];
+  const records = await getRedis().hmget(PARTICIPANTS_KEY, ...candidates.map((c) => participantKey(c.id, userId)));
+  return candidates
+    .map((c) => ({ challenge: c, participant: records?.[participantKey(c.id, userId)] || null }))
+    .filter(({ participant }) => participant && !participant.disqualified);
+}
+
+// Logs one run to `challenge` and to every other open running goal the member has joined whose
+// window includes the run's day. Errors on `challenge` itself (not joined, removed, too many runs)
+// stop everything; another challenge that can't take the run is skipped.
+// Returns { results: [{ challenge, participant, earned, newlyReached }], total, earned }.
+export async function logRunToJoined(challenge, userId, run, { isAdmin = false } = {}) {
+  const id = newRunId();
+  const first = await logRun(challenge, userId, { ...run, id });
+  const results = [{ challenge, ...first }];
+  for (const other of await otherJoinedGoals(challenge, userId, run.date, isAdmin)) {
+    if ((other.participant.runs?.length || 0) >= MAX_RUNS_PER_CHALLENGE) continue;
+    try {
+      results.push({ challenge: other.challenge, ...(await logRun(other.challenge, userId, { ...run, id })) });
+    } catch (err) {
+      if (!(err instanceof RunError)) throw err;
+    }
+  }
+  return {
+    results,
+    total: await getPointsTotal(userId),
+    earned: results.reduce((sum, r) => sum + r.earned, 0),
+  };
+}
+
+// Deletes a run from `challenge` and from every other open running goal it was counted toward
+// (the same run id). Returns { participants: [record], total }.
+export async function deleteRunEverywhere(challenge, userId, runId, { isAdmin = false } = {}) {
+  const { participant } = await deleteRun(challenge, userId, runId);
+  const participants = [participant];
+  const candidates = currentRunningGoalChallenges().filter(
+    (c) => c.id !== challenge.id && isChallengeOpen(c) && canOpenChallenge(c, isAdmin)
+  );
+  if (candidates.length) {
+    const records = await getRedis().hmget(PARTICIPANTS_KEY, ...candidates.map((c) => participantKey(c.id, userId)));
+    for (const c of candidates) {
+      const p = records?.[participantKey(c.id, userId)];
+      if (!p || p.disqualified || !p.runs?.some((r) => r.id === runId)) continue;
+      participants.push((await deleteRun(c, userId, runId)).participant);
+    }
+  }
+  return { participants, total: await getPointsTotal(userId) };
 }

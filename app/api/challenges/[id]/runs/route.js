@@ -1,8 +1,8 @@
 import { getVerifiedUser } from "@/app/lib/server/auth";
-import { getChallenge, publicParticipation } from "@/app/lib/server/challengeStore";
-import { deleteRun, logRun, RunError } from "@/app/lib/server/runningGoalStore";
+import { flagForReview, getChallenge, publicParticipation } from "@/app/lib/server/challengeStore";
+import { deleteRunEverywhere, logRunToJoined, RunError } from "@/app/lib/server/runningGoalStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
-import { formatRunDay, isValidRunDate, MAX_MILES_PER_RUN } from "@/app/lib/runningGoals";
+import { formatRunDay, isValidRunDate, MAX_MILES_PER_RUN, REVIEW_MILES_PER_RUN } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 
@@ -42,7 +42,10 @@ const handled = (fn) =>
 
 // Log a run toward a running goal: { miles, date, photoUrl, verification, detectedValue }.
 // `date` (YYYY-MM-DD) is the day the run happened: any day of the challenge window up to today,
-// including days before the member joined. The first run earns the +1 submission point.
+// including days before the member joined. Any number of runs a day. The run also counts toward
+// every other open running goal the member has joined whose window includes that day
+// (logRunToJoined); each challenge's first run earns its +1 submission point.
+// A run over REVIEW_MILES_PER_RUN is saved as "needs review" and goes to the admin review queue.
 export async function POST(request, { params }) {
   const { response, caller, challenge } = await load(request, params);
   if (response) return response;
@@ -64,26 +67,47 @@ export async function POST(request, { params }) {
   if (body.photoUrl.length > MAX_PHOTO_CHARS) {
     return Response.json({ error: "Photo is too large. Try a smaller image." }, { status: 413 });
   }
-  const verification = VERIFICATIONS.has(body.verification) ? body.verification : "needs_review";
+  const needsReview = miles > REVIEW_MILES_PER_RUN;
+  const verification = needsReview ? "needs_review" : VERIFICATIONS.has(body.verification) ? body.verification : "needs_review";
   const detectedValue = Number.isFinite(Number(body.detectedValue)) ? Number(body.detectedValue) : null;
 
-  return handled(() =>
-    withUserLock(caller.userId, async () => {
-      const result = await logRun(challenge, caller.userId, { miles, date: body.date, photoUrl: body.photoUrl, verification, detectedValue });
-      return Response.json(
-        {
-          participation: publicParticipation(result.participant),
-          points: result.total,
-          earned: result.earned,
-          goalReached: result.newlyReached,
-        },
-        { status: 201 }
-      );
-    })
-  );
+  return handled(async () => {
+    const outcome = await withUserLock(caller.userId, () =>
+      logRunToJoined(
+        challenge,
+        caller.userId,
+        { miles, date: body.date, photoUrl: body.photoUrl, verification, detectedValue },
+        { isAdmin: caller.isAdmin }
+      )
+    );
+    // After releasing the user lock (lock order: flag → user). Best effort: the run is saved
+    // either way, and it's already marked "needs review".
+    if (needsReview) {
+      for (const { challenge: c } of outcome.results) {
+        await flagForReview(c, caller.userId, {
+          reason: `Single run over ${REVIEW_MILES_PER_RUN} miles`,
+          note: `${miles} mi logged for ${formatRunDay(body.date)}.`,
+        }).catch((err) => console.error("Couldn't queue long run for review", err));
+      }
+    }
+    const [primary] = outcome.results;
+    return Response.json(
+      {
+        participation: publicParticipation(primary.participant),
+        // Every challenge the run counted toward, this one first.
+        participations: Object.fromEntries(outcome.results.map((r) => [r.challenge.id, publicParticipation(r.participant)])),
+        countedToward: outcome.results.map((r) => ({ id: r.challenge.id, title: r.challenge.title, goalReached: r.newlyReached })),
+        points: outcome.total,
+        earned: outcome.earned,
+        goalReached: primary.newlyReached,
+        needsReview,
+      },
+      { status: 201 }
+    );
+  });
 }
 
-// Delete one of your runs: ?run=<id>.
+// Delete one of your runs: ?run=<id>. It comes off every challenge it counted toward.
 export async function DELETE(request, { params }) {
   const { response, caller, challenge } = await load(request, params);
   if (response) return response;
@@ -92,8 +116,12 @@ export async function DELETE(request, { params }) {
 
   return handled(() =>
     withUserLock(caller.userId, async () => {
-      const result = await deleteRun(challenge, caller.userId, runId);
-      return Response.json({ participation: publicParticipation(result.participant), points: result.total });
+      const { participants, total } = await deleteRunEverywhere(challenge, caller.userId, runId, { isAdmin: caller.isAdmin });
+      return Response.json({
+        participation: publicParticipation(participants[0]),
+        participations: Object.fromEntries(participants.map((p) => [p.challengeId, publicParticipation(p)])),
+        points: total,
+      });
     })
   );
 }

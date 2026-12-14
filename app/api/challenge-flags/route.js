@@ -3,7 +3,7 @@ import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import { signVideoUrls } from "@/app/lib/server/strengthStore";
 import { withLock, lockedResponse } from "@/app/lib/server/locks";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
-import { getChallenge, getParticipant, userIdFromEntryId, photoPath, runPhotoPath } from "@/app/lib/server/challengeStore";
+import { getChallenge, getParticipant, userIdFromEntryId, realResultSnapshot } from "@/app/lib/server/challengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -77,19 +77,7 @@ export async function POST(request) {
     }
     const p = await getParticipant(challengeId, targetUserId);
     if (!p || p.score == null || p.disqualified) return Response.json({ error: "Result not found" }, { status: 404 });
-    snapshot = {
-      userId: targetUserId,
-      athleteName: p.name,
-      athleteInitials: p.initials,
-      score: p.score,
-      photoUrl: p.videoPath ? null : photoPath(challengeId, targetUserId),
-      // Strength competitive: the result's video (the admin page gets a signed link to it).
-      videoPath: p.videoPath || null,
-      // Running goals: every logged run, so the admin can check each photo.
-      runs: Array.isArray(p.runs)
-        ? p.runs.map((r) => ({ miles: r.miles, at: r.at, photoUrl: runPhotoPath(challengeId, targetUserId, r.id) }))
-        : null,
-    };
+    snapshot = realResultSnapshot(challengeId, targetUserId, p);
   } else {
     const seed = challenge.leaderboard.find((e) => e.id === entryId && !e.isSelf);
     if (!seed) return Response.json({ error: "Result not found" }, { status: 404 });
