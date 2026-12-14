@@ -88,10 +88,10 @@ export default function NotificationsScreen() {
               {n.action?.type === "story_tag" && user && <RemoveStoryTagButton userId={user.id} storyId={n.action.storyId} />}
               {n.action?.type === "open_challenge" && typeof n.action.challengeId === "string" && (
                 <Link
-                  href={`/challenges/${encodeURIComponent(n.action.challengeId)}`}
+                  href={`/challenges/${encodeURIComponent(n.action.challengeId)}${n.action.log ? "?submit=1" : ""}`}
                   className="mt-2 inline-flex min-h-9 items-center rounded-full border border-border-subtle px-3 text-xs font-semibold text-foreground"
                 >
-                  View challenge
+                  {n.action.log ? "Log it" : "View challenge"}
                 </Link>
               )}
               {n.action?.type === "open_challenges" && (

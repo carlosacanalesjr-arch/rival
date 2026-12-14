@@ -19,6 +19,9 @@ import { useChallenges } from "@/app/lib/ChallengesContext";
 import { authFetch } from "@/app/lib/authFetch";
 import { getInitials } from "@/app/lib/initials";
 import { PROGRAM_COMPLETE_POINTS, PROGRAM_WEEK_POINTS } from "@/app/lib/shop/shopConfig";
+import { linkForProgram, loggableChallenges } from "@/app/lib/programChallengeLinks";
+import { recordWorkout } from "@/app/lib/programChallengePrompts";
+import { ProgramChallengeSuggestion, ProgramLogPrompt } from "@/app/components/ProgramChallengePrompts";
 
 function BackIcon() {
   return (
@@ -201,8 +204,10 @@ export default function TrainingFlow({ id }) {
   const router = useRouter();
   const { programs, toggleDayComplete } = usePrograms();
   const { user } = useAuth();
-  const { refresh: refreshPoints } = useChallenges();
+  const { refresh: refreshPoints, challenges } = useChallenges();
   const program = programs.find((p) => p.id === id);
+  // "Log this run for your challenge?" after checking off a workout: { link, challengeId }.
+  const [logPrompt, setLogPrompt] = useState(null);
 
   const scrollRef = useRef(null);
   const hasScrolledOnce = useRef(false);
@@ -296,6 +301,12 @@ export default function TrainingFlow({ id }) {
 
     if (wasComplete) return; // unchecking — no celebration, no notification
 
+    // In a challenge this program links to? Offer to log the workout there (they still enter it).
+    if (user) recordWorkout(user.id, program.id);
+    const link = user ? linkForProgram(program, Boolean(user.isTrainer)) : null;
+    const target = link ? loggableChallenges(link, challenges)[0] : null;
+    if (target) setLogPrompt({ link, challengeId: target.id });
+
     const willFinishWeek = completedCountBefore + 1 >= totalDays;
     const isCurrentWeek = week.week === program.currentWeek;
 
@@ -315,7 +326,8 @@ export default function TrainingFlow({ id }) {
       showToast(title, body);
       if (user) awardWeekPoints(week.week, title, body);
     } else {
-      showToast("Nice work!", "Day complete.");
+      // The log prompt already says "Nice work!".
+      if (!target) showToast("Nice work!", "Day complete.");
       firePushNotification("Nice work! 💪", "Day complete.");
     }
   };
@@ -405,6 +417,9 @@ export default function TrainingFlow({ id }) {
           <WeekPanel key={w.week} program={program} week={w} onDayToggle={handleDayToggle} />
         ))}
       </main>
+
+      <ProgramChallengeSuggestion program={program} />
+      <ProgramLogPrompt prompt={logPrompt} onClose={() => setLogPrompt(null)} />
 
       {toast && (
         <div className="fixed inset-x-0 top-16 z-50 flex justify-center px-4" aria-live="polite">

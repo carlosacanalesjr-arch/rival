@@ -1,8 +1,9 @@
 import { getVerifiedUser } from "@/app/lib/server/auth";
 import { getChallenge, publicParticipation } from "@/app/lib/server/challengeStore";
-import { deleteRun, logRun, RunError } from "@/app/lib/server/runningGoalStore";
+import { deleteRunEverywhere, logRunEverywhere, RunError } from "@/app/lib/server/runningGoalStore";
+import { autoFlagResult } from "@/app/lib/server/challengeFlagStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
-import { formatRunDay, isValidRunDate, MAX_MILES_PER_RUN } from "@/app/lib/runningGoals";
+import { formatRunDay, isValidRunDate, MAX_MILES_PER_RUN, REVIEW_MILES_PER_RUN } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 
@@ -40,9 +41,14 @@ const handled = (fn) =>
     }
   });
 
-// Log a run toward a running goal: { miles, date, photoUrl, verification, detectedValue }.
-// `date` (YYYY-MM-DD) is the day the run happened: any day of the challenge window up to today,
-// including days before the member joined. The first run earns the +1 submission point.
+// Log a run: { miles, date, photoUrl, verification, detectedValue }. `date` (YYYY-MM-DD) is the
+// day the run happened: any day of the challenge window up to today, including days before the
+// member joined. Any number of runs a day; each is its own entry.
+//
+// The run counts toward this challenge and every other running challenge the member has joined
+// whose window includes that day (e.g. this week's and this month's); `countedToward` lists them.
+// Each one's first run earns its +1 submission point. A single run over REVIEW_MILES_PER_RUN is
+// saved and counts, but goes to admin review (Admin > Flags).
 export async function POST(request, { params }) {
   const { response, caller, challenge } = await load(request, params);
   if (response) return response;
@@ -64,26 +70,41 @@ export async function POST(request, { params }) {
   if (body.photoUrl.length > MAX_PHOTO_CHARS) {
     return Response.json({ error: "Photo is too large. Try a smaller image." }, { status: 413 });
   }
-  const verification = VERIFICATIONS.has(body.verification) ? body.verification : "needs_review";
+  const longRun = miles > REVIEW_MILES_PER_RUN;
+  const verification = !longRun && VERIFICATIONS.has(body.verification) ? body.verification : "needs_review";
   const detectedValue = Number.isFinite(Number(body.detectedValue)) ? Number(body.detectedValue) : null;
+  const canUse = (c) => canOpenChallenge(c, caller.isAdmin);
 
-  return handled(() =>
-    withUserLock(caller.userId, async () => {
-      const result = await logRun(challenge, caller.userId, { miles, date: body.date, photoUrl: body.photoUrl, verification, detectedValue });
-      return Response.json(
-        {
-          participation: publicParticipation(result.participant),
-          points: result.total,
-          earned: result.earned,
-          goalReached: result.newlyReached,
-        },
-        { status: 201 }
-      );
-    })
-  );
+  return handled(async () => {
+    const result = await withUserLock(caller.userId, () =>
+      logRunEverywhere(challenge, caller.userId, { miles, date: body.date, photoUrl: body.photoUrl, verification, detectedValue }, canUse)
+    );
+    // After the member's lock is released (flag locks come first in the lock order).
+    if (longRun) {
+      for (const r of result.results) {
+        await autoFlagResult(r.challenge, caller.userId, {
+          reason: "Result seems unrealistic",
+          note: `Single run of ${miles} miles on ${formatRunDay(body.date)} (over ${REVIEW_MILES_PER_RUN}). Flagged automatically.`,
+        });
+      }
+    }
+    const mine = result.results.find((r) => r.challenge.id === challenge.id);
+    return Response.json(
+      {
+        participation: publicParticipation(mine.participant),
+        participations: Object.fromEntries(result.results.map((r) => [r.challenge.id, publicParticipation(r.participant)])),
+        countedToward: result.results.map((r) => ({ id: r.challenge.id, title: r.challenge.title, goalReached: r.newlyReached })),
+        points: result.total,
+        earned: result.results.reduce((sum, r) => sum + r.earned, 0),
+        goalReached: mine.newlyReached,
+        inReview: longRun,
+      },
+      { status: 201 }
+    );
+  });
 }
 
-// Delete one of your runs: ?run=<id>.
+// Delete one of your runs: ?run=<id>. It comes off every challenge it counted toward.
 export async function DELETE(request, { params }) {
   const { response, caller, challenge } = await load(request, params);
   if (response) return response;
@@ -92,8 +113,12 @@ export async function DELETE(request, { params }) {
 
   return handled(() =>
     withUserLock(caller.userId, async () => {
-      const result = await deleteRun(challenge, caller.userId, runId);
-      return Response.json({ participation: publicParticipation(result.participant), points: result.total });
+      const result = await deleteRunEverywhere(challenge, caller.userId, runId, (c) => canOpenChallenge(c, caller.isAdmin));
+      return Response.json({
+        participation: publicParticipation(result.participants[0]),
+        participations: Object.fromEntries(result.participants.map((p) => [p.challengeId, publicParticipation(p)])),
+        points: result.total,
+      });
     })
   );
 }

@@ -1,13 +1,12 @@
 import { getRedis, CHALLENGE_FLAGS_KEY, INVALID_RESULTS_KEY } from "@/app/lib/kv";
+import { addFlag, memberSnapshot } from "@/app/lib/server/challengeFlagStore";
 import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import { signVideoUrls } from "@/app/lib/server/strengthStore";
 import { withLock, lockedResponse } from "@/app/lib/server/locks";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
-import { getChallenge, getParticipant, userIdFromEntryId, photoPath, runPhotoPath } from "@/app/lib/server/challengeStore";
+import { getChallenge, getParticipant, userIdFromEntryId } from "@/app/lib/server/challengeStore";
 
 export const dynamic = "force-dynamic";
-
-const MAX_NOTE_LENGTH = 500;
 
 // GET has three scopes:
 //   ?scope=removed — public: keys of results an admin marked invalid, so every leaderboard can
@@ -47,8 +46,7 @@ export async function GET(request) {
   return Response.json(open.map((r) => (r.videoPath ? { ...r, videoUrl: videos.get(r.videoPath) || null } : r)));
 }
 
-// Record shape: { key, challengeId, challengeTitle, unit, entryId, userId (real members only),
-// athleteName, athleteInitials, score, photoUrl, flags: [{ reporterEmail, reason, note, createdAt }], reporters: [email], createdAt }
+// Record shape: see app/lib/server/challengeFlagStore.js.
 //
 // Any signed-in member can flag a result, once per result. The result's details (athlete,
 // score, proof photo) are snapshotted from the server's own data — never from the request — so
@@ -77,19 +75,7 @@ export async function POST(request) {
     }
     const p = await getParticipant(challengeId, targetUserId);
     if (!p || p.score == null || p.disqualified) return Response.json({ error: "Result not found" }, { status: 404 });
-    snapshot = {
-      userId: targetUserId,
-      athleteName: p.name,
-      athleteInitials: p.initials,
-      score: p.score,
-      photoUrl: p.videoPath ? null : photoPath(challengeId, targetUserId),
-      // Strength competitive: the result's video (the admin page gets a signed link to it).
-      videoPath: p.videoPath || null,
-      // Running goals: every logged run, so the admin can check each photo.
-      runs: Array.isArray(p.runs)
-        ? p.runs.map((r) => ({ miles: r.miles, at: r.at, photoUrl: runPhotoPath(challengeId, targetUserId, r.id) }))
-        : null,
-    };
+    snapshot = memberSnapshot(challengeId, targetUserId, p);
   } else {
     const seed = challenge.leaderboard.find((e) => e.id === entryId && !e.isSelf);
     if (!seed) return Response.json({ error: "Result not found" }, { status: 404 });
@@ -106,38 +92,11 @@ export async function POST(request) {
   const key = resultKey(challengeId, entryId);
   return lockedResponse(() =>
     withLock(`flag:${key}`, () =>
-      addFlag(key, { challenge, challengeId, entryId, snapshot, reporterEmail, reason, note }),
+      addFlag(key, { challenge, challengeId, entryId, snapshot, reporterEmail, reason, note }).then((r) =>
+        r.status === 409
+          ? Response.json({ error: "Already flagged" }, { status: 409 })
+          : Response.json({ key, flagCount: r.flagCount }, { status: 201 }),
+      ),
     ),
   );
-}
-
-async function addFlag(key, { challenge, challengeId, entryId, snapshot, reporterEmail, reason, note }) {
-  const redis = getRedis();
-  const existing = await redis.hget(CHALLENGE_FLAGS_KEY, key);
-
-  // `reporters` is everyone who has *ever* flagged this result — it survives an admin clearing
-  // the flags as valid, so the same member can't re-flag a result that was already reviewed.
-  if (existing?.reporters?.includes(reporterEmail)) {
-    return Response.json({ error: "Already flagged" }, { status: 409 });
-  }
-
-  const flag = {
-    reporterEmail,
-    reason,
-    note: typeof note === "string" && note.trim() ? note.trim().slice(0, MAX_NOTE_LENGTH) : null,
-    createdAt: new Date().toISOString(),
-  };
-
-  // Re-snapshot on every flag so a resubmitted result shows its current score/photo.
-  const record = {
-    ...(existing || { key, challengeId, entryId, createdAt: flag.createdAt }),
-    challengeTitle: challenge.title,
-    unit: challenge.unit,
-    ...snapshot,
-    flags: [...(existing?.flags || []), flag],
-    reporters: [...(existing?.reporters || []), reporterEmail],
-  };
-
-  await redis.hset(CHALLENGE_FLAGS_KEY, { [key]: record });
-  return Response.json({ key, flagCount: record.flags.length }, { status: 201 });
 }

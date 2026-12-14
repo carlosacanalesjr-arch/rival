@@ -10,6 +10,7 @@ import {
   sendDueDailyReminders,
 } from "@/app/lib/server/challengeStore";
 import { getNotificationPrefs } from "@/app/lib/server/notificationPrefs";
+import { sendProgramLogReminder } from "@/app/lib/server/programReminders";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,11 @@ export async function GET(request) {
     // (couldn't read them) means no reminders this time.
     const prefs = await getNotificationPrefs(request, caller.userId);
     if (prefs?.challengeJoinReminder) await sendDueJoinReminders(caller.userId, new Set(Object.keys(participations)));
-    if (prefs?.dailyChallengeReminder) await sendDueDailyReminders(caller.userId, records);
+    if (prefs?.dailyChallengeReminder) {
+      await sendDueDailyReminders(caller.userId, records);
+      // Finished a program workout today but haven't logged it to the linked challenge.
+      await sendProgramLogReminder(request, caller.userId, records, { isAdmin: caller.isAdmin });
+    }
     const [{ lifetime, spendable }, unread] = await Promise.all([getBalances(caller.userId), getUnreadCount(caller.userId)]);
     // `points` is the lifetime total (leaderboards, badges); `spendable` is what the Shop can spend.
     me = { participations, points: lifetime, spendable, unread };

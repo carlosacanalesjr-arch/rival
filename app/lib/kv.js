@@ -58,6 +58,8 @@ export const joinReminderSentKey = (userId, key) => `rival:join-reminder-sent:${
 // (YYYY-MM-DD, Central), so it's sent at most once a day. Expires after two days.
 export const dailyReminderSentKey = (userId, challengeId, day) =>
   `rival:daily-reminder-sent:${userId}:${challengeId}:${day}`;
+// The once-a-day "you finished a program workout, log it" reminder (programReminders.js).
+export const programLogReminderSentKey = (userId, day) => `rival:program-log-reminder-sent:${userId}:${day}`;
 // `${storyId}:${userId}` set once a tagged user has been notified, so re-calling the tag
 // notification endpoint for the same story can't notify them again. Expires after the story does.
 export const storyTagNotifiedKey = (storyId, userId) => `rival:story-tag-notified:${storyId}:${userId}`;

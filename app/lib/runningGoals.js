@@ -28,9 +28,13 @@ export const MONTHLY_GOAL_MILES = [80, 120, 160, 200]; // calendar month
 // challenges get an in-app reminder (3 = Friday for weekly, 3 days before the 1st for monthly).
 export const JOIN_REMINDER_DAYS_BEFORE_START = 3;
 
-// Limits on one logged run.
-export const MAX_MILES_PER_RUN = 100;
-export const MAX_RUNS_PER_CHALLENGE = 200;
+// Limits on one logged run. Members can log as many runs a day as they like (two-a-days); each
+// is its own entry with its own miles and photo. A single run over REVIEW_MILES_PER_RUN still
+// saves and counts, but goes to admin review (Admin > Flags) instead of being blocked.
+// MAX_MILES_PER_RUN only stops obvious typos (e.g. 1000 for 10.00).
+export const REVIEW_MILES_PER_RUN = 50;
+export const MAX_MILES_PER_RUN = 250;
+export const MAX_RUNS_PER_CHALLENGE = 300;
 
 // ---------------------------------------------------------------------------------------------
 
