@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import AuthHeader from "@/app/components/AuthHeader";
 import { useAuth } from "@/app/lib/AuthContext";
+import { signupErrorMessage, useSignupInviteCode } from "@/app/components/access/SignupInviteCode";
 import AgreementCheckboxes, { allChecked } from "@/app/components/legal/AgreementCheckboxes";
 import { acceptancesFor, groupsFor } from "@/app/lib/legal/agreements";
 import { recordSignupAcceptances } from "@/app/lib/legal/acceptances";
@@ -12,9 +13,11 @@ import { inputClass, Field, ChipGroup, PasswordField } from "@/app/components/au
 const BUSINESS_TYPES = ["Gym", "Box", "Studio", "Event Organizer", "Brand / Sponsor", "Other"];
 const REQUIRED_FIELDS = ["businessName", "firstName", "lastName", "email", "password", "city", "state"];
 
-export default function BusinessSignupScreen() {
+// initialCode: from ?code= in the link a member shared (app/signup/*/page.js).
+export default function BusinessSignupScreen({ initialCode = "" }) {
   const router = useRouter();
   const { signUpBusiness } = useAuth();
+  const invite = useSignupInviteCode(initialCode);
 
   const [form, setForm] = useState({
     businessName: "",
@@ -35,15 +38,21 @@ export default function BusinessSignupScreen() {
   const update = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const requiredFilled = REQUIRED_FIELDS.every((key) => form[key].trim().length > 0);
-  const isValid = requiredFilled && form.password.length >= 8 && Boolean(businessType) && allChecked(agreements, true);
+  const isValid = requiredFilled && form.password.length >= 8 && Boolean(businessType) && allChecked(agreements, true)
+    && invite.ready && (!invite.required || Boolean(invite.code));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!isValid) return;
     setError("");
     setSubmitting(true);
+    if (!(await invite.verify())) {
+      setSubmitting(false);
+      return;
+    }
     try {
       const signUpData = await signUpBusiness({
+        ...invite.metadata,
         businessName: form.businessName.trim(),
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
@@ -64,7 +73,7 @@ export default function BusinessSignupScreen() {
       }
       router.push(`/verify-email?email=${encodeURIComponent(form.email.trim())}`);
     } catch (err) {
-      setError(err.message || "Couldn't create your account. Please try again.");
+      setError(signupErrorMessage(err, Boolean(invite.metadata.inviteCode)));
     } finally {
       setSubmitting(false);
     }
@@ -80,6 +89,8 @@ export default function BusinessSignupScreen() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
+          {invite.field}
+
           <Field label="Business name">
             <input
               value={form.businessName}

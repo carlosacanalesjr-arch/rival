@@ -1,6 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useAccess } from "@/app/lib/AccessContext";
+import { discountLine, pickDiscount } from "@/app/lib/payments/discounts";
 import ComingSoonScreen from "@/app/components/ComingSoonScreen";
 import { usePilatesAccess, PREVIEW_MODES } from "@/app/lib/pilates/PilatesAccessContext";
 import { PILATES_CLASS_TYPES, PILATES_PRICING, formatPrice } from "@/app/lib/pilates/pilatesConfig";
@@ -132,6 +134,19 @@ function TrialOffer() {
   );
 }
 
+// A discount code the member redeemed (Profile > Have a code?) that covers Pilates. It's applied
+// at checkout once payments are connected (app/lib/payments/discounts.js).
+function SavedDiscount() {
+  const { access } = useAccess();
+  const discount = pickDiscount(access?.discounts, "Pilates");
+  if (!discount) return null;
+  return (
+    <p className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-400">
+      Code {discount.code}: {discountLine(discount)}, applied at checkout.
+    </p>
+  );
+}
+
 // Shown once the free trial has ended and there's no active subscription.
 function Paywall() {
   return (
@@ -149,6 +164,7 @@ function Paywall() {
           <PriceLine />
         </div>
         <IncludedList />
+        <SavedDiscount />
         <SubscribeButton className="mt-6" />
       </main>
     </div>
@@ -166,6 +182,16 @@ function TrialBanner({ daysLeft }) {
           Then {formatPrice(PILATES_PRICING.addOnMonthly)}/month
         </span>
       </div>
+    </div>
+  );
+}
+
+// Unlocked with a program access code (Admin > Codes).
+function CodeBanner({ daysLeft }) {
+  const text = daysLeft == null ? "Unlocked with a code" : daysLeft <= 1 ? "Unlocked with a code · last day" : `Unlocked with a code · ${daysLeft} days left`;
+  return (
+    <div className="border-b border-emerald-500/30 bg-emerald-500/10 px-4 py-2">
+      <p className="mx-auto w-full max-w-md text-xs font-bold text-emerald-400">{text}</p>
     </div>
   );
 }
@@ -237,6 +263,7 @@ export default function PilatesGate({ children }) {
     body = (
       <>
         {access.status === "trial" && <TrialBanner daysLeft={access.daysLeft} />}
+        {access.status === "code" && <CodeBanner daysLeft={access.daysLeft} />}
         {children}
       </>
     );

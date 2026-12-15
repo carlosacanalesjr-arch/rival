@@ -9,6 +9,7 @@ import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import { computeFoundationCompleteBadge } from "@/app/lib/achievements";
 import { useFoundation } from "@/app/lib/FoundationContext";
 import { useAuth } from "@/app/lib/AuthContext";
+import ProfileAccessSection from "@/app/components/access/ProfileAccessSection";
 import { supabase } from "@/app/lib/supabase";
 import { getInitials } from "@/app/lib/initials";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
@@ -177,6 +178,8 @@ export default function ProfileScreen({ id }) {
             </div>
           </div>
         </div>
+
+        <ProfileAccessSection />
 
         <div className="sticky top-[49px] z-20 flex border-b border-border-subtle bg-background/95 backdrop-blur">
           {TABS.map((tab) => (
