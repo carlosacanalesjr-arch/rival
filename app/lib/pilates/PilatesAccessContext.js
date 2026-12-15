@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useState, useSyncExt
 import { supabase } from "@/app/lib/supabase";
 import { useAuth } from "@/app/lib/AuthContext";
 import { isLockedFor } from "@/app/lib/programsData";
+import { useAccess } from "@/app/lib/AccessContext";
 import { getPaymentProvider } from "@/app/lib/pilates/payments";
 import { usePilatesContent } from "@/app/lib/pilates/pilatesStore";
 
@@ -62,7 +63,12 @@ function fromServer(data) {
     status: data?.status || "none",
     hasAccess: Boolean(data?.has_access),
     trialEndsAt: data?.trial_ends_at || null,
-    daysLeft: data?.status === "trial" ? daysBetween(data.server_now, data.trial_ends_at) : null,
+    daysLeft:
+      data?.status === "trial"
+        ? daysBetween(data.server_now, data.trial_ends_at)
+        : data?.status === "code"
+          ? daysBetween(data.server_now, data.code_ends_at)
+          : null,
     // "stripe" | "revenuecat" | null: which store a paid subscription came from.
     paidVia: data?.paid_via || null,
   };
@@ -81,7 +87,9 @@ export function PilatesAccessProvider({ children }) {
   const userId = user?.id || null;
   // While Pilates is still Coming Soon, members never get past the Coming Soon screen, so there's
   // nothing to look up.
-  const locked = isLockedFor("Pilates", isTrainer);
+  // A Pilates program access code (Admin > Codes) opens it before launch, too.
+  const { loaded: accessLoaded, hasProgramCode } = useAccess();
+  const locked = isLockedFor("Pilates", isTrainer) && !hasProgramCode("Pilates");
 
   const previewMode = useSyncExternalStore(subscribePreview, readPreview, () => "trainer");
 
@@ -162,7 +170,7 @@ export function PilatesAccessProvider({ children }) {
   const content = usePilatesContent(Boolean(access?.hasAccess));
 
   const value = {
-    authLoading: initializing,
+    authLoading: initializing || (Boolean(userId) && !accessLoaded),
     locked,
     loading,
     error,

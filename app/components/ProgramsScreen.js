@@ -6,6 +6,7 @@ import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
 import { usePrograms } from "@/app/lib/ProgramsContext";
 import { useAuth } from "@/app/lib/AuthContext";
+import { useAccess } from "@/app/lib/AccessContext";
 import {
   programCategories,
   categoryDescriptions,
@@ -285,6 +286,7 @@ function MyProgramRow({ program, onOpen, allPrograms, onCompletionAction }) {
 function CategoryDropdown({
   category,
   isTrainer,
+  unlockedByCode,
   programsInCategory,
   isOpen,
   onToggle,
@@ -298,8 +300,9 @@ function CategoryDropdown({
   // don't expand — there's nothing enrollable inside yet. A trainer can open the ones in
   // trainerPreviewCategories (Pilates) to review them; the badge stays so it's clear they
   // aren't live yet.
-  const comingSoon = isLockedFor(category, isTrainer);
-  const trainerPreview = !comingSoon && isComingSoon(category);
+  // A program access code (Admin > Codes) opens a Coming Soon category for that member.
+  const comingSoon = isLockedFor(category, isTrainer) && !unlockedByCode;
+  const trainerPreview = !comingSoon && !unlockedByCode && isComingSoon(category);
   const handleToggle = comingSoon ? () => {} : onToggle;
 
   return (
@@ -360,6 +363,11 @@ function CategoryDropdown({
                 Coming soon · Trainer preview
               </span>
             )}
+            {unlockedByCode && isComingSoon(category) && (
+              <span className="rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[11px] font-bold text-white">
+                Early access · code
+              </span>
+            )}
             <svg
               width="18"
               height="18"
@@ -402,6 +410,7 @@ export default function ProgramsScreen() {
   const { programs, updateEnrolledLevel, updateEnrolledFocus, levelUpProgram, continueProgram } = usePrograms();
   const { user } = useAuth();
   const isTrainer = Boolean(user?.isTrainer);
+  const { hasProgramCode } = useAccess();
   const [activeTab, setActiveTab] = useState("Browse");
   const [openCategories, setOpenCategories] = useState(() => new Set());
 
@@ -413,7 +422,7 @@ export default function ProgramsScreen() {
     const status = program ? getEnrollmentStatus(program) : "not-enrolled";
     router.push(status === "enrolled" ? `/programs/${id}/train` : `/programs/${id}`);
   };
-  const myPrograms = programs.filter((p) => p.joined && !isComingSoon(p));
+  const myPrograms = programs.filter((p) => p.joined && (!isComingSoon(p) || hasProgramCode(p.category)));
 
   // "continue" repeats the same program at the same level for a fresh 3-month block.
   // "level-up" / "same-program" re-enrolls that exact program at the next level (only
@@ -480,6 +489,7 @@ export default function ProgramsScreen() {
                   key={category}
                   category={category}
                   isTrainer={isTrainer}
+                  unlockedByCode={hasProgramCode(category)}
                   programsInCategory={categoryPrograms}
                   isOpen={openCategories.has(category)}
                   onToggle={() => toggleCategory(category)}

@@ -10,6 +10,8 @@ import { EventsProvider } from "@/app/lib/EventsContext";
 import { DealsProvider } from "@/app/lib/DealsContext";
 import { ThemeProvider } from "@/app/lib/ThemeContext";
 import AgreementGate from "@/app/components/legal/AgreementGate";
+import AccessGate from "@/app/components/access/AccessGate";
+import { AccessProvider } from "@/app/lib/AccessContext";
 import { CardioConversionsProvider } from "@/app/lib/CardioConversionsContext";
 import { CardioLogProvider } from "@/app/lib/CardioLogContext";
 import "./globals.css";
@@ -62,25 +64,29 @@ export default function RootLayout({ children }) {
         <Script id="no-flash-theme" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: NO_FLASH_THEME_SCRIPT }} />
         <ThemeProvider>
           <AuthProvider>
-            <ChallengesProvider>
-              <FoundationProvider>
-                <ProgramsProvider>
-                  <CardioConversionsProvider>
-                    <CardioLogProvider>
-                      <MediaProvider>
-                        <ExerciseContentProvider>
-                          <EventsProvider>
-                            <DealsProvider>
-                              <AgreementGate>{children}</AgreementGate>
-                            </DealsProvider>
-                          </EventsProvider>
-                        </ExerciseContentProvider>
-                      </MediaProvider>
-                    </CardioLogProvider>
-                  </CardioConversionsProvider>
-                </ProgramsProvider>
-              </FoundationProvider>
-            </ChallengesProvider>
+            <AccessProvider>
+              <ChallengesProvider>
+                <FoundationProvider>
+                  <ProgramsProvider>
+                    <CardioConversionsProvider>
+                      <CardioLogProvider>
+                        <MediaProvider>
+                          <ExerciseContentProvider>
+                            <EventsProvider>
+                              <DealsProvider>
+                                <AgreementGate>
+                                  <AccessGate>{children}</AccessGate>
+                                </AgreementGate>
+                              </DealsProvider>
+                            </EventsProvider>
+                          </ExerciseContentProvider>
+                        </MediaProvider>
+                      </CardioLogProvider>
+                    </CardioConversionsProvider>
+                  </ProgramsProvider>
+                </FoundationProvider>
+              </ChallengesProvider>
+            </AccessProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

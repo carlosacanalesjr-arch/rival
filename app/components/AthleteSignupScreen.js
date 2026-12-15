@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import AuthHeader from "@/app/components/AuthHeader";
 import { useAuth } from "@/app/lib/AuthContext";
+import { signupErrorMessage, useSignupInviteCode } from "@/app/components/access/SignupInviteCode";
 import AgreementCheckboxes, { allChecked } from "@/app/components/legal/AgreementCheckboxes";
 import { acceptancesFor, groupsFor } from "@/app/lib/legal/agreements";
 import { recordSignupAcceptances } from "@/app/lib/legal/acceptances";
@@ -12,9 +13,11 @@ import { PRIMARY_SPORT_OPTIONS as SPORTS, SKILL_LEVEL_OPTIONS as SKILL_LEVELS } 
 
 const REQUIRED_FIELDS = ["firstName", "lastName", "username", "email", "password", "dob", "city", "state"];
 
-export default function AthleteSignupScreen() {
+// initialCode: from ?code= in the link a member shared (app/signup/*/page.js).
+export default function AthleteSignupScreen({ initialCode = "" }) {
   const router = useRouter();
   const { signUpAthlete } = useAuth();
+  const invite = useSignupInviteCode(initialCode);
 
   const [form, setForm] = useState({
     firstName: "",
@@ -41,15 +44,21 @@ export default function AthleteSignupScreen() {
   const update = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const requiredFilled = REQUIRED_FIELDS.every((key) => form[key].trim().length > 0);
-  const isValid = requiredFilled && form.password.length >= 8 && Boolean(sport) && Boolean(skillLevel) && allChecked(agreements, false);
+  const isValid = requiredFilled && form.password.length >= 8 && Boolean(sport) && Boolean(skillLevel) && allChecked(agreements, false)
+    && invite.ready && (!invite.required || Boolean(invite.code));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!isValid) return;
     setError("");
     setSubmitting(true);
+    if (!(await invite.verify())) {
+      setSubmitting(false);
+      return;
+    }
     try {
       const signUpData = await signUpAthlete({
+        ...invite.metadata,
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
         username: form.username.trim(),
@@ -73,7 +82,7 @@ export default function AthleteSignupScreen() {
       }
       router.push(`/verify-email?email=${encodeURIComponent(form.email.trim())}`);
     } catch (err) {
-      setError(err.message || "Couldn't create your account. Please try again.");
+      setError(signupErrorMessage(err, Boolean(invite.metadata.inviteCode)));
     } finally {
       setSubmitting(false);
     }
@@ -89,6 +98,8 @@ export default function AthleteSignupScreen() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
+          {invite.field}
+
           <div className="grid grid-cols-2 gap-3">
             <Field label="First name">
               <input
