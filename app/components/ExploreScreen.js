@@ -1,14 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
 import SegmentedControl from "@/app/components/explore/SegmentedControl";
 import EventCard from "@/app/components/explore/EventCard";
 import DealCard from "@/app/components/explore/DealCard";
-import EventsFilterBar, { DEFAULT_EVENT_FILTERS } from "@/app/components/explore/EventsFilterBar";
-import { matchesDateFilter, milesBetween } from "@/app/lib/eventDisplay";
+import EventsFilterBar, { DEFAULT_EVENT_FILTERS, useSavedEventFilters } from "@/app/components/explore/EventsFilterBar";
+import { applyEventFilters } from "@/app/lib/eventDisplay";
 import DealsFilterBar from "@/app/components/explore/DealsFilterBar";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useEvents } from "@/app/lib/EventsContext";
@@ -17,13 +17,6 @@ import { submitReport } from "@/app/lib/ReportsContext";
 
 const SEGMENTS = ["Races & Events", "Deals"];
 
-// Text match on the event's city or venue, for a typed location that wasn't picked from the list.
-function matchesLocationText(event, text) {
-  const q = text.trim().toLowerCase();
-  if (!q) return true;
-  return `${event.city} ${event.venue}`.toLowerCase().includes(q);
-}
-
 export default function ExploreScreen() {
   const router = useRouter();
   const { user } = useAuth();
@@ -31,29 +24,17 @@ export default function ExploreScreen() {
   const { deals, reportDeal, isDealHidden } = useDeals();
 
   const [segment, setSegment] = useState(SEGMENTS[0]);
-  const [eventFilters, setEventFilters] = useState(DEFAULT_EVENT_FILTERS);
+  // Remembered on this device, so Explore opens with the member's last filters.
+  const [eventFilters, setEventFilters] = useSavedEventFilters();
   // Business accounts and the admin post events.
   const canPost = Boolean(user?.isBusiness || user?.isTrainer);
   const [dealFilters, setDealFilters] = useState({ category: "All", location: "" });
 
-  // Excludes anything this member reported or marked "Not interested", then applies the filters.
-  // Past events are already gone (EventsContext). With a place and a distance picked, only events
-  // with a known location within that distance show, each with its distance. Sponsored (paid)
-  // business events are placed first; the rest stay soonest first.
-  const visibleEvents = useMemo(() => {
-    const { type, date, source, locationText, point, distance } = eventFilters;
-    const list = events
-      .filter((e) => !isEventHidden(e.id, user?.email))
-      .filter((e) => source === "all" || (source === "official") === Boolean(e.official))
-      .filter((e) => type === "all" || e.type === type)
-      .filter((e) => matchesDateFilter(e, date))
-      .map((e) => ({
-        event: e,
-        miles: point && Number.isFinite(e.lat) && Number.isFinite(e.lng) ? milesBetween(point, e) : null,
-      }))
-      .filter(({ event, miles }) => (point ? !distance || (miles != null && miles <= distance) : matchesLocationText(event, locationText)));
-    return [...list.filter(({ event }) => event.sponsored), ...list.filter(({ event }) => !event.sponsored)];
-  }, [events, eventFilters, isEventHidden, user?.email]);
+  // Excludes anything this member reported or marked "Not interested"; the filters do the rest
+  // (applyEventFilters). Past events are already gone (EventsContext).
+  const candidateEvents = useMemo(() => events.filter((e) => !isEventHidden(e.id, user?.email)), [events, isEventHidden, user?.email]);
+  const visibleEvents = useMemo(() => applyEventFilters(candidateEvents, eventFilters), [candidateEvents, eventFilters]);
+  const countEvents = useCallback((filters) => applyEventFilters(candidateEvents, filters).length, [candidateEvents]);
 
   const visibleDeals = useMemo(
     () =>
@@ -95,15 +76,24 @@ export default function ExploreScreen() {
               </div>
             )}
             <div className="mt-4">
-              <EventsFilterBar filters={eventFilters} onChange={setEventFilters} canSearchPlaces={Boolean(user)} />
+              <EventsFilterBar filters={eventFilters} onChange={setEventFilters} canSearchPlaces={Boolean(user)} countEvents={countEvents} />
             </div>
             <div className="space-y-3 px-4">
               {!eventsLoaded ? (
                 <p className="mt-6 text-center text-sm text-muted-2">Loading events…</p>
               ) : visibleEvents.length === 0 ? (
-                <p className="mt-6 text-center text-sm text-muted-2">
-                  {events.length === 0 ? "No upcoming events yet." : "No events match those filters."}
-                </p>
+                <div className="mt-6 text-center">
+                  <p className="text-sm text-muted-2">{events.length === 0 ? "No upcoming events yet." : "No events match those filters."}</p>
+                  {events.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setEventFilters(DEFAULT_EVENT_FILTERS)}
+                      className="mt-2 min-h-11 rounded-full border border-border-subtle px-4 text-xs font-bold text-foreground-secondary hover:border-border-strong"
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                </div>
               ) : (
                 visibleEvents.map(({ event, miles }) => (
                   <EventCard
