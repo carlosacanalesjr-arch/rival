@@ -25,6 +25,7 @@ from (values
                                                          where table_schema = 'public' and table_name = 'notification_preferences' and column_name = 'challenge_dispute_updates')),
   (16, '20261221000000_challenge_analytics.sql',        to_regclass('public.challenge_suggestion_events') is not null),
   (17, '20261222000000_cardio_converter.sql',           to_regclass('public.cardio_conversions') is not null),
-  (18, '20261223000000_explore_events.sql',             to_regclass('public.explore_events') is not null)
+  (18, '20261223000000_explore_events.sql',             to_regclass('public.explore_events') is not null),
+  (19, '20261224000000_official_events.sql',            to_regclass('public.official_events') is not null)
 ) as m(n, migration, applied)
 order by n;

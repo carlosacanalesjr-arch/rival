@@ -6,7 +6,8 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { useEvents } from "@/app/lib/EventsContext";
 import { submitReport } from "@/app/lib/ReportsContext";
 import ReportModal from "@/app/components/explore/ReportModal";
-import { fetchEvent } from "@/app/lib/exploreEvents";
+import EventTypeArt from "@/app/components/explore/EventTypeArt";
+import { siteName } from "@/app/lib/officialEvents";
 import { eventTypeLabel } from "@/app/lib/eventTypes";
 import { formatEventLocation, formatEventPrice, formatEventWhen, isEventLive } from "@/app/lib/eventDisplay";
 
@@ -30,32 +31,36 @@ function InfoTile({ label, value }) {
 export default function EventDetailScreen({ id }) {
   const router = useRouter();
   const { user } = useAuth();
-  const { getEvent, reportEvent, hideEvent, loaded, mode, setSponsored, removeEvent, deleteEvent } = useEvents();
+  const { getEvent, fetchAnyEvent, reportEvent, hideEvent, loaded, mode, setSponsored, removeEvent, deleteEvent } = useEvents();
   const listed = getEvent(id);
   // Not in the live list: a past or removed event its poster or the admin opened, or one that
-  // isn't loaded yet. { id, event } once looked up.
+  // isn't loaded yet; or an official event that isn't approved (the admin previewing it).
+  // { id, event } once looked up.
   const [fetched, setFetched] = useState(null);
   const [showReport, setShowReport] = useState(false);
   const [reported, setReported] = useState(false);
   const [busy, setBusy] = useState(false);
   const [adminError, setAdminError] = useState(null);
 
+  const isOfficialId = id.startsWith("official-");
+  const canFetch = loaded && (mode === "db" || isOfficialId);
+
   useEffect(() => {
-    if (listed || !loaded || mode !== "db") return;
+    if (listed || !canFetch) return;
     let cancelled = false;
-    fetchEvent(id).then((r) => {
+    fetchAnyEvent(id).then((r) => {
       if (!cancelled) setFetched({ id, event: r.event || null });
     });
     return () => {
       cancelled = true;
     };
-  }, [listed, loaded, mode, id]);
+  }, [listed, canFetch, fetchAnyEvent, id]);
 
   const event = listed || (fetched?.id === id ? fetched.event : null);
   const isAdmin = Boolean(user?.isTrainer);
   const isPoster = Boolean(user && event && (event.ownerId ? event.ownerId === user.id : event.postedByEmail === user.email));
 
-  if (!event && (!loaded || (mode === "db" && fetched?.id !== id))) {
+  if (!event && (!loaded || (canFetch && fetched?.id !== id))) {
     return <div className="min-h-screen bg-background" />;
   }
 
@@ -77,6 +82,7 @@ export default function EventDetailScreen({ id }) {
   const price = formatEventPrice(event);
   const location = formatEventLocation(event);
   const ended = !isEventLive(event);
+  const official = Boolean(event.official);
 
   const adminAction = async (fn) => {
     setBusy(true);
@@ -103,7 +109,9 @@ export default function EventDetailScreen({ id }) {
 
       <main className="mx-auto w-full max-w-md flex-1 pb-28">
         <div className="relative h-44 w-full overflow-hidden bg-surface-raised">
-          {event.imageUrl ? (
+          {official ? (
+            <EventTypeArt type={event.type} size="lg" />
+          ) : event.imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- runtime data URLs, not static assets
             <img src={event.imageUrl} alt={event.title} className="h-full w-full object-cover" />
           ) : (
@@ -123,6 +131,14 @@ export default function EventDetailScreen({ id }) {
             <span className="inline-block rounded-full bg-rival-red/15 px-2.5 py-1 text-[11px] font-bold text-rival-red">
               {eventTypeLabel(event.type)}
             </span>
+            {official && (
+              <span className="inline-block rounded-full bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-400">Official event</span>
+            )}
+            {official && event.officialStatus !== "approved" && (
+              <span className="inline-block rounded-full bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-500">
+                {event.officialStatus === "rejected" ? "Rejected" : "Pending review"}
+              </span>
+            )}
             {event.sponsored && (
               <span className="inline-block rounded-full bg-surface-raised px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-muted">
                 Sponsored
@@ -135,11 +151,11 @@ export default function EventDetailScreen({ id }) {
             )}
           </div>
           <h2 className="mt-3 text-2xl font-extrabold text-foreground">{event.title}</h2>
-          <p className="mt-3 text-sm leading-relaxed text-muted">{event.description}</p>
+          {event.description && <p className="mt-3 text-sm leading-relaxed text-muted">{event.description}</p>}
 
           <div className="mt-4 grid grid-cols-2 gap-2">
             <InfoTile label="When" value={formatEventWhen(event)} />
-            <InfoTile label="Price" value={price || "See link"} />
+            <InfoTile label="Price" value={price || (official ? "See official site" : "See link")} />
             {location && (
               <div className="col-span-2">
                 <InfoTile label="Location" value={location} />
@@ -149,28 +165,56 @@ export default function EventDetailScreen({ id }) {
         </div>
 
         <section className="mt-6 px-4">
-          <h3 className="text-base font-bold text-foreground">Host</h3>
-          <div className="mt-3 flex items-center gap-3 rounded-2xl border border-border-subtle bg-surface p-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-rival-red to-rival-red-dim text-sm font-extrabold text-white">
-              {event.hostName
-                .split(" ")
-                .map((w) => w[0])
-                .slice(0, 2)
-                .join("")
-                .toUpperCase()}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold text-foreground">{event.hostName}</p>
-            </div>
-          </div>
+          {official ? (
+            <>
+              <h3 className="text-base font-bold text-foreground">Official event</h3>
+              <div className="mt-3 rounded-2xl border border-border-subtle bg-surface p-4 text-sm">
+                <p className="text-muted">
+                  Registration, prices and details are on the organizer&apos;s official site. Kairos isn&apos;t the organizer.
+                </p>
+                <p className="mt-2 text-foreground">
+                  Official site: <span className="font-bold">{siteName(event.linkUrl)}</span>
+                </p>
+                {event.sourceUrl && (
+                  <a
+                    href={event.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1 inline-flex min-h-9 items-center text-xs font-semibold text-muted-2 underline hover:text-foreground"
+                  >
+                    Source: {siteName(event.sourceUrl)} ↗
+                  </a>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <h3 className="text-base font-bold text-foreground">Host</h3>
+              <div className="mt-3 flex items-center gap-3 rounded-2xl border border-border-subtle bg-surface p-4">
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-rival-red to-rival-red-dim text-sm font-extrabold text-white">
+                  {event.hostName
+                    .split(" ")
+                    .map((w) => w[0])
+                    .slice(0, 2)
+                    .join("")
+                    .toUpperCase()}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-bold text-foreground">{event.hostName}</p>
+                </div>
+              </div>
+            </>
+          )}
 
           <div className="mt-3 flex gap-3">
-            <button
-              onClick={() => setShowReport(true)}
-              className="min-h-11 flex-1 rounded-full border border-border-subtle bg-background text-xs font-bold text-foreground-secondary transition hover:bg-surface-raised"
-            >
-              Report event
-            </button>
+            {!official && (
+              <button
+                onClick={() => setShowReport(true)}
+                className="min-h-11 flex-1 rounded-full border border-border-subtle bg-background text-xs font-bold text-foreground-secondary transition hover:bg-surface-raised"
+              >
+                Report event
+              </button>
+            )}
             <button
               onClick={handleNotInterested}
               className="min-h-11 flex-1 rounded-full border border-border-subtle bg-background text-xs font-bold text-foreground-secondary transition hover:bg-surface-raised"
@@ -181,7 +225,20 @@ export default function EventDetailScreen({ id }) {
 
           {reported && <p className="mt-2 text-center text-xs font-semibold text-emerald-400">Report submitted — thanks.</p>}
 
-          {(isAdmin || isPoster) && (
+          {isAdmin && official && (
+            <div className="mt-6 rounded-2xl border border-border-subtle bg-surface p-4">
+              <p className="text-xs font-bold uppercase tracking-wide text-muted-2">Admin</p>
+              <button
+                type="button"
+                onClick={() => router.push("/admin/events")}
+                className="mt-3 min-h-11 w-full rounded-full border border-border-subtle text-xs font-bold text-foreground-secondary"
+              >
+                Review in Admin › Events
+              </button>
+            </div>
+          )}
+
+          {!official && (isAdmin || isPoster) && (
             <div className="mt-6 rounded-2xl border border-border-subtle bg-surface p-4">
               <p className="text-xs font-bold uppercase tracking-wide text-muted-2">{isAdmin ? "Admin" : "Your event"}</p>
               {isAdmin && event.source === "db" && (

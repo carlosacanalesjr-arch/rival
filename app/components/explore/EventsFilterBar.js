@@ -8,8 +8,14 @@ import ScrollFadeRow from "@/app/components/explore/ScrollFadeRow";
 
 const TYPE_OPTIONS = [{ id: "all", label: "All" }, ...EVENT_TYPES];
 
-// { type, date, locationText, point: { lat, lng, label } | null, distance: miles | null }
-export const DEFAULT_EVENT_FILTERS = { type: "all", date: "upcoming", locationText: "", point: null, distance: null };
+// { type, date, source, locationText, point: { lat, lng, label } | null, distance: miles | null }
+// source: "all", "official" (admin-approved official events) or "local" (posted by businesses).
+export const DEFAULT_EVENT_FILTERS = { type: "all", date: "upcoming", source: "all", locationText: "", point: null, distance: null };
+
+const SOURCE_OPTIONS = [
+  { id: "official", label: "Official events" },
+  { id: "local", label: "Local" },
+];
 
 function Chip({ selected, onClick, children }) {
   return (
@@ -93,6 +99,16 @@ export default function EventsFilterBar({ filters, onChange, canSearchPlaces }) 
         {DATE_FILTERS.map((d) => (
           <Chip key={d.id} selected={filters.date === d.id} onClick={() => set({ date: d.id })}>
             {d.label}
+          </Chip>
+        ))}
+        <span aria-hidden className="mx-0.5 w-px shrink-0 self-stretch bg-border-subtle" />
+        {SOURCE_OPTIONS.map((o) => (
+          <Chip
+            key={o.id}
+            selected={filters.source === o.id}
+            onClick={() => set({ source: filters.source === o.id ? "all" : o.id })}
+          >
+            {o.label}
           </Chip>
         ))}
       </ScrollFadeRow>
