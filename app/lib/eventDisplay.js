@@ -88,3 +88,28 @@ export function milesBetween(a, b) {
 }
 
 export const DISTANCE_OPTIONS = [10, 25, 50, 100];
+
+// Text match on the event's city or venue, for a typed location that wasn't picked from the list.
+function matchesLocationText(event, text) {
+  const q = String(text || "").trim().toLowerCase();
+  if (!q) return true;
+  return `${event.city} ${event.venue}`.toLowerCase().includes(q);
+}
+
+// Explore's event filters (see EventsFilterBar) applied to a list of live events. Returns
+// [{ event, miles }], miles set when a place is picked. With a place and a distance, only events
+// with a known location within that distance stay. Sponsored (paid) business events come first;
+// the rest keep their order (soonest first).
+export function applyEventFilters(events, filters, now = new Date()) {
+  const { type, date, source = "all", locationText, point, distance } = filters;
+  const list = events
+    .filter((e) => source === "all" || (source === "official") === Boolean(e.official))
+    .filter((e) => type === "all" || e.type === type)
+    .filter((e) => matchesDateFilter(e, date, now))
+    .map((e) => ({
+      event: e,
+      miles: point && Number.isFinite(e.lat) && Number.isFinite(e.lng) ? milesBetween(point, e) : null,
+    }))
+    .filter(({ event, miles }) => (point ? !distance || (miles != null && miles <= distance) : matchesLocationText(event, locationText)));
+  return [...list.filter(({ event }) => event.sponsored), ...list.filter(({ event }) => !event.sponsored)];
+}
