@@ -43,6 +43,12 @@ export default function AdminLayout({ children }) {
             Programs
           </Link>
           <Link
+            href="/admin/sheets"
+            className={`text-xs font-semibold ${pathname === "/admin/sheets" ? "text-foreground" : "text-muted hover:text-foreground"}`}
+          >
+            Sheets
+          </Link>
+          <Link
             href="/admin/reports"
             className={`text-xs font-semibold ${pathname === "/admin/reports" ? "text-foreground" : "text-muted hover:text-foreground"}`}
           >

@@ -3,6 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { programs as initialPrograms, getActiveWeeks, getDaysForWeek } from "@/app/lib/programsData";
 import { useAuth } from "@/app/lib/AuthContext";
+import { supabase } from "@/app/lib/supabase";
+import { withSheetContent } from "@/app/lib/programSheet";
 import {
   ENROLLMENT_DEFAULTS,
   loadEnrolledCounts,
@@ -20,6 +22,18 @@ const ProgramsContext = createContext(null);
 // lasts for the current session only.
 
 const RETRY_MS = 2000;
+
+// Workouts synced from the Google Sheet (Admin > Sheets), or [] before the first sync or until the
+// program_sheet_sync migration is run (then the built-in workouts show).
+async function loadSheetContent() {
+  try {
+    const { data, error } = await supabase.from("program_sheet_content").select("program_id, level_key, content");
+    if (error) return null;
+    return data || [];
+  } catch {
+    return null;
+  }
+}
 
 // The next day to do in the member's current week (the first one not checked off).
 function currentDayOf(p) {
@@ -82,6 +96,23 @@ export function ProgramsProvider({ children }) {
     (id, fields) => apply(programsRef.current.map((p) => (p.id === id ? { ...p, ...fields } : p))),
     [apply]
   );
+
+  // Synced workouts replace only weeks/levels/duration, never enrollment or progress.
+  const reloadSheetContent = useCallback(async () => {
+    const rows = await loadSheetContent();
+    if (!rows) return;
+    apply(programsRef.current.map((p) => withSheetContent(p, rows)));
+  }, [apply]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadSheetContent().then((rows) => {
+      if (!cancelled && rows?.length) apply(programsRef.current.map((p) => withSheetContent(p, rows)));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [apply]);
 
   // Load real enrolled counts, and the signed-in member's saved progress (or clear it on sign-out).
   useEffect(() => {
@@ -256,6 +287,7 @@ export function ProgramsProvider({ children }) {
         toggleExerciseComplete,
         createProgram,
         overwriteProgramWeeks,
+        reloadSheetContent,
       }}
     >
       {children}

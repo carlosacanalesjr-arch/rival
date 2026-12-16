@@ -57,8 +57,12 @@ export default function ImageSlot({
   compact = false,
   cornerControlsOnly = false,
   className = "",
+  sheetImageUrl,
 }) {
-  const { imageUrl, setImage, removeImage } = useMedia(mediaKey);
+  const { imageUrl, setImage, removeImage, imageFromSheet } = useMedia(
+    mediaKey,
+    sheetImageUrl ? { imageUrl: sheetImageUrl } : undefined
+  );
   const { user } = useAuth();
   const isTrainer = Boolean(user?.isTrainer);
   const inputRef = useRef(null);
@@ -130,7 +134,7 @@ export default function ImageSlot({
               <PencilIcon />
             </button>
           )}
-          {isTrainer && (
+          {isTrainer && !imageFromSheet && (
             <button
               type="button"
               onClick={handleRemove}

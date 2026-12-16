@@ -1,0 +1,231 @@
+program,level,month/phase,week,day,order,exercise,sets,reps,time/distance,rest,notes,video_url,image_url,todays_focus,equipment,section,intensity
+HYROX Beginner,,Month 1,1,1,1,Easy Row or Bike,,,10 min,,Followed by dynamic mobility,,,Ski & Sled Technique,,warm-up,
+HYROX Beginner,,Month 1,1,1,2,SkiErg Technique,4,250m,,90 sec,,,,,,main,Easy
+HYROX Beginner,,Month 1,1,1,3,Sled Push Technique,4,25m,,2 min,"Light load, focus on posture",,,,,main,
+HYROX Beginner,,Month 1,1,1,4,Sled Pull Technique,4,25m,,2 min,"Light load, rope-over-rope form",,,,,main,
+HYROX Beginner,,Month 1,1,1,5,Walk + Hip Flexor Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,1,2,1,Easy Jog + A-Skips / High Knees,,,10 min,,,,,Run & Jump Technique,,warm-up,
+HYROX Beginner,,Month 1,1,2,2,Easy Run,,,20 min,,,,,,,main,Zone 2
+HYROX Beginner,,Month 1,1,2,3,Burpee Broad Jump Technique,4,10m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 1,1,2,4,Wall Ball Technique,3,15,,90 sec,"Light ball, dial in the squat-to-throw",,,,,main,
+HYROX Beginner,,Month 1,1,2,5,Walk + Quad/Calf Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,1,3,1,Easy Bike + Band Pull-Aparts,,,5 min,,,,,Carry & Row Technique,,warm-up,
+HYROX Beginner,,Month 1,1,3,2,Farmers Carry Technique,4,50m,,90 sec,,,,,,main,Moderate load
+HYROX Beginner,,Month 1,1,3,3,Sandbag Lunge Technique,3,20m,,2 min,"Light bag, focus on knee tracking",,,,,main,
+HYROX Beginner,,Month 1,1,3,4,Rowing Technique,4,250m,,90 sec,,,,,,main,Easy
+HYROX Beginner,,Month 1,1,3,5,Walk + Hamstring Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,1,4,1,Easy Jog,,,10 min,,,,,Full Station Walkthrough,,warm-up,
+HYROX Beginner,,Month 1,1,4,2,All 8 Stations Walkthrough,1,,,,"One easy-effort round, no clock — just reps and positions",,,,,main,
+HYROX Beginner,,Month 1,1,4,3,Easy Jog Between Stations,8,200m,,,,,,,,main,Easy
+HYROX Beginner,,Month 1,1,4,4,Technique Review,,,,,Coach feedback on each station before next week's loading begins,,,,,main,
+HYROX Beginner,,Month 1,1,4,5,Stretch + Foam Roll,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,2,1,1,Walk + Leg Swings,,,5 min,,,,,Easy Run Base,,warm-up,
+HYROX Beginner,,Month 1,2,1,2,Easy Run,,,25 min,,,,,,,main,"Zone 2, steady pace"
+HYROX Beginner,,Month 1,2,1,3,Strides,4,20m,,60 sec,"Relaxed, not a sprint",,,,,main,
+HYROX Beginner,,Month 1,2,1,4,Plank,3,,30 sec,,,,,,,main,
+HYROX Beginner,,Month 1,2,1,5,Walk + Full-Body Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,2,2,1,Easy Row + Mobility Flow,,,5 min,,,,,Station Strength Intro,,warm-up,
+HYROX Beginner,,Month 1,2,2,2,Sled Push,5,25m,,2 min,,,,,,main,Light load
+HYROX Beginner,,Month 1,2,2,3,Sled Pull,5,25m,,2 min,,,,,,main,Light load
+HYROX Beginner,,Month 1,2,2,4,Farmers Carry,4,50m,,90 sec,,,,,,main,Moderate load
+HYROX Beginner,,Month 1,2,2,5,Walk + Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,2,3,1,Easy Jog,,,10 min,,,,,Tempo Run Intro,,warm-up,
+HYROX Beginner,,Month 1,2,3,2,Tempo Run,,,15 min,,,,,,,main,Comfortably hard
+HYROX Beginner,,Month 1,2,3,3,Wall Ball,4,20,,90 sec,,,,,,main,
+HYROX Beginner,,Month 1,2,3,4,Burpee Broad Jump,4,10m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 1,2,3,5,Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,2,4,1,Dynamic Mobility Flow,,,5 min,,,,,Easy Run + Rowing,,warm-up,
+HYROX Beginner,,Month 1,2,4,2,Easy Run,,,20 min,,,,,,,main,Zone 2
+HYROX Beginner,,Month 1,2,4,3,Rowing,4,300m,,90 sec,,,,,,main,Easy
+HYROX Beginner,,Month 1,2,4,4,Sandbag Lunge,3,20m,,2 min,,,,,,main,Light bag
+HYROX Beginner,,Month 1,2,4,5,Walk + Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,3,1,1,Easy Jog,,,5 min,,,,,Easy Run + Core,,warm-up,
+HYROX Beginner,,Month 1,3,1,2,Easy Run,,,25 min,,,,,,,main,Zone 2
+HYROX Beginner,,Month 1,3,1,3,Strides,4,20m,,60 sec,,,,,,main,
+HYROX Beginner,,Month 1,3,1,4,Plank,3,,30 sec,,,,,,,main,
+HYROX Beginner,,Month 1,3,1,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,3,2,1,Easy Row,,,5 min,,,,,Sled Focus,,warm-up,
+HYROX Beginner,,Month 1,3,2,2,Sled Push,6,25m,,2 min,,,,,,main,Light load
+HYROX Beginner,,Month 1,3,2,3,Sled Pull,6,25m,,2 min,,,,,,main,Light load
+HYROX Beginner,,Month 1,3,2,4,Sled Push + Pull Combo,3,50m,,2 min,"Push out, pull back",,,,,main,
+HYROX Beginner,,Month 1,3,2,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,3,3,1,Easy Jog,,,10 min,,,,,Tempo + Stations,,warm-up,
+HYROX Beginner,,Month 1,3,3,2,Tempo Run,,,15 min,,,,,,,main,Comfortably hard
+HYROX Beginner,,Month 1,3,3,3,Wall Ball,4,20,,90 sec,,,,,,main,
+HYROX Beginner,,Month 1,3,3,4,Farmers Carry,4,50m,,90 sec,,,,,,main,Moderate load
+HYROX Beginner,,Month 1,3,3,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,3,4,1,Easy Jog,,,10 min,,,,,4-Station Circuit,,warm-up,
+HYROX Beginner,,Month 1,3,4,2,"Ski, Sled Push, Sled Pull, Row Circuit",2,,,3 min,"Light effort, focus on transitions",,,,,main,
+HYROX Beginner,,Month 1,3,4,3,Easy Run Between Stations,4,200m,,,,,,,,main,Easy
+HYROX Beginner,,Month 1,3,4,4,Burpee Broad Jump,4,10m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 1,3,4,5,Stretch + Foam Roll,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,4,1,1,Easy Jog,,,5 min,,,,,Easy Run + Core,,warm-up,
+HYROX Beginner,,Month 1,4,1,2,Easy Run,,,25 min,,,,,,,main,Zone 2
+HYROX Beginner,,Month 1,4,1,3,Strides,5,20m,,60 sec,,,,,,main,
+HYROX Beginner,,Month 1,4,1,4,Plank,3,,40 sec,,,,,,,main,
+HYROX Beginner,,Month 1,4,1,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,4,2,1,Band Pull-Aparts + Mobility,,,5 min,,,,,Grip & Carry Focus,,warm-up,
+HYROX Beginner,,Month 1,4,2,2,Farmers Carry,5,75m,,90 sec,,,,,,main,Moderate load
+HYROX Beginner,,Month 1,4,2,3,Sandbag Lunge,4,30m,,2 min,,,,,,main,Light bag
+HYROX Beginner,,Month 1,4,2,4,Dead Hang,3,,30 sec,,,,,,,main,
+HYROX Beginner,,Month 1,4,2,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,4,3,1,Easy Jog,,,10 min,,,,,Tempo + Carries,,warm-up,
+HYROX Beginner,,Month 1,4,3,2,Tempo Run,,,18 min,,,,,,,main,Comfortably hard
+HYROX Beginner,,Month 1,4,3,3,Farmers Carry,4,75m,,90 sec,,,,,,main,Moderate load
+HYROX Beginner,,Month 1,4,3,4,Wall Ball,4,25,,90 sec,,,,,,main,
+HYROX Beginner,,Month 1,4,3,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 1,4,4,1,Easy Jog,,,10 min,,,,,4-Station Circuit,,warm-up,
+HYROX Beginner,,Month 1,4,4,2,"Carry, Lunge, Sled Push, Sled Pull Circuit",2,,,3 min,Moderate effort,,,,,main,
+HYROX Beginner,,Month 1,4,4,3,Easy Run Between Stations,4,200m,,,,,,,,main,Easy
+HYROX Beginner,,Month 1,4,4,4,Burpee Broad Jump,5,10m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 1,4,4,5,Stretch + Foam Roll,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,5,1,1,Easy Jog + Strides,,,10 min,,,,,Interval Run,,warm-up,
+HYROX Beginner,,Month 2,5,1,2,Interval Run,6,400m,,90 sec,,,,,,main,5K effort
+HYROX Beginner,,Month 2,5,1,3,Strides,4,20m,,60 sec,,,,,,main,
+HYROX Beginner,,Month 2,5,1,4,Plank,3,,40 sec,,,,,,,main,
+HYROX Beginner,,Month 2,5,1,5,Easy Jog + Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,5,2,1,Easy Row,,,5 min,,,,,Station Loading,,warm-up,
+HYROX Beginner,,Month 2,5,2,2,Sled Push,6,25m,,90 sec,,,,,,main,Moderate load
+HYROX Beginner,,Month 2,5,2,3,Sled Pull,6,25m,,90 sec,,,,,,main,Moderate load
+HYROX Beginner,,Month 2,5,2,4,Wall Ball,5,20,,90 sec,,,,,,main,
+HYROX Beginner,,Month 2,5,2,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,5,3,1,Easy Jog,,,10 min,,,,,Compromised Running Intro,,warm-up,
+HYROX Beginner,,Month 2,5,3,2,Sled Push into Run,4,,,2 min,"25m sled push, then 200m run, repeat",,,,,main,
+HYROX Beginner,,Month 2,5,3,3,Farmers Carry,4,75m,,90 sec,,,,,,main,Moderate load
+HYROX Beginner,,Month 2,5,3,4,Burpee Broad Jump,5,10m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 2,5,3,5,Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,5,4,1,Easy Jog,,,10 min,,,,,Run + Station Circuit,,warm-up,
+HYROX Beginner,,Month 2,5,4,2,SkiErg,2,250m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 2,5,4,3,Run Between Stations,2,200m,,,,,,,,main,Easy
+HYROX Beginner,,Month 2,5,4,4,Sled Push + Row Circuit,2,,,2 min,25m sled push into 250m row,,,,,main,
+HYROX Beginner,,Month 2,5,4,5,Wall Ball,3,20,,90 sec,,,,,,main,
+HYROX Beginner,,Month 2,5,4,6,Stretch + Core,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,6,1,1,Easy Jog + Strides,,,10 min,,,,,Interval Run,,warm-up,
+HYROX Beginner,,Month 2,6,1,2,Interval Run,5,600m,,2 min,,,,,,main,5K effort
+HYROX Beginner,,Month 2,6,1,3,Strides,4,20m,,60 sec,,,,,,main,
+HYROX Beginner,,Month 2,6,1,4,Plank,3,,45 sec,,,,,,,main,
+HYROX Beginner,,Month 2,6,1,5,Easy Jog + Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,6,2,1,Easy Row,,,5 min,,,,,Station Loading,,warm-up,
+HYROX Beginner,,Month 2,6,2,2,Sled Push,6,30m,,90 sec,,,,,,main,Moderate load
+HYROX Beginner,,Month 2,6,2,3,Sled Pull,6,30m,,90 sec,,,,,,main,Moderate load
+HYROX Beginner,,Month 2,6,2,4,Sandbag Lunge,4,30m,,2 min,,,,,,main,Moderate bag
+HYROX Beginner,,Month 2,6,2,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,6,3,1,Easy Jog,,,10 min,,,,,Compromised Running,,warm-up,
+HYROX Beginner,,Month 2,6,3,2,Run into Sled Push,5,,,2 min,"400m run, then 25m sled push, repeat",,,,,main,
+HYROX Beginner,,Month 2,6,3,3,Farmers Carry,5,75m,,90 sec,,,,,,main,Moderate load
+HYROX Beginner,,Month 2,6,3,4,Wall Ball,5,25,,90 sec,,,,,,main,
+HYROX Beginner,,Month 2,6,3,5,Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,6,4,1,Easy Jog,,,10 min,,,,,Run + Station Circuit,,warm-up,
+HYROX Beginner,,Month 2,6,4,2,SkiErg,2,250m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 2,6,4,3,Run Between Stations,2,400m,,,,,,,,main,Easy
+HYROX Beginner,,Month 2,6,4,4,Sled Pull + Row Circuit,2,,,2 min,30m sled pull into 250m row,,,,,main,
+HYROX Beginner,,Month 2,6,4,5,Burpee Broad Jump,5,10m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 2,6,4,6,Stretch + Core,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,7,1,1,Easy Jog,,,10 min,,,,,Tempo Run,,warm-up,
+HYROX Beginner,,Month 2,7,1,2,Tempo Run,,,20 min,,,,,,,main,Comfortably hard
+HYROX Beginner,,Month 2,7,1,3,Strides,5,20m,,60 sec,,,,,,main,
+HYROX Beginner,,Month 2,7,1,4,Plank,3,,45 sec,,,,,,,main,
+HYROX Beginner,,Month 2,7,1,5,Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,7,2,1,Easy Row + Mobility,,,10 min,,,,,Heavy Station Day,,warm-up,
+HYROX Beginner,,Month 2,7,2,2,Sled Push,6,25m,,2 min,,,,,,main,Heavy load
+HYROX Beginner,,Month 2,7,2,3,Sled Pull,6,25m,,2 min,,,,,,main,Heavy load
+HYROX Beginner,,Month 2,7,2,4,Farmers Carry,4,75m,,90 sec,,,,,,main,Heavy load
+HYROX Beginner,,Month 2,7,2,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,7,3,1,Easy Jog,,,10 min,,,,,Compromised Running,,warm-up,
+HYROX Beginner,,Month 2,7,3,2,Run into Wall Ball,4,,,2 min,"600m run, then 20 wall balls, repeat",,,,,main,
+HYROX Beginner,,Month 2,7,3,3,Sandbag Lunge,4,40m,,2 min,,,,,,main,Moderate bag
+HYROX Beginner,,Month 2,7,3,4,Burpee Broad Jump,5,10m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 2,7,3,5,Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,7,4,1,Easy Jog,,,10 min,,,,,6-Station Circuit,,warm-up,
+HYROX Beginner,,Month 2,7,4,2,"Ski, Sled Push, Sled Pull, Row, Carry, Wall Ball",1,,,,One round for time at light-moderate effort — dial in transitions,,,,,main,
+HYROX Beginner,,Month 2,7,4,3,Easy Run,,,15 min,,,,,,,main,Zone 2
+HYROX Beginner,,Month 2,7,4,4,Stretch + Foam Roll,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,8,1,1,Easy Jog,,,5 min,,,,,Long Run,,warm-up,
+HYROX Beginner,,Month 2,8,1,2,Long Run,,,35 min,,,,,,,main,Zone 2
+HYROX Beginner,,Month 2,8,1,3,Strides,4,20m,,60 sec,,,,,,main,
+HYROX Beginner,,Month 2,8,1,4,Plank,3,,45 sec,,,,,,,main,
+HYROX Beginner,,Month 2,8,1,5,Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,8,2,1,Easy Row + Mobility,,,10 min,,,,,Station Loading,,warm-up,
+HYROX Beginner,,Month 2,8,2,2,Sled Push,6,30m,,90 sec,,,,,,main,Moderate-heavy load
+HYROX Beginner,,Month 2,8,2,3,Sled Pull,6,30m,,90 sec,,,,,,main,Moderate-heavy load
+HYROX Beginner,,Month 2,8,2,4,Wall Ball,5,25,,90 sec,,,,,,main,
+HYROX Beginner,,Month 2,8,2,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,8,3,1,Easy Jog,,,10 min,,,,,Compromised Running,,warm-up,
+HYROX Beginner,,Month 2,8,3,2,Run into Farmers Carry,4,,,2 min,"800m run, then 75m carry, repeat",,,,,main,
+HYROX Beginner,,Month 2,8,3,3,Sandbag Lunge,4,40m,,2 min,,,,,,main,Moderate bag
+HYROX Beginner,,Month 2,8,3,4,Burpee Broad Jump,5,12m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 2,8,3,5,Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 2,8,4,1,Easy Jog,,,10 min,,,,,Half Simulation,,warm-up,
+HYROX Beginner,,Month 2,8,4,2,4 Stations + 4x1km Run,1,,,,"Ski, Sled Push, Sled Pull, Row alternated with 1km runs — easy-moderate pace",,,,,main,
+HYROX Beginner,,Month 2,8,4,3,Stretch + Mobility Flow,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,9,1,1,Easy Jog + Strides,,,10 min,,,,,Race-Pace Intervals,,warm-up,
+HYROX Beginner,,Month 3,9,1,2,Interval Run,5,1km,,2 min,,,,,,main,Target race pace
+HYROX Beginner,,Month 3,9,1,3,Strides,4,20m,,60 sec,,,,,,main,
+HYROX Beginner,,Month 3,9,1,4,Plank,3,,50 sec,,,,,,,main,
+HYROX Beginner,,Month 3,9,1,5,Easy Jog + Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,9,2,1,Easy Row + Mobility,,,10 min,,,,,Race-Load Stations,,warm-up,
+HYROX Beginner,,Month 3,9,2,2,Sled Push,5,25m,,2 min,,,,,,main,Race load
+HYROX Beginner,,Month 3,9,2,3,Sled Pull,5,25m,,2 min,,,,,,main,Race load
+HYROX Beginner,,Month 3,9,2,4,Wall Ball,4,25,,90 sec,,,,,,main,
+HYROX Beginner,,Month 3,9,2,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,9,3,1,Easy Jog,,,10 min,,,,,Compromised Running,,warm-up,
+HYROX Beginner,,Month 3,9,3,2,Run into Sled Push,4,,,2 min,"1km run, then 25m sled push, repeat",,,,,main,
+HYROX Beginner,,Month 3,9,3,3,Farmers Carry,4,75m,,90 sec,,,,,,main,Race load
+HYROX Beginner,,Month 3,9,3,4,Burpee Broad Jump,4,10m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 3,9,3,5,Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,9,4,1,Easy Jog + Dynamic Mobility,,,10 min,,,,,Full Simulation — Easy Pace,,warm-up,
+HYROX Beginner,,Month 3,9,4,2,Full HYROX Simulation,1,,,,"All 8 stations + 8x1km runs, controlled easy pace throughout",,,,,main,
+HYROX Beginner,,Month 3,9,4,3,Cooldown Jog + Stretch,,,15 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,10,1,1,Easy Jog + Strides,,,10 min,,,,,Race-Pace Intervals,,warm-up,
+HYROX Beginner,,Month 3,10,1,2,Interval Run,6,1km,,90 sec,,,,,,main,Target race pace
+HYROX Beginner,,Month 3,10,1,3,Strides,4,20m,,60 sec,,,,,,main,
+HYROX Beginner,,Month 3,10,1,4,Plank,3,,50 sec,,,,,,,main,
+HYROX Beginner,,Month 3,10,1,5,Easy Jog + Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,10,2,1,Easy Row + Mobility,,,10 min,,,,,Race-Load Stations,,warm-up,
+HYROX Beginner,,Month 3,10,2,2,Sled Push,5,25m,,90 sec,,,,,,main,Race load
+HYROX Beginner,,Month 3,10,2,3,Sled Pull,5,25m,,90 sec,,,,,,main,Race load
+HYROX Beginner,,Month 3,10,2,4,Wall Ball,4,30,,90 sec,,,,,,main,
+HYROX Beginner,,Month 3,10,2,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,10,3,1,Easy Jog,,,10 min,,,,,Compromised Running,,warm-up,
+HYROX Beginner,,Month 3,10,3,2,Run into Farmers Carry,4,,,2 min,"1km run, then 75m carry, repeat",,,,,main,
+HYROX Beginner,,Month 3,10,3,3,Sandbag Lunge,4,40m,,2 min,,,,,,main,Race load
+HYROX Beginner,,Month 3,10,3,4,Burpee Broad Jump,4,12m,,90 sec,,,,,,main,
+HYROX Beginner,,Month 3,10,3,5,Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,10,4,1,Easy Jog + Dynamic Mobility,,,10 min,,,,,Full Simulation — Race Effort,,warm-up,
+HYROX Beginner,,Month 3,10,4,2,Full HYROX Simulation,1,,,,"All 8 stations + 8x1km runs, race-effort controlled pace",,,,,main,
+HYROX Beginner,,Month 3,10,4,3,Cooldown Jog + Stretch,,,15 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,11,1,1,Easy Jog + Strides,,,10 min,,,,,Sharpening Intervals,,warm-up,
+HYROX Beginner,,Month 3,11,1,2,Interval Run,4,800m,,3 min,,,,,,main,Race pace
+HYROX Beginner,,Month 3,11,1,3,Strides,4,20m,,60 sec,,,,,,main,
+HYROX Beginner,,Month 3,11,1,4,Plank,2,,30 sec,,,,,,,main,
+HYROX Beginner,,Month 3,11,1,5,Easy Jog + Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,11,2,1,Easy Row,,,5 min,,,,,Light Station Touch,,warm-up,
+HYROX Beginner,,Month 3,11,2,2,Sled Push,3,25m,,2 min,,,,,,main,Race load
+HYROX Beginner,,Month 3,11,2,3,Sled Pull,3,25m,,2 min,,,,,,main,Race load
+HYROX Beginner,,Month 3,11,2,4,Wall Ball,3,20,,90 sec,,,,,,main,
+HYROX Beginner,,Month 3,11,2,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,11,3,1,Easy Jog,,,10 min,,,,,Half Simulation,,warm-up,
+HYROX Beginner,,Month 3,11,3,2,4 Stations + 4x1km Run,1,,,,"Moderate effort, race-pace practice",,,,,main,
+HYROX Beginner,,Month 3,11,3,3,Easy Run,,,10 min,,,,,,,main,Zone 2
+HYROX Beginner,,Month 3,11,3,4,Stretch,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,11,4,1,Easy Jog,,,10 min,,,,,Technique Polish,,warm-up,
+HYROX Beginner,,Month 3,11,4,2,Station Technique Review,1,,,,"All 8 stations, light effort, clean up any weak transitions",,,,,main,
+HYROX Beginner,,Month 3,11,4,3,Easy Run,,,15 min,,,,,,,main,Zone 2
+HYROX Beginner,,Month 3,11,4,4,Mobility Flow,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,12,1,1,Walk,,,5 min,,,,,Shakeout,,warm-up,
+HYROX Beginner,,Month 3,12,1,2,Easy Run,,,15 min,,,,,,,main,Very easy
+HYROX Beginner,,Month 3,12,1,3,Strides,3,20m,,60 sec,,,,,,main,
+HYROX Beginner,,Month 3,12,1,4,Mobility Flow,,,10 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,12,2,1,Easy Walk,,,5 min,,,,,Light Station Touch,,warm-up,
+HYROX Beginner,,Month 3,12,2,2,Sled Push,3,25m,,2 min,,,,,,main,Light load
+HYROX Beginner,,Month 3,12,2,3,Wall Ball,2,15,,90 sec,,,,,,main,
+HYROX Beginner,,Month 3,12,2,4,Easy Row,,500m,,,,,,,,main,Easy
+HYROX Beginner,,Month 3,12,2,5,Stretch,,,5 min,,,,,,,cooldown,
+HYROX Beginner,,Month 3,12,3,1,Easy Walk,,,5 min,,,,,Rest & Prep,,warm-up,
+HYROX Beginner,,Month 3,12,3,2,Easy Walk/Jog,,,15 min,,,,,,,main,Very easy
+HYROX Beginner,,Month 3,12,3,3,Light Mobility Flow,,,10 min,,,,,,,main,
+HYROX Beginner,,Month 3,12,3,4,Race Logistics Review,,,,,"Gear check, pacing plan, nutrition timing",,,,,main,
+HYROX Beginner,,Month 3,12,3,5,Rest,,,,,Prioritize sleep and hydration,,,,,cooldown,
+HYROX Beginner,,Month 3,12,4,1,Race Warm-Up,,,10 min,,Easy jog + dynamic mobility,,,Race Day,,warm-up,
+HYROX Beginner,,Month 3,12,4,2,HYROX Race,,,,,Trust the training — pace the run legs even,,,,,main,
+HYROX Beginner,,Month 3,12,4,3,Post-Race Cooldown Walk,,,10 min,,,,,,,cooldown,
