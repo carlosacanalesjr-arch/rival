@@ -27,6 +27,7 @@ from (values
   (17, '20261222000000_cardio_converter.sql',           to_regclass('public.cardio_conversions') is not null),
   (18, '20261223000000_explore_events.sql',             to_regclass('public.explore_events') is not null),
   (19, '20261224000000_official_events.sql',            to_regclass('public.official_events') is not null),
-  (20, '20261225000000_access_codes.sql',               to_regclass('public.access_codes') is not null)
+  (20, '20261225000000_access_codes.sql',               to_regclass('public.access_codes') is not null),
+  (21, '20261226000000_program_sheet_sync.sql',         to_regclass('public.program_sheet_syncs') is not null)
 ) as m(n, migration, applied)
 order by n;

@@ -12,7 +12,7 @@ import {
 } from "@/app/lib/programsData";
 import { firePushNotification } from "@/app/lib/notifications";
 import ImageSlot from "@/app/components/ImageSlot";
-import { ExerciseGroup } from "@/app/components/ExerciseBreakdown";
+import { DayEquipment, ExerciseGroup } from "@/app/components/ExerciseBreakdown";
 import { useDayContent, resolveLevelKey } from "@/app/lib/ExerciseContentContext";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useChallenges } from "@/app/lib/ChallengesContext";
@@ -165,6 +165,7 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExer
       </div>
       {hasBreakdown && expanded && (
         <div className="space-y-2 border-t border-border-subtle p-3">
+          <DayEquipment equipment={content.equipment} />
           {[
             ["Warm-Up", content.warmup],
             ["Exercises", content.exercises],

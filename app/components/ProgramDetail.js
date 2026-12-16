@@ -12,7 +12,7 @@ import {
 import { LEVEL_STYLES, PLACEHOLDER_TRIGGER_STYLE, LevelSelector, FocusSelector } from "@/app/components/LevelFocusSelectors";
 import ImageSlot from "@/app/components/ImageSlot";
 import { CheckIcon } from "@/app/components/CategoryIcon";
-import { ExerciseGroup } from "@/app/components/ExerciseBreakdown";
+import { DayEquipment, ExerciseGroup } from "@/app/components/ExerciseBreakdown";
 import { useDayContent, resolveLevelKey } from "@/app/lib/ExerciseContentContext";
 
 function BackIcon() {
@@ -60,7 +60,29 @@ const PHASE_META = [
   { number: 3, label: "Peak", summary: "Event-specific work, full simulations, and taper into peak readiness." },
 ];
 
+// Weeks synced from the Google Sheet can carry a month/phase ("Month 1", "Foundation",
+// "Month 2 - Build"): then weeks are grouped by it, in order. Otherwise by thirds.
+function phaseLabel(text, index) {
+  const label = String(text)
+    .replace(/^\s*(month|phase)\s*\d+\s*[:\-–—·]?\s*/i, "")
+    .trim();
+  return label || (/^\s*(month|phase)\s*\d+\s*$/i.test(text) ? PHASE_META[index]?.label || "" : String(text).trim());
+}
+
 function getPhases(weeks) {
+  if (weeks.length && weeks.every((w) => w.phase)) {
+    const groups = [];
+    for (const w of weeks) {
+      const last = groups[groups.length - 1];
+      if (last && last.key === w.phase) last.weeks.push(w);
+      else groups.push({ key: w.phase, weeks: [w] });
+    }
+    return groups.map((g, i) => {
+      const label = phaseLabel(g.key, i);
+      const meta = PHASE_META.find((m) => m.label.toLowerCase() === label.toLowerCase());
+      return { number: i + 1, label, summary: meta?.summary || "", weeks: g.weeks };
+    });
+  }
   const size = Math.ceil(weeks.length / 3);
   return PHASE_META.map((phase, i) => ({
     ...phase,
@@ -80,6 +102,7 @@ function DayBreakdown({ program, week, day }) {
         Day {day.day}
         {content.label ? ` · ${content.label}` : ""}
       </p>
+      <DayEquipment equipment={content.equipment} />
       <ExerciseGroup title="Warm-Up" items={content.warmup} keyPrefix={dayKeyPrefix} />
       <ExerciseGroup title="Exercises" items={content.exercises} keyPrefix={dayKeyPrefix} />
       <ExerciseGroup title="Cooldown" items={content.cooldown} keyPrefix={dayKeyPrefix} />
@@ -281,14 +304,15 @@ export default function ProgramDetail({ id }) {
                   >
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-2 text-sm font-extrabold text-foreground">
-                        Month {phase.number}: {phase.label}
+                        Month {phase.number}
+                        {phase.label ? `: ${phase.label}` : ""}
                         {isPhaseCurrent && (
                           <span className="shrink-0 rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">
                             NOW
                           </span>
                         )}
                       </p>
-                      <p className="mt-0.5 text-xs text-muted-2">{phase.summary}</p>
+                      {phase.summary && <p className="mt-0.5 text-xs text-muted-2">{phase.summary}</p>}
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       <span className="text-[11px] text-muted-2">
