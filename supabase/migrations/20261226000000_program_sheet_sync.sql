@@ -1,14 +1,19 @@
--- Program workouts synced from Google Sheets (Admin > Sheets). Paste this whole file into the
+-- Program workouts uploaded as CSV files (Admin > Upload). Paste this whole file into the
 -- Supabase SQL Editor and run it. Safe to run more than once.
 --
--- Until it's run the app works as before: members see the built-in workouts, and Admin > Sheets
--- can still read the sheet and show what would change, but says to run this file before Confirm.
+-- Until it's run the app works as before: members see the built-in workouts, and Admin > Upload
+-- can still check a file and show what would change, but says to run this file before Confirm.
 --
---   program_sheet_content   the synced workouts: one row per program (level_key 'flat'), or per
+-- (The names say "sheet" and "sync" because this file was first written for a Google Sheets
+-- sync, which CSV upload replaced; the tables and functions are the same, so running it again
+-- over an earlier copy is fine. Each upload is one row in program_sheet_syncs, and sheet_title
+-- holds the uploaded file's name.)
+--
+--   program_sheet_content   the uploaded workouts: one row per program (level_key 'flat'), or per
 --                           program and level for programs with different workouts per level.
 --                           content = { weeks: [...] }. Everyone can read it (the workouts are
 --                           shown in the app); only the functions below write it.
---   program_sheet_syncs     the log: one row per confirmed sync, with when, who, a summary of
+--   program_sheet_syncs     the log: one row per confirmed upload, with when, who, a summary of
 --                           what changed, and the rows before and after (so it can be undone).
 --
 -- Members' enrollment and progress (program_enrollments) are a separate table, keyed by program
@@ -62,7 +67,7 @@ create table if not exists public.program_sheet_syncs (
   created_at timestamptz not null default now(),
   created_by uuid,
   created_by_email text,
-  sheet_title text,
+  sheet_title text,  -- the uploaded file's name
   summary jsonb not null default '{}'::jsonb,
   before_rows jsonb not null default '[]'::jsonb,  -- [{ program_id, level_key, content | null }]
   after_rows jsonb not null default '[]'::jsonb,
@@ -78,11 +83,11 @@ create policy "Trainers can read the sync log" on public.program_sheet_syncs
   for select to authenticated using ((select public.is_trainer()));
 
 -- ---------------------------------------------------------------------------------------------
--- Applying a sync
+-- Applying an upload
 -- ---------------------------------------------------------------------------------------------
 -- p_changes: [{ program_id, level_key, before: content | null, after: content | null }]
 -- `before` is what the app saw when it worked out the preview. If any row no longer matches it
--- (another sync or an undo happened meanwhile), nothing is changed and 'stale' is raised, so the
+-- (another upload or an undo happened meanwhile), nothing is changed and 'stale' is raised, so the
 -- admin reviews a fresh preview. after = null removes the row (back to the built-in workouts).
 -- Returns the new log row's id.
 create or replace function public.apply_program_sheet_sync(
@@ -109,7 +114,7 @@ begin
     raise exception 'no_changes';
   end if;
 
-  -- One sync or undo at a time.
+  -- One upload or undo at a time.
   perform pg_advisory_xact_lock(hashtext('program_sheet_sync'));
 
   for v_change in select value from jsonb_array_elements(p_changes) loop
@@ -154,9 +159,9 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------------------------
--- Undoing the last sync
+-- Undoing the last upload
 -- ---------------------------------------------------------------------------------------------
--- Puts back the workouts from before sync p_sync_id. Only the most recent sync that hasn't been
+-- Puts back the workouts from before upload p_sync_id. Only the most recent upload that hasn't been
 -- undone can be undone ('not_latest' otherwise); after that, the one before it can be, and so on.
 create or replace function public.undo_program_sheet_sync(p_sync_id bigint)
 returns void

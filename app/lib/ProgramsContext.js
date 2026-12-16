@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { programs as initialPrograms, getActiveWeeks, getDaysForWeek } from "@/app/lib/programsData";
 import { useAuth } from "@/app/lib/AuthContext";
 import { supabase } from "@/app/lib/supabase";
-import { withSheetContent } from "@/app/lib/programSheet";
+import { withUploadedContent } from "@/app/lib/programUpload";
 import {
   ENROLLMENT_DEFAULTS,
   loadEnrolledCounts,
@@ -23,9 +23,9 @@ const ProgramsContext = createContext(null);
 
 const RETRY_MS = 2000;
 
-// Workouts synced from the Google Sheet (Admin > Sheets), or [] before the first sync or until the
+// Workouts from CSV uploads (Admin > Upload), or [] before the first upload or until the
 // program_sheet_sync migration is run (then the built-in workouts show).
-async function loadSheetContent() {
+async function loadUploadedContent() {
   try {
     const { data, error } = await supabase.from("program_sheet_content").select("program_id, level_key, content");
     if (error) return null;
@@ -97,17 +97,17 @@ export function ProgramsProvider({ children }) {
     [apply]
   );
 
-  // Synced workouts replace only weeks/levels/duration, never enrollment or progress.
-  const reloadSheetContent = useCallback(async () => {
-    const rows = await loadSheetContent();
+  // Uploaded workouts replace only weeks/levels/duration, never enrollment or progress.
+  const reloadUploadedContent = useCallback(async () => {
+    const rows = await loadUploadedContent();
     if (!rows) return;
-    apply(programsRef.current.map((p) => withSheetContent(p, rows)));
+    apply(programsRef.current.map((p) => withUploadedContent(p, rows)));
   }, [apply]);
 
   useEffect(() => {
     let cancelled = false;
-    loadSheetContent().then((rows) => {
-      if (!cancelled && rows?.length) apply(programsRef.current.map((p) => withSheetContent(p, rows)));
+    loadUploadedContent().then((rows) => {
+      if (!cancelled && rows?.length) apply(programsRef.current.map((p) => withUploadedContent(p, rows)));
     });
     return () => {
       cancelled = true;
@@ -287,7 +287,7 @@ export function ProgramsProvider({ children }) {
         toggleExerciseComplete,
         createProgram,
         overwriteProgramWeeks,
-        reloadSheetContent,
+        reloadUploadedContent,
       }}
     >
       {children}

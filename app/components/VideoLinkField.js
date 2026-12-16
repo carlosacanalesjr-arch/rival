@@ -29,10 +29,10 @@ function LinkIcon() {
 // the same key as the exercise's ImageSlot (an entry can hold both an imageUrl and a
 // videoUrl — some exercises may only need one or the other). Adding/editing/removing the
 // link is trainer-only; athletes can watch an existing link but not change it.
-export default function VideoLinkField({ mediaKey, sheetVideoUrl }) {
-  const { videoUrl, setVideoUrl, removeVideoUrl, videoFromSheet } = useMedia(
+export default function VideoLinkField({ mediaKey, uploadedVideoUrl }) {
+  const { videoUrl, setVideoUrl, removeVideoUrl, videoFromUpload } = useMedia(
     mediaKey,
-    sheetVideoUrl ? { videoUrl: sheetVideoUrl } : undefined
+    uploadedVideoUrl ? { videoUrl: uploadedVideoUrl } : undefined
   );
   const { user } = useAuth();
   const isTrainer = Boolean(user?.isTrainer);
@@ -90,7 +90,7 @@ export default function VideoLinkField({ mediaKey, sheetVideoUrl }) {
             <button type="button" onClick={startEdit} className="text-[10px] text-muted-2 hover:text-foreground-secondary">
               Edit
             </button>
-            {!videoFromSheet && (
+            {!videoFromUpload && (
               <button
                 type="button"
                 onClick={removeVideoUrl}

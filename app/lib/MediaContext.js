@@ -96,8 +96,8 @@ export function MediaProvider({ children }) {
 }
 
 // `fallback` ({ imageUrl, videoUrl }) is shown when nothing is saved under the key: the links an
-// exercise carries from the Google Sheet sync (app/lib/programSheet.js). imageFromSheet /
-// videoFromSheet say a link came from there (so it's changed in the sheet, not removed here).
+// exercise carries from a CSV upload (app/lib/programUpload.js). imageFromUpload /
+// videoFromUpload say a link came from there (so it's changed in the file, not removed here).
 export function useMedia(key, fallback) {
   const ctx = useContext(MediaContext);
   const pilates = usePilatesStoreState();
@@ -120,8 +120,8 @@ export function useMedia(key, fallback) {
   return {
     imageUrl: entry?.imageUrl || fallback?.imageUrl || null,
     videoUrl: entry?.videoUrl || fallback?.videoUrl || null,
-    imageFromSheet: !entry?.imageUrl && Boolean(fallback?.imageUrl),
-    videoFromSheet: !entry?.videoUrl && Boolean(fallback?.videoUrl),
+    imageFromUpload: !entry?.imageUrl && Boolean(fallback?.imageUrl),
+    videoFromUpload: !entry?.videoUrl && Boolean(fallback?.videoUrl),
     setImage: (dataUrl) => ctx.setImage(key, dataUrl),
     removeImage: () => ctx.removeImage(key),
     setVideoUrl: (url) => ctx.setVideoUrl(key, url),

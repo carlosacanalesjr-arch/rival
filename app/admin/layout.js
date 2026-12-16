@@ -43,10 +43,10 @@ export default function AdminLayout({ children }) {
             Programs
           </Link>
           <Link
-            href="/admin/sheets"
-            className={`text-xs font-semibold ${pathname === "/admin/sheets" ? "text-foreground" : "text-muted hover:text-foreground"}`}
+            href="/admin/upload"
+            className={`text-xs font-semibold ${pathname === "/admin/upload" ? "text-foreground" : "text-muted hover:text-foreground"}`}
           >
-            Sheets
+            Upload
           </Link>
           <Link
             href="/admin/reports"

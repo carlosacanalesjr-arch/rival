@@ -17,19 +17,14 @@ export default function AdminProgramList() {
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-foreground">Programs</h1>
-          <p className="mt-1 text-sm text-muted-2">Pick a program to edit its exercises.</p>
+          <p className="mt-1 text-sm text-muted-2">Pick a program for quick edits, or upload a CSV to update many at once.</p>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-2">
-          <Link
-            href="/admin/sheets"
-            className="rounded-full bg-rival-red px-3.5 py-2 text-xs font-bold text-white hover:bg-red-600"
-          >
-            Sync from Google Sheets
-          </Link>
-          <Link href="/admin/import" className="text-xs font-semibold text-muted hover:text-foreground">
-            Import a file
-          </Link>
-        </div>
+        <Link
+          href="/admin/upload"
+          className="shrink-0 rounded-full bg-rival-red px-3.5 py-2 text-xs font-bold text-white hover:bg-red-600"
+        >
+          Upload workouts (CSV)
+        </Link>
       </div>
       <div className="mt-4 space-y-6">
         {Object.entries(byCategory).map(([category, list]) => (

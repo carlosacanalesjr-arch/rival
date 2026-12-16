@@ -81,8 +81,8 @@ function writeContent(nextContent) {
   listeners.forEach((listener) => listener());
 }
 
-// Drops this device's day-editor edits for the given programs, so the workouts just synced from
-// the Google Sheet show instead of older local edits. Returns how many days were cleared.
+// Drops this device's day-editor edits for the given programs, so the workouts just uploaded
+// show instead of older local edits. Returns how many days were cleared.
 export function clearLocalDayEdits(programIds) {
   const ids = new Set(programIds);
   const current = getSnapshot();

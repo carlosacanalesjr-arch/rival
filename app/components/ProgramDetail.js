@@ -60,7 +60,7 @@ const PHASE_META = [
   { number: 3, label: "Peak", summary: "Event-specific work, full simulations, and taper into peak readiness." },
 ];
 
-// Weeks synced from the Google Sheet can carry a month/phase ("Month 1", "Foundation",
+// Weeks from a CSV upload can carry a month/phase ("Month 1", "Foundation",
 // "Month 2 - Build"): then weeks are grouped by it, in order. Otherwise by thirds.
 function phaseLabel(text, index) {
   const label = String(text)
