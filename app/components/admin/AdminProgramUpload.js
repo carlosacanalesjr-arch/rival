@@ -1,17 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { authFetch } from "@/app/lib/authFetch";
 import { usePrograms } from "@/app/lib/ProgramsContext";
 import { clearLocalDayEdits } from "@/app/lib/ExerciseContentContext";
+import { MAX_CSV_BYTES } from "@/app/lib/programUpload";
 
-// Admin > Sheets: sync program workouts from the Google Sheet. "Read the sheet" shows what would
-// be added, changed or removed, and any errors by tab and row; nothing changes until Confirm.
-// Every confirmed sync is logged, and the latest one can be undone. Members' enrollment and
-// progress are never touched (app/lib/programSheet.js).
+// Admin > Upload: upload program workouts as a CSV file. Choosing a file shows what would be added,
+// changed or removed, and any errors by row; nothing changes until Confirm. Every confirmed upload
+// is logged, and the latest one can be undone. Members' enrollment and progress are never touched
+// (app/lib/programUpload.js). The per-program editor in Admin > Programs stays for one-off edits.
 
-const TEMPLATE_URL = "/templates/program-sheet-template.csv";
-const GUIDE_URL = "https://github.com/carlosacanalesjr-arch/rival/blob/main/docs/google-sheets-sync.md";
+const TEMPLATE_URL = "/templates/program-workouts-template.csv";
 
 const formatWhen = (iso) =>
   new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -30,92 +30,65 @@ function Card({ title, children, right }) {
   );
 }
 
-function StatusLine({ ok, children }) {
+function HowTo() {
+  const [open, setOpen] = useState(false);
   return (
-    <li className="flex items-start gap-2 text-xs">
-      <span className={`mt-0.5 h-2 w-2 shrink-0 rounded-full ${ok ? "bg-emerald-500" : "bg-amber-500"}`} aria-hidden />
-      <span className="text-foreground-secondary">{children}</span>
-    </li>
-  );
-}
-
-function SetupCard({ setup }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    navigator.clipboard?.writeText(setup.serviceAccountEmail).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
-  return (
-    <Card title="Setup">
-      <ul className="space-y-2">
-        <StatusLine ok={setup.keyStatus === "ok"}>
-          {setup.keyStatus === "ok"
-            ? "Service account key is set."
-            : setup.keyStatus === "missing"
-              ? "GOOGLE_SERVICE_ACCOUNT_KEY isn't set in Vercel yet."
-              : "GOOGLE_SERVICE_ACCOUNT_KEY isn't a valid JSON key. Paste the whole key file again."}
-        </StatusLine>
-        <StatusLine ok={setup.sheetIdStatus === "ok"}>
-          {setup.sheetIdStatus === "ok" ? (
-            <>
-              Sheet is set.{" "}
-              <a href={setup.sheetUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-rival-red">
-                Open sheet
-              </a>
-            </>
-          ) : setup.sheetIdStatus === "missing" ? (
-            "GOOGLE_PROGRAMS_SHEET_ID isn't set in Vercel yet."
-          ) : (
-            "GOOGLE_PROGRAMS_SHEET_ID should be the sheet's link or id."
-          )}
-        </StatusLine>
-      </ul>
-      {setup.serviceAccountEmail && (
-        <div className="mt-3 rounded-xl bg-background p-3">
-          <p className="text-[11px] text-muted-2">Share the sheet with this email as a Viewer:</p>
-          <div className="mt-1 flex items-center gap-2">
-            <code className="min-w-0 flex-1 break-all text-xs text-foreground">{setup.serviceAccountEmail}</code>
-            <button type="button" onClick={copy} className="shrink-0 text-xs font-bold text-rival-red">
-              {copied ? "Copied" : "Copy"}
-            </button>
-          </div>
-        </div>
+    <Card
+      title="How it works"
+      right={
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="text-xs font-semibold text-rival-red">
+          {open ? "Hide" : "Show"}
+        </button>
+      }
+    >
+      <a href={TEMPLATE_URL} download className="text-sm font-bold text-rival-red">
+        Download the template (CSV)
+      </a>
+      <p className="mt-1 text-[11px] text-muted-2">
+        Open it in Google Sheets, Excel or Numbers, edit, then save or download it as CSV. It holds the full HYROX Beginner program as an example.
+      </p>
+      {open && (
+        <ul className="mt-3 list-disc space-y-1.5 pl-4 text-xs text-foreground-secondary">
+          <li>One row per exercise. Any number of programs in one file.</li>
+          <li>
+            <b>Required:</b> program (its name or id, as in Admin &gt; Programs), week (1, 2, 3…), day (1–7) and exercise.
+          </li>
+          <li>
+            <b>level:</b> blank for HYROX and for workouts shared by every level. Fill it in (Beginner, Intermediate, Advanced; Test-Ready for Public Safety Prep) to give one level its own workouts. Required for Fire Department Prep.
+          </li>
+          <li>
+            <b>order</b> sets the exercise order within a day (blank keeps the file&apos;s order). <b>sets</b> is a whole number; reps, time/distance and rest are free text (8-10, 250m, 90 sec).
+          </li>
+          <li>
+            <b>todays_focus</b> (the day&apos;s title) and <b>equipment</b> (comma separated) go on the day&apos;s first row. <b>month/phase</b> (e.g. Month 1: Base) groups the weeks.
+          </li>
+          <li>
+            <b>video_url</b> and <b>image_url</b> must be full links (https://…).
+          </li>
+          <li>
+            Optional extra columns: <b>section</b> (warm-up, main or cooldown; blank is main) and <b>intensity</b>.
+          </li>
+          <li>
+            A program in the file gets exactly the weeks and days in the file: anything missing is shown as removed. Programs not in the file are left alone.
+          </li>
+          <li>Members keep their enrollment and every day they&apos;ve checked off. Keep a day&apos;s week and day numbers when you edit it.</li>
+          <li>Pilates classes are edited in Admin &gt; Pilates.</li>
+        </ul>
       )}
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
-        <a href={TEMPLATE_URL} download className="text-rival-red">
-          Download template (CSV)
-        </a>
-        <a href={GUIDE_URL} target="_blank" rel="noopener noreferrer" className="text-rival-red">
-          Setup guide
-        </a>
-      </div>
     </Card>
   );
 }
 
-function IssueList({ items, tone }) {
-  const byTab = new Map();
-  for (const it of items) {
-    if (!byTab.has(it.tab)) byTab.set(it.tab, []);
-    byTab.get(it.tab).push(it);
-  }
+function ErrorList({ items, tone }) {
   return (
-    <div className="space-y-3">
-      {[...byTab.entries()].map(([tab, list]) => (
-        <div key={tab}>
-          <p className="text-xs font-bold text-foreground">Tab “{tab}”</p>
-          <ul className="mt-1 space-y-1">
-            {list.map((it, i) => (
-              <li key={i} className={`text-xs ${tone}`}>
-                <span className="font-semibold">Row {it.row}:</span> {it.message}
-              </li>
-            ))}
-          </ul>
-        </div>
+    <ul className="space-y-1">
+      {items.map((it, i) => (
+        <li key={i} className={`text-xs ${tone}`}>
+          <span className="font-semibold">Row {it.row}</span>
+          {it.tab && it.tab !== "File" ? <span className="text-muted-2"> · {it.tab}</span> : null}: {it.message}
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 
@@ -200,29 +173,29 @@ function ChangeCard({ change }) {
   );
 }
 
+
 function Preview({ preview, onConfirm, busy }) {
   const totals = preview.changes.reduce(
     (t, c) => ({ added: t.added + c.counts.added, changed: t.changed + c.counts.changed, removed: t.removed + c.counts.removed }),
     { added: 0, changed: 0, removed: 0 }
   );
-  const blockedTabs = preview.tabs.filter((t) => t.status === "errors");
-  const skippedTabs = preview.tabs.filter((t) => t.status === "skipped");
+  const blocked = preview.programs.filter((t) => t.status === "errors" && t.programId);
   const canConfirm = preview.changes.length > 0 && preview.storage !== "unavailable";
 
   return (
     <div className="space-y-4">
-      <Card title={`Preview${preview.spreadsheetTitle ? ` · ${preview.spreadsheetTitle}` : ""}`}>
+      <Card title={`Preview${preview.fileName ? ` · ${preview.fileName}` : ""}`}>
         <p className="text-sm text-foreground">
           {preview.changes.length === 0
-            ? "Nothing to change: the app already matches the sheet."
+            ? "Nothing to change: the app already matches this file."
             : `${plural(preview.changes.length, "program")} will change: ${totals.added} days added, ${totals.changed} changed, ${totals.removed} removed.`}
         </p>
         <p className="mt-1 text-[11px] text-muted-2">
           Members keep their enrollment and every day they&apos;ve checked off. Nothing changes until you tap Confirm.
         </p>
-        {blockedTabs.length > 0 && (
+        {blocked.length > 0 && (
           <p className="mt-2 text-xs font-semibold text-rival-red">
-            {plural(blockedTabs.length, "tab")} with errors won&apos;t be synced until fixed: {blockedTabs.map((t) => `“${t.title}”`).join(", ")}.
+            Not uploaded until its errors are fixed: {blocked.map((t) => t.title).join(", ")}.
           </p>
         )}
         {preview.storage === "unavailable" && (
@@ -234,7 +207,7 @@ function Preview({ preview, onConfirm, busy }) {
 
       {preview.errors.length > 0 && (
         <Card title={`Errors (${preview.errors.length})`}>
-          <IssueList items={preview.errors} tone="text-rival-red" />
+          <ErrorList items={preview.errors} tone="text-rival-red" />
         </Card>
       )}
 
@@ -250,12 +223,12 @@ function Preview({ preview, onConfirm, busy }) {
 
       {preview.warnings.length > 0 && (
         <Card title={`Warnings (${preview.warnings.length})`}>
-          <p className="mb-2 text-[11px] text-muted-2">These don&apos;t stop the sync.</p>
-          <IssueList items={preview.warnings} tone="text-amber-500" />
+          <p className="mb-2 text-[11px] text-muted-2">These don&apos;t stop the upload.</p>
+          <ErrorList items={preview.warnings} tone="text-amber-500" />
         </Card>
       )}
 
-      {(preview.unchanged.length > 0 || preview.notInSheet.length > 0 || skippedTabs.length > 0) && (
+      {(preview.unchanged.length > 0 || preview.notInFile.length > 0) && (
         <Card title="Left as they are">
           <ul className="space-y-1 text-xs text-muted">
             {preview.unchanged.map((u) => (
@@ -264,15 +237,10 @@ function Preview({ preview, onConfirm, busy }) {
                 {levelText(u.levelKey)}: no changes
               </li>
             ))}
-            {preview.notInSheet.map((u) => (
+            {preview.notInFile.map((u) => (
               <li key={`n-${u.programId}|${u.levelKey}`}>
                 {u.programTitle}
-                {levelText(u.levelKey)}: not in the sheet any more, so it keeps its last synced workouts
-              </li>
-            ))}
-            {skippedTabs.map((t) => (
-              <li key={`s-${t.title}`}>
-                Tab “{t.title}”: skipped ({t.note})
+                {levelText(u.levelKey)}: not in this file, keeps its last uploaded workouts
               </li>
             ))}
           </ul>
@@ -297,13 +265,13 @@ function HistoryCard({ history, storage, onUndo, undoingId }) {
   const [armed, setArmed] = useState(null);
   const latestId = history.find((h) => !h.undone_at)?.id ?? null;
   return (
-    <Card title="Sync log">
+    <Card title="Upload log">
       {storage === "unavailable" ? (
         <p className="text-xs text-muted-2">The log starts once the program_sheet_sync migration is run in Supabase.</p>
       ) : storage === "error" ? (
         <p className="text-xs text-rival-red">Couldn&apos;t load the log.</p>
       ) : history.length === 0 ? (
-        <p className="text-xs text-muted-2">No syncs yet.</p>
+        <p className="text-xs text-muted-2">No uploads yet.</p>
       ) : (
         <ul className="space-y-3">
           {history.map((h) => {
@@ -314,9 +282,9 @@ function HistoryCard({ history, storage, onUndo, undoingId }) {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-foreground">{formatWhen(h.created_at)}</p>
-                    <p className="text-[11px] text-muted-2">
+                    <p className="break-all text-[11px] text-muted-2">
                       {h.created_by_email || "Admin"}
-                      {h.sheet_title ? ` · ${h.sheet_title}` : ""}
+                      {h.file_name ? ` · ${h.file_name}` : ""}
                     </p>
                   </div>
                   {h.undone_at ? (
@@ -365,21 +333,23 @@ function HistoryCard({ history, storage, onUndo, undoingId }) {
   );
 }
 
-export default function AdminSheetsSync() {
-  const { reloadSheetContent } = usePrograms();
-  const [status, setStatus] = useState({ loading: true, setup: null, storage: "ok", history: [], error: null });
+export default function AdminProgramUpload() {
+  const { reloadUploadedContent } = usePrograms();
+  const inputRef = useRef(null);
+  const [status, setStatus] = useState({ loading: true, storage: "ok", history: [], error: null });
+  const [file, setFile] = useState(null); // { name, csv }
   const [preview, setPreview] = useState(null);
-  const [reading, setReading] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [undoingId, setUndoingId] = useState(null);
   const [message, setMessage] = useState(null); // { tone: "error" | "ok", text }
 
   const loadStatus = useCallback(() => {
-    return authFetch("/api/admin/sheets-sync")
+    return authFetch("/api/admin/program-upload")
       .then((res) => res.json().then((body) => ({ res, body })))
       .then(({ res, body }) => {
         if (!res.ok) throw new Error(body.error || "Couldn't load");
-        setStatus({ loading: false, setup: body.setup, storage: body.storage, history: body.history, error: null });
+        setStatus({ loading: false, storage: body.storage, history: body.history, error: null });
       })
       .catch((err) => setStatus((s) => ({ ...s, loading: false, error: err.message })));
   }, []);
@@ -389,7 +359,7 @@ export default function AdminSheetsSync() {
   }, [loadStatus]);
 
   const post = async (payload) => {
-    const res = await authFetch("/api/admin/sheets-sync", {
+    const res = await authFetch("/api/admin/program-upload", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -398,41 +368,59 @@ export default function AdminSheetsSync() {
     return { res, body };
   };
 
-  const readSheet = async () => {
-    setReading(true);
+  const check = async (next) => {
+    setChecking(true);
     setMessage(null);
+    setPreview(null);
     try {
-      const { res, body } = await post({ action: "preview" });
-      if (!res.ok) {
-        setPreview(null);
-        setMessage({ tone: "error", text: body.error || "Couldn't read the sheet." });
-      } else setPreview(body);
+      const { res, body } = await post({ action: "preview", csv: next.csv, fileName: next.name });
+      if (!res.ok) setMessage({ tone: "error", text: body.error || "Couldn't check the file." });
+      else if (body.fileError) setMessage({ tone: "error", text: body.fileError });
+      else setPreview(body);
     } catch {
       setMessage({ tone: "error", text: "Couldn't reach the server. Check your connection." });
     }
-    setReading(false);
+    setChecking(false);
+  };
+
+  const onFile = async (e) => {
+    const picked = e.target.files?.[0];
+    e.target.value = ""; // so choosing the same file again (after editing it) works
+    if (!picked) return;
+    if (!/\.csv$/i.test(picked.name) && picked.type !== "text/csv") {
+      setMessage({ tone: "error", text: "Choose a .csv file. In Google Sheets: File > Download > CSV. In Excel or Numbers: Save as / Export > CSV." });
+      return;
+    }
+    if (picked.size > MAX_CSV_BYTES) {
+      setMessage({ tone: "error", text: "The file is too big (2 MB at most). Split it into a few files." });
+      return;
+    }
+    const next = { name: picked.name, csv: await picked.text() };
+    setFile(next);
+    check(next);
   };
 
   const confirm = async () => {
-    if (!preview?.planHash) return;
+    if (!preview?.planHash || !file) return;
     setConfirming(true);
     setMessage(null);
     try {
-      const { res, body } = await post({ action: "confirm", planHash: preview.planHash });
+      const { res, body } = await post({ action: "confirm", csv: file.csv, fileName: file.name, planHash: preview.planHash });
       if (!res.ok) {
         if (body.preview) setPreview(body.preview);
-        setMessage({ tone: "error", text: body.error || "Couldn't save the sync. Nothing was changed." });
+        setMessage({ tone: "error", text: body.error || "Couldn't save the upload. Nothing was changed." });
       } else {
         const cleared = clearLocalDayEdits(preview.changes.map((c) => c.programId));
         const t = body.summary?.totals || { added: 0, changed: 0, removed: 0 };
         setMessage({
           tone: "ok",
-          text: `Synced: ${t.added} days added, ${t.changed} changed, ${t.removed} removed.${
+          text: `Uploaded: ${t.added} days added, ${t.changed} changed, ${t.removed} removed.${
             cleared ? ` Cleared ${plural(cleared, "older day edit")} saved on this device.` : ""
           }`,
         });
         setPreview(null);
-        await Promise.all([reloadSheetContent(), loadStatus()]);
+        setFile(null);
+        await Promise.all([reloadUploadedContent(), loadStatus()]);
       }
     } catch {
       setMessage({ tone: "error", text: "Couldn't reach the server. Check your connection." });
@@ -445,11 +433,11 @@ export default function AdminSheetsSync() {
     setMessage(null);
     try {
       const { res, body } = await post({ action: "undo", syncId });
-      if (!res.ok) setMessage({ tone: "error", text: body.error || "Couldn't undo the sync." });
+      if (!res.ok) setMessage({ tone: "error", text: body.error || "Couldn't undo the upload." });
       else {
-        setMessage({ tone: "ok", text: "Undone: the workouts from before that sync are back." });
+        setMessage({ tone: "ok", text: "Undone: the workouts from before that upload are back." });
         setPreview(null);
-        await Promise.all([reloadSheetContent(), loadStatus()]);
+        await Promise.all([reloadUploadedContent(), loadStatus()]);
       }
     } catch {
       setMessage({ tone: "error", text: "Couldn't reach the server. Check your connection." });
@@ -457,33 +445,36 @@ export default function AdminSheetsSync() {
     setUndoingId(null);
   };
 
-  const ready = status.setup?.keyStatus === "ok" && status.setup?.sheetIdStatus === "ok";
-
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-extrabold text-foreground">Sync from Google Sheets</h1>
+        <h1 className="text-xl font-extrabold text-foreground">Upload workouts (CSV)</h1>
         <p className="mt-1 text-sm text-muted-2">
-          Update program workouts from your sheet. You&apos;ll see every change first, and nothing changes until you confirm.
+          Update program workouts from a CSV file. You&apos;ll see every change first, and nothing changes until you confirm.
         </p>
       </div>
 
-      {status.loading ? (
-        <p className="text-sm text-muted-2">Loading…</p>
-      ) : status.error ? (
-        <p className="text-sm text-rival-red">Couldn&apos;t load: {status.error}</p>
-      ) : (
-        <SetupCard setup={status.setup} />
-      )}
+      <HowTo />
 
+      <input ref={inputRef} type="file" accept=".csv,text/csv" className="hidden" onChange={onFile} aria-label="CSV file" />
       <button
         type="button"
-        onClick={readSheet}
-        disabled={reading || confirming || !ready}
+        onClick={() => inputRef.current?.click()}
+        disabled={checking || confirming}
         className="min-h-12 w-full rounded-full border border-rival-red px-4 text-sm font-bold text-rival-red disabled:opacity-50"
       >
-        {reading ? "Reading the sheet…" : preview ? "Read the sheet again" : "Read the sheet"}
+        {checking ? "Checking the file…" : file ? "Choose another file" : "Choose a CSV file"}
       </button>
+      {file && preview && (
+        <button
+          type="button"
+          onClick={() => check(file)}
+          disabled={checking || confirming}
+          className="-mt-2 w-full text-center text-xs font-semibold text-muted hover:text-foreground"
+        >
+          Check {file.name} again
+        </button>
+      )}
 
       {message && (
         <p
@@ -496,7 +487,11 @@ export default function AdminSheetsSync() {
 
       {preview && <Preview preview={preview} onConfirm={confirm} busy={confirming} />}
 
-      {!status.loading && !status.error && (
+      {status.loading ? (
+        <p className="text-sm text-muted-2">Loading…</p>
+      ) : status.error ? (
+        <p className="text-sm text-rival-red">Couldn&apos;t load the upload log: {status.error}</p>
+      ) : (
         <HistoryCard history={status.history} storage={status.storage} onUndo={undo} undoingId={undoingId} />
       )}
     </div>

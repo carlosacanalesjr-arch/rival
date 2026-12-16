@@ -25,7 +25,7 @@ export function formatPrescription(item) {
   return parts.join(" · ");
 }
 
-// A day's equipment list (from the Google Sheet sync), e.g. "Equipment: Sled, Rower".
+// A day's equipment list (from a CSV upload), e.g. "Equipment: Sled, Rower".
 export function DayEquipment({ equipment }) {
   if (!Array.isArray(equipment) || equipment.length === 0) return null;
   return <p className="mt-1 text-[11px] text-muted-2">Equipment: {equipment.join(", ")}</p>;
@@ -88,7 +88,7 @@ export function ExerciseGroup({ title, items, keyPrefix, completed, onToggle, on
               )}
               <ImageSlot
                 mediaKey={`exercise:${keyPrefix}:${sectionSlug}:${i}`}
-                sheetImageUrl={item.imageUrl}
+                uploadedImageUrl={item.imageUrl}
                 alt={item.name}
                 compact
                 showLabel={false}
@@ -100,7 +100,7 @@ export function ExerciseGroup({ title, items, keyPrefix, completed, onToggle, on
                   <span className="shrink-0 text-[11px] text-muted-2">{formatPrescription(item)}</span>
                 </div>
                 {item.notes && <p className="mt-0.5 text-[11px] text-muted-2">{item.notes}</p>}
-                <VideoLinkField mediaKey={`exercise:${keyPrefix}:${sectionSlug}:${i}`} sheetVideoUrl={item.videoUrl} />
+                <VideoLinkField mediaKey={`exercise:${keyPrefix}:${sectionSlug}:${i}`} uploadedVideoUrl={item.videoUrl} />
                 {canSwap && (
                   <button
                     type="button"

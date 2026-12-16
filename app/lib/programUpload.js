@@ -4,17 +4,17 @@ import {
   programs as builtInPrograms,
 } from "@/app/lib/programsData";
 
-// Program workouts from the Google Sheet (Admin > Sheets), shared by the server (reading the sheet,
-// working out what would change) and the app (showing synced workouts to members).
+// Program workouts uploaded as a CSV file (Admin > Upload), shared by the server (reading the
+// file, working out what would change) and the app (showing uploaded workouts to members).
 //
-// Sheet layout: one tab per program, a header row, then one row per exercise. The template is
-// data/program-sheet-template.csv and the instructions are docs/google-sheets-sync.md.
+// File layout: a header row, then one row per exercise; any number of programs in one file. The
+// template is public/templates/program-workouts-template.csv (downloadable from Admin > Upload).
 //
-// What a sync stores: one entry per program, or per program and level for programs with level-
+// What an upload stores: one entry per program, or per program and level for programs with level-
 // specific workouts. Each holds the program's weeks: { week, title, focus?, phase?, days: [{ day,
 // label?, equipment?, warmup, exercises, cooldown }] }, the same shape as the built-in programs in
 // programsData.js, plus videoUrl/imageUrl on exercises. Members' enrollment and progress are saved
-// separately (program_enrollments, keyed by program id, week and day number), and a sync never
+// separately (program_enrollments, keyed by program id, week and day number), and an upload never
 // touches them.
 
 export const FLAT_LEVEL = "flat";
@@ -23,7 +23,7 @@ const SECTION_TITLES = { warmup: "Warm-Up", exercises: "Exercises", cooldown: "C
 
 // Columns, in template order. `aliases` are other headings accepted for the same column
 // (compared lower case, letters and digits only).
-export const SHEET_COLUMNS = [
+export const UPLOAD_COLUMNS = [
   { key: "program", heading: "program", required: true, aliases: ["programid", "programname"] },
   { key: "level", heading: "level", aliases: [] },
   { key: "phase", heading: "month/phase", aliases: ["month", "phase", "monthphase"] },
@@ -49,13 +49,13 @@ const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
 const HEADER_LOOKUP = new Map();
-for (const col of SHEET_COLUMNS) {
+for (const col of UPLOAD_COLUMNS) {
   HEADER_LOOKUP.set(norm(col.heading), col.key);
   for (const alias of col.aliases) HEADER_LOOKUP.set(alias, col.key);
 }
 
-// Programs a sheet can fill: everything but Pilates, which has its own editor.
-export function syncablePrograms(list = builtInPrograms) {
+// Programs an upload can fill: everything but Pilates, which has its own editor.
+export function uploadablePrograms(list = builtInPrograms) {
   return list.filter((p) => p.kind !== "pilates");
 }
 
@@ -115,15 +115,16 @@ function builtInWeeks(program, levelKey) {
   return program.weeks || program.levels?.[Object.keys(program.levels)[0]]?.weeks || [];
 }
 
-// Reads every tab. `tabs` is [{ title, rows }] with rows as arrays of cell text (the header row
-// first). Returns:
+// Reads groups of rows, one group per program (see parseProgramCsv). `tabs` is [{ title, rows }]
+// with rows as arrays of cell text, the header row first; a row's number is its index + 1, so blank
+// placeholder rows keep the file's own row numbers. Returns:
 //   entries   Map "<programId>|<levelKey>" -> { programId, levelKey, tab, content: { weeks } }
-//             (only from tabs without errors)
-//   errors    [{ tab, row, message }]   a tab with any error isn't synced
-//   warnings  [{ tab, row, message }]   synced anyway
+//             (only from programs without errors)
+//   errors    [{ tab, row, message }]   a program with any error isn't uploaded
+//   warnings  [{ tab, row, message }]   uploaded anyway
 //   tabs      [{ title, status: "ok" | "errors" | "skipped", programId?, programTitle?, rows, note? }]
-export function parseSheetTabs(tabs, programList = builtInPrograms) {
-  const list = syncablePrograms(programList);
+function parseGroups(tabs, programList = builtInPrograms) {
+  const list = uploadablePrograms(programList);
   const errors = [];
   const warnings = [];
   const tabSummaries = [];
@@ -149,8 +150,8 @@ export function parseSheetTabs(tabs, programList = builtInPrograms) {
       if (key && colIndex[key] === undefined) colIndex[key] = i;
       else if (clean(cell) && !key) unknown.push(clean(cell));
     });
-    const missing = SHEET_COLUMNS.filter((c) => c.required && colIndex[c.key] === undefined).map((c) => c.heading);
-    if (missing.length === SHEET_COLUMNS.filter((c) => c.required).length) {
+    const missing = UPLOAD_COLUMNS.filter((c) => c.required && colIndex[c.key] === undefined).map((c) => c.heading);
+    if (missing.length === UPLOAD_COLUMNS.filter((c) => c.required).length) {
       // Doesn't look like a program tab at all (notes, instructions…): leave it out quietly.
       tabSummaries.push({ title, status: "skipped", rows: 0, note: "No program/week/day/exercise columns, so not a program tab" });
       continue;
@@ -169,7 +170,7 @@ export function parseSheetTabs(tabs, programList = builtInPrograms) {
     const parsedRows = [];
     for (let i = headerIndex + 1; i < rows.length; i++) {
       const r = rows[i];
-      const rowNumber = i + 1; // as the sheet numbers it
+      const rowNumber = i + 1; // as a spreadsheet app numbers it
       if (!r || !r.some((c) => clean(c))) continue;
 
       const rowProgram = cell(r, "program");
@@ -184,12 +185,12 @@ export function parseSheetTabs(tabs, programList = builtInPrograms) {
         continue;
       }
       if (match.kind === "pilates") {
-        err(rowNumber, "Pilates classes are edited in Admin > Pilates, not from the sheet");
+        err(rowNumber, "Pilates classes are edited in Admin > Pilates, not from the upload");
         continue;
       }
       if (!program) program = match;
       else if (program.id !== match.id) {
-        err(rowNumber, `This tab is for ${program.title}; "${rowProgram}" belongs in its own tab`);
+        err(rowNumber, `Expected ${program.title} here, not "${rowProgram}"`);
         continue;
       }
 
@@ -270,7 +271,7 @@ export function parseSheetTabs(tabs, programList = builtInPrograms) {
     }
 
     if (program && programTab.has(program.id)) {
-      err(headerIndex + 1, `${program.title} is also in tab "${programTab.get(program.id)}". Keep each program in one tab.`);
+      err(headerIndex + 1, `${program.title} appears twice in the file`);
     } else if (program) {
       programTab.set(program.id, title);
     }
@@ -312,6 +313,102 @@ export function parseSheetTabs(tabs, programList = builtInPrograms) {
   }
 
   return { entries, errors, warnings, tabs: tabSummaries };
+}
+
+// ---- CSV ---------------------------------------------------------------------------------------
+
+export const MAX_CSV_BYTES = 2 * 1024 * 1024;
+
+// CSV text -> rows of cell text. Handles quoted cells (with commas, quotes and line breaks inside),
+// Windows line endings, a byte-order mark, and semicolon-separated files (some Excel locales).
+export function parseCsv(text) {
+  const src = String(text || "").replace(/^\uFEFF/, "");
+  const firstLine = src.slice(0, src.search(/\r?\n|$/));
+  const sep = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ";" : ",";
+  const rows = [];
+  let row = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '"' && src[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cur += c;
+    } else if (c === '"' && cur === "") quoted = true;
+    else if (c === sep) {
+      row.push(cur);
+      cur = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && src[i + 1] === "\n") i++;
+      row.push(cur);
+      rows.push(row);
+      row = [];
+      cur = "";
+    } else cur += c;
+  }
+  if (cur !== "" || row.length) {
+    row.push(cur);
+    rows.push(row);
+  }
+  return rows;
+}
+
+// A whole uploaded file. Rows are grouped by program (any number of programs, in any order), and
+// each program is checked on its own: one with errors is left out, the others can still be
+// uploaded. Row numbers in errors are the file's own (the header is row 1), as a spreadsheet app
+// shows them. Returns what parseGroups returns, plus `fileError` when the file can't be used at all.
+export function parseProgramCsv(text, programList = builtInPrograms) {
+  const empty = { entries: new Map(), errors: [], warnings: [], tabs: [] };
+  const rows = parseCsv(text);
+  const headerIndex = rows.findIndex((r) => r.some((c) => clean(c)));
+  if (headerIndex === -1) return { ...empty, fileError: "The file is empty." };
+  const header = rows[headerIndex];
+  const colIndex = {};
+  header.forEach((cell, i) => {
+    const key = HEADER_LOOKUP.get(norm(cell));
+    if (key && colIndex[key] === undefined) colIndex[key] = i;
+  });
+  const missing = UPLOAD_COLUMNS.filter((c) => c.required && colIndex[c.key] === undefined).map((c) => c.heading);
+  if (missing.length) {
+    return {
+      ...empty,
+      fileError: `Row ${headerIndex + 1} should be the column headings. Missing: ${missing.join(", ")}. Start from the template.`,
+    };
+  }
+
+  // Group rows by program (resolved, so "5K" and "p8" land together), keeping row numbers.
+  const groups = new Map();
+  for (let i = headerIndex + 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r.some((c) => clean(c))) continue;
+    const raw = clean(r[colIndex.program]);
+    const match = findProgram(raw, programList);
+    const key = match ? `id:${match.id}` : `raw:${norm(raw)}`;
+    if (!groups.has(key)) groups.set(key, { title: match?.title || raw || "(no program)", indices: [] });
+    groups.get(key).indices.push(i);
+  }
+  const tabs = [...groups.values()].map((g) => {
+    const sparse = Array.from({ length: rows.length }, () => []);
+    sparse[headerIndex] = header;
+    for (const i of g.indices) sparse[i] = rows[i];
+    return { title: g.title, rows: sparse };
+  });
+  const parsed = parseGroups(tabs, programList);
+  // The "Column not used" warning is about the file, so give it once, not once per program.
+  const seen = new Set();
+  parsed.warnings = parsed.warnings.filter((w) => {
+    if (!w.message.startsWith("Column")) return true;
+    if (seen.has(w.message)) return false;
+    seen.add(w.message);
+    w.tab = "File";
+    return true;
+  });
+  parsed.errors.sort((a, b) => a.row - b.row);
+  if (!tabs.length) return { ...parsed, fileError: "The file has headings but no exercise rows." };
+  return parsed;
 }
 
 // Rows of one program -> Map levelKey -> { weeks }.
@@ -402,7 +499,7 @@ function normDay(day) {
 }
 
 // JSON with object keys sorted, so content read back from the database (jsonb reorders keys)
-// compares equal to the same content built from the sheet.
+// compares equal to the same content built from the file.
 export function stableJson(value) {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value && typeof value === "object") {
@@ -499,22 +596,22 @@ export function diffWeeks(beforeWeeks, afterWeeks) {
 
 const countItems = (d) => SECTIONS.reduce((n, s) => n + d[s].length, 0);
 
-// The workouts members currently see for a program and level: the last sync's, or the built-in
+// The workouts members currently see for a program and level: the last upload's, or the built-in
 // ones. `synced` is Map "<programId>|<levelKey>" -> content.
 export function currentWeeks(program, levelKey, synced) {
   const own = synced.get(`${program.id}|${levelKey}`);
   if (own) return own.weeks || [];
   if (levelKey === FLAT_LEVEL) return builtInWeeks(program, FLAT_LEVEL);
   if (program.levels) return program.levels[levelKey]?.weeks || [];
-  // A level of a program whose levels share one set of workouts until the sheet splits them.
+  // A level of a program whose levels share one set of workouts until an upload splits them.
   return synced.get(`${program.id}|${FLAT_LEVEL}`)?.weeks || program.weeks || [];
 }
 
-// The full plan for a sync: what each program/level in the sheet would change.
+// The full plan for an upload: what each program/level in the file would change.
 //   synced   Map "<programId>|<levelKey>" -> content, from program_sheet_content
 // Returns { changes: [{ programId, levelKey, programTitle, before, after, diff, counts }], unchanged: [...],
-//           notInSheet: [{ programId, levelKey, programTitle }] }
-export function planSync(parsed, synced, programList = builtInPrograms) {
+//           notInFile: [{ programId, levelKey, programTitle }] }
+export function planUpload(parsed, synced, programList = builtInPrograms) {
   const byId = new Map(programList.map((p) => [p.id, p]));
   const changes = [];
   const unchanged = [];
@@ -529,7 +626,7 @@ export function planSync(parsed, synced, programList = builtInPrograms) {
       tab: entry.tab,
     };
     if (!diff.days.length && !diff.weeksAdded.length && !diff.weeksRemoved.length && !diff.phaseChanges.length) {
-      // Same workouts. If the sheet matches the built-in ones exactly, nothing needs storing.
+      // Same workouts. If the file matches the built-in ones exactly, nothing needs storing.
       const own = synced.get(`${program.id}|${entry.levelKey}`) || null;
       if (own && !same(own, entry.content)) {
         changes.push({ ...base, before: own, after: entry.content, diff, counts: { added: 0, changed: 0, removed: 0 } });
@@ -552,16 +649,16 @@ export function planSync(parsed, synced, programList = builtInPrograms) {
       ...(afterMax < beforeMax ? { shorter: { from: beforeMax, to: afterMax } } : {}),
     });
   }
-  const notInSheet = [];
+  const notInFile = [];
   for (const key of synced.keys()) {
     if (parsed.entries.has(key)) continue;
     const [programId, levelKey] = key.split("|");
-    notInSheet.push({ programId, levelKey, programTitle: byId.get(programId)?.title || programId });
+    notInFile.push({ programId, levelKey, programTitle: byId.get(programId)?.title || programId });
   }
-  return { changes, unchanged, notInSheet };
+  return { changes, unchanged, notInFile };
 }
 
-// A short record of a sync for the log.
+// A short record of an upload for the log.
 export function summarizePlan(plan) {
   const totals = { added: 0, changed: 0, removed: 0 };
   const programs = plan.changes.map((c) => {
@@ -579,14 +676,14 @@ export function summarizePlan(plan) {
   return { totals, programs };
 }
 
-// ---- Showing synced workouts in the app --------------------------------------------------------
+// ---- Showing uploaded workouts in the app --------------------------------------------------------
 
-// The program as members see it once synced content is applied. Only `weeks`, `levels` and
+// The program as members see it once uploaded content is applied. Only `weeks`, `levels` and
 // `duration` change; enrollment and progress fields are left exactly as they are.
 //   rows  [{ program_id, level_key, content }]
-export function withSheetContent(program, rows, original = builtInPrograms.find((p) => p.id === program.id)) {
+export function withUploadedContent(program, rows, original = builtInPrograms.find((p) => p.id === program.id)) {
   if (!original || program.kind === "pilates") return program;
-  // Start from the built-in workouts, so a sync that was undone stops showing.
+  // Start from the built-in workouts, so an upload that was undone stops showing.
   const next = { ...program, weeks: original.weeks, levels: original.levels, duration: original.duration };
   const mine = rows.filter((r) => r.program_id === program.id && r.content?.weeks);
   if (!mine.length) return next;
