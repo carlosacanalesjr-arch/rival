@@ -32,6 +32,7 @@ from (values
   (22, '20261227000000_image_crops.sql',                exists (select 1 from information_schema.columns
                                                          where table_schema = 'public' and table_name = 'shop_products' and column_name = 'image_crop')),
   (23, '20261228000000_points_updates.sql',             exists (select 1 from information_schema.columns
-                                                         where table_schema = 'public' and table_name = 'notification_preferences' and column_name = 'points_updates'))
+                                                         where table_schema = 'public' and table_name = 'notification_preferences' and column_name = 'points_updates')),
+  (24, '20261229000000_lift_analyses.sql',              to_regclass('public.lift_analyses') is not null)
 ) as m(n, migration, applied)
 order by n;
