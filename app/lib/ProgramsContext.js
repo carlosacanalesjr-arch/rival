@@ -104,10 +104,15 @@ export function ProgramsProvider({ children }) {
     apply(programsRef.current.map((p) => withUploadedContent(p, rows)));
   }, [apply]);
 
+  // True once the first load of uploaded workouts has finished (found or not), so the admin
+  // editor never edits the built-in workouts by mistake while saved ones are still loading.
+  const [contentReady, setContentReady] = useState(false);
   useEffect(() => {
     let cancelled = false;
     loadUploadedContent().then((rows) => {
-      if (!cancelled && rows?.length) apply(programsRef.current.map((p) => withUploadedContent(p, rows)));
+      if (cancelled) return;
+      if (rows?.length) apply(programsRef.current.map((p) => withUploadedContent(p, rows)));
+      setContentReady(true);
     });
     return () => {
       cancelled = true;
@@ -288,6 +293,7 @@ export function ProgramsProvider({ children }) {
         createProgram,
         overwriteProgramWeeks,
         reloadUploadedContent,
+        contentReady,
       }}
     >
       {children}

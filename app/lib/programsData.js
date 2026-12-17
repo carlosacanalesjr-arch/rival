@@ -2409,23 +2409,127 @@ export function getProgram(id) {
   return programs.find((p) => p.id === id);
 }
 
-// Resolves the week list to actually render for a program. Most categories still just
-// have a flat `weeks` array shared across every level. Programs that need level-specific
-// content (e.g. Fire Department Prep) instead have a `levels` map — this picks the weeks
-// for whichever level the athlete is enrolled at, falling back to the first defined level
-// before they've chosen one (so the Browse-tab preview isn't empty).
-export function getActiveWeeks(program) {
-  if (!program.levels) return program.weeks || [];
-  const level = program.enrolledLevel || Object.keys(program.levels)[0];
-  return program.levels[level]?.weeks || [];
+// ---- Levels and agency focus -------------------------------------------------------------------
+//
+// Where a program's workouts are kept ("level keys", the same in Admin > Programs and the CSV
+// upload):
+//   "flat"               the workouts every level shares (or a single-level program's workouts,
+//                        e.g. HYROX Beginner)
+//   "Intermediate"       one level's own workouts (programs with a level selector)
+//   "Beginner~Police"    one level's workouts for one agency focus (Law Enforcement Prep)
+// A level without its own workouts uses the shared ones; a level + focus without its own uses
+// that level's.
+export const FLAT_LEVEL_KEY = "flat";
+export const FOCUS_SEPARATOR = "~";
+
+export function levelKeyFor(level, focus) {
+  if (!level) return FLAT_LEVEL_KEY;
+  return focus ? `${level}${FOCUS_SEPARATOR}${focus}` : level;
 }
 
-// Same shape as getActiveWeeks, but for an explicit level rather than the athlete's own
-// enrolledLevel — used by the admin editor, which resolves the level from its route
-// instead of from an enrollment. Read-only; doesn't touch `programs` or any seed data.
-export function getWeeksForLevel(program, levelKey) {
+export function parseLevelKey(key) {
+  if (!key || key === FLAT_LEVEL_KEY) return { level: null, focus: null };
+  const [level, focus] = String(key).split(FOCUS_SEPARATOR);
+  return { level, focus: focus || null };
+}
+
+// The key a level + focus falls back to when it has no workouts of its own.
+export function parentLevelKey(key) {
+  const { level, focus } = parseLevelKey(key);
+  if (focus) return level;
+  return level ? FLAT_LEVEL_KEY : null;
+}
+
+// How a program's workouts split by level:
+//   mode "leveled"  every level has its own workouts (Fire Department Prep)
+//        "optional" a level selector; levels share workouts until one gets its own
+//        "fixed"    one level per program record (HYROX Beginner / Intermediate / Advanced)
+// Always from the built-in program (uploads add `levels` to the live copy).
+export function levelSetup(programOrId) {
+  const id = typeof programOrId === "string" ? programOrId : programOrId?.id;
+  const program = programs.find((p) => p.id === id);
+  if (!program || program.kind === "pilates") return null;
+  const focusOptions = program.focusOptions || null;
+  if (program.levels) return { mode: "leveled", levels: Object.keys(program.levels), focusOptions };
+  if (categoriesWithLevelSelector.includes(program.category)) {
+    return { mode: "optional", levels: getLevelOrder(program.category), focusOptions };
+  }
+  return { mode: "fixed", levels: program.difficulty ? [program.difficulty] : [], focusOptions };
+}
+
+// Every key the admin can edit for a program, in display order.
+export function editableLevelKeys(programOrId) {
+  const setup = levelSetup(programOrId);
+  if (!setup) return [];
+  if (setup.mode === "fixed") return [FLAT_LEVEL_KEY];
+  const keys = setup.mode === "optional" ? [FLAT_LEVEL_KEY] : [];
+  for (const level of setup.levels) {
+    keys.push(level);
+    for (const focus of setup.focusOptions || []) keys.push(levelKeyFor(level, focus));
+  }
+  return keys;
+}
+
+// "All levels (shared)", "Intermediate", "Beginner · Police", or a single-level program's level.
+export function levelKeyLabel(programOrId, key) {
+  const setup = levelSetup(programOrId);
+  if (!key || key === FLAT_LEVEL_KEY) {
+    if (setup?.mode === "fixed") return setup.levels[0] || "All workouts";
+    return "All levels (shared)";
+  }
+  const { level, focus } = parseLevelKey(key);
+  return focus ? `${level} · ${focus}` : level;
+}
+
+// Whether this live program has workouts of its own for a key (built-in or uploaded/edited).
+function hasOwnWorkouts(program, key) {
+  if (key === FLAT_LEVEL_KEY) return true;
+  const { level, focus } = parseLevelKey(key);
+  if (focus) return Boolean(program.focusWeeks?.[key]);
+  if (levelSetup(program)?.mode === "leveled") return true;
+  return Boolean(program.ownLevels?.includes(level));
+}
+
+// The key whose workouts actually show for `key` (itself, or the level / shared ones it falls back
+// to). Exercise videos and images are attached to this key, so the admin and members agree.
+export function contentSourceKey(program, key) {
+  let k = key || FLAT_LEVEL_KEY;
+  while (k && !hasOwnWorkouts(program, k)) k = parentLevelKey(k);
+  return k || FLAT_LEVEL_KEY;
+}
+
+// The member's own level key (level + agency focus).
+export function memberLevelKey(program) {
+  const setup = levelSetup(program);
+  if (!setup || setup.mode === "fixed") return FLAT_LEVEL_KEY;
+  const level = program.enrolledLevel || (program.levels ? Object.keys(program.levels)[0] : setup.levels[0]);
+  return levelKeyFor(level, program.enrolledFocus);
+}
+
+// Resolves the week list to actually render for a program: the member's own level (and agency
+// focus, when that level + focus has its own workouts). Before they've picked a level, the first
+// level shows (so the Browse-tab preview isn't empty). Members only ever see this one level.
+export function getActiveWeeks(program) {
+  const level = program.enrolledLevel || (program.levels ? Object.keys(program.levels)[0] : null);
+  if (level && program.enrolledFocus) {
+    const own = program.focusWeeks?.[levelKeyFor(level, program.enrolledFocus)];
+    if (own) return own;
+  }
   if (!program.levels) return program.weeks || [];
-  return program.levels[levelKey]?.weeks || program.levels[Object.keys(program.levels)[0]]?.weeks || [];
+  return program.levels[level]?.weeks || program.weeks || [];
+}
+
+// Same as getActiveWeeks, but for an explicit level key rather than the member's own level and
+// focus: used by the admin editor, which resolves the key from its route. Falls back the way
+// members do (level + focus → level → shared). Read-only.
+export function getWeeksForLevel(program, levelKey) {
+  const { level, focus } = parseLevelKey(levelKey);
+  if (focus) {
+    const own = program.focusWeeks?.[levelKey];
+    if (own) return own;
+  }
+  if (!level || !program.levels) return program.weeks || [];
+  return program.levels[level]?.weeks || program.weeks || program.levels[Object.keys(program.levels)[0]]?.weeks || [];
 }
 
 // program.sessionsPerWeek is a display string like "4-5 sessions/week" — pull the lower

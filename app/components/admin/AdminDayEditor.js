@@ -1,14 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { usePrograms } from "@/app/lib/ProgramsContext";
-import { getWeeksForLevel } from "@/app/lib/programsData";
-import { useDayContent } from "@/app/lib/ExerciseContentContext";
+import { editableLevelKeys, getWeeksForLevel, levelKeyLabel } from "@/app/lib/programsData";
+import { useLegacyDayEdit } from "@/app/lib/ExerciseContentContext";
 import { formatPrescription, getSectionSlug } from "@/app/components/ExerciseBreakdown";
 import VideoLinkField from "@/app/components/VideoLinkField";
 import ExerciseRowForm from "@/app/components/admin/ExerciseRowForm";
-import { BackIcon } from "@/app/components/admin/AdminIcons";
+import AdminEditorBar, { decodeLevelKey, useLevelStatus, useProgramEdit } from "@/app/components/admin/AdminEditorBar";
 
 export const SECTIONS = [
   { key: "warmup", title: "Warm-Up" },
@@ -42,10 +41,14 @@ export function DayLabelField({ label, onSave, title = "Day label", placeholder 
   );
 }
 
+// `mediaKeyPrefix`: the Pilates editor's video links (stored by key). Without it (program days),
+// the video link is part of the exercise itself (`showVideo`).
 export function ExerciseSectionEditor({
   title,
   items,
   mediaKeyPrefix,
+  showVideo = false,
+  disabled = false,
   editingIndex,
   onStartEdit,
   onCancelEdit,
@@ -60,7 +63,7 @@ export function ExerciseSectionEditor({
       <div className="mt-2 space-y-2">
         {(items || []).map((item, i) =>
           editingIndex === i ? (
-            <ExerciseRowForm key={i} item={item} onSave={(next) => onEdit(i, next)} onCancel={onCancelEdit} />
+            <ExerciseRowForm key={i} item={item} onSave={(next) => onEdit(i, next)} onCancel={onCancelEdit} showVideo={showVideo} />
           ) : (
             <div
               key={i}
@@ -70,11 +73,18 @@ export function ExerciseSectionEditor({
                 <p className="truncate text-sm font-semibold text-foreground">{item.name}</p>
                 <p className="text-[11px] text-muted-2">{formatPrescription(item)}</p>
                 {item.notes && <p className="mt-0.5 text-[11px] text-muted-2">{item.notes}</p>}
-                <VideoLinkField mediaKey={`exercise:${mediaKeyPrefix}:${sectionSlug}:${i}`} />
+                {mediaKeyPrefix ? (
+                  <VideoLinkField mediaKey={`exercise:${mediaKeyPrefix}:${sectionSlug}:${i}`} />
+                ) : item.videoUrl ? (
+                  <a href={item.videoUrl} target="_blank" rel="noreferrer" className="mt-0.5 block truncate text-[11px] font-semibold text-rival-red">
+                    ▶ {item.videoUrl}
+                  </a>
+                ) : null}
               </div>
               <div className="flex shrink-0 gap-3">
                 <button
                   type="button"
+                  disabled={disabled}
                   onClick={() => onStartEdit(i)}
                   className="text-[11px] font-semibold text-rival-red"
                 >
@@ -82,6 +92,7 @@ export function ExerciseSectionEditor({
                 </button>
                 <button
                   type="button"
+                  disabled={disabled}
                   onClick={() => {
                     if (window.confirm(`Remove "${item.name}"?`)) onRemove(i);
                   }}
@@ -94,10 +105,11 @@ export function ExerciseSectionEditor({
           )
         )}
         {editingIndex === "new" ? (
-          <ExerciseRowForm item={null} onSave={(next) => onAdd(next)} onCancel={onCancelEdit} />
+          <ExerciseRowForm item={null} onSave={(next) => onAdd(next)} onCancel={onCancelEdit} showVideo={showVideo} />
         ) : (
           <button
             type="button"
+            disabled={disabled}
             onClick={() => onStartEdit("new")}
             className="w-full rounded-xl border border-dashed border-border-subtle p-3 text-xs font-semibold text-muted-2 transition hover:border-border-strong hover:text-foreground-secondary"
           >
@@ -109,50 +121,115 @@ export function ExerciseSectionEditor({
   );
 }
 
-export default function AdminDayEditor({ programId, levelKey, week, day }) {
-  const router = useRouter();
-  const { programs } = usePrograms();
-  const program = programs.find((p) => p.id === programId);
-  const weeks = program ? getWeeksForLevel(program, levelKey) : [];
-  const weekData = weeks.find((w) => w.week === week);
-  const baseDay = weekData?.days?.find((d) => d.day === day);
+const emptyDay = (day) => ({ day, warmup: [], exercises: [], cooldown: [] });
 
+// The old editor saved on this device only: offer to publish or discard it.
+function LegacyEdit({ edit, onPublish, onDiscard, busy }) {
+  if (!edit) return null;
+  return (
+    <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground-secondary">
+      <p className="font-bold text-foreground">This device has an older edit of this day that members never saw</p>
+      <p className="mt-1">
+        The previous editor saved changes in this browser only. Publish it to make it this level&apos;s workout for members,
+        or discard it.
+      </p>
+      <div className="mt-2 flex gap-3">
+        <button type="button" disabled={busy} onClick={onPublish} className="font-bold text-rival-red disabled:opacity-50">
+          Publish it
+        </button>
+        <button type="button" disabled={busy} onClick={onDiscard} className="font-semibold text-muted hover:text-foreground">
+          Discard
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Admin > Programs > program > level > week > day. Every change is saved for members right away,
+// for this level only.
+export default function AdminDayEditor({ programId, levelKey: rawKey, week, day }) {
+  const levelKey = decodeLevelKey(rawKey);
+  const { programs, contentReady } = usePrograms();
+  const program = programs.find((p) => p.id === programId);
+  const { status, reload } = useLevelStatus(programId);
+  const { send, busy } = useProgramEdit(reload);
+  const legacy = useLegacyDayEdit(programId, levelKey, week, day);
   // editing: { [section]: index | "new" | undefined } — which row (if any) is open for edit
   const [editing, setEditing] = useState({});
+  const [pending, setPending] = useState(null); // the day as just saved, until the reload shows it
+  const [error, setError] = useState(null);
 
-  const { content, isOverridden, setDay, resetDay, addExercise, updateExercise, removeExercise } = useDayContent(
-    program,
-    week,
-    day,
-    baseDay,
-    levelKey
-  );
-
-  if (!program || !weekData) {
-    return <p className="text-sm text-muted-2">Not found.</p>;
+  const valid = program && editableLevelKeys(program).includes(levelKey);
+  const weekData = valid ? getWeeksForLevel(program, levelKey).find((w) => w.week === week) : null;
+  if (!valid || !weekData || day < 1 || day > 7) return <p className="text-sm text-muted-2">Not found.</p>;
+  // Wait for the saved workouts, so an edit never starts from the built-in ones by mistake.
+  if (!contentReady || !status) {
+    return (
+      <div>
+        <AdminEditorBar program={program} levelKey={levelKey} week={week} day={day} own={status?.own} />
+        <p className="text-sm text-muted-2">Loading this level&apos;s workouts…</p>
+      </div>
+    );
   }
 
+  const baseDay = weekData.days?.find((d) => d.day === day) || emptyDay(day);
+  const content = pending || baseDay;
+  const label = levelKeyLabel(program, levelKey);
+  const hasOwn = Boolean(status?.own?.[levelKey]);
+
+  const save = async (nextDay, { confirmCopy = true } = {}) => {
+    if (confirmCopy && status && !hasOwn && !window.confirm(
+      `This is the first change to ${label}'s own workouts. All of its weeks are copied from the workouts it uses now, then your change is saved. From then on, changes elsewhere don't reach ${label}. Members on ${label} see it right away.`
+    )) return false;
+    setError(null);
+    setPending(nextDay);
+    const out = await send({ action: "saveDay", programId, levelKey, week, day, content: nextDay });
+    setPending(null);
+    if (out.error) {
+      setError(out.error);
+      return false;
+    }
+    return true;
+  };
+
+  const mutate = (section, updater) => save({ ...content, [section]: updater(content[section] || []) });
   const startEdit = (section, index) => setEditing((e) => ({ ...e, [section]: index }));
   const cancelEdit = (section) => setEditing((e) => ({ ...e, [section]: undefined }));
 
   return (
     <div>
-      <button
-        onClick={() => router.push(`/admin/${programId}/${levelKey}/${week}`)}
-        className="flex items-center gap-2 text-sm text-muted hover:text-foreground"
-      >
-        <BackIcon /> Days
-      </button>
-      <h1 className="mt-3 text-xl font-extrabold text-foreground">
-        {program.title} · Week {week} · Day {day}
-      </h1>
+      <AdminEditorBar program={program} levelKey={levelKey} week={week} day={day} own={status?.own} />
 
-      {/* Keyed by isOverridden so "Reset day to placeholder" remounts this with the fresh
-          (un-overridden) label instead of showing stale locally-held draft text. */}
+      <LegacyEdit
+        edit={legacy.edit}
+        busy={busy}
+        onPublish={async () => {
+          const { updatedAt, ...old } = legacy.edit;
+          void updatedAt;
+          if (await save({ ...old, day })) legacy.discard();
+        }}
+        onDiscard={() => {
+          if (window.confirm("Discard the older edit saved on this device?")) legacy.discard();
+        }}
+      />
+
+      <h1 className="text-lg font-extrabold text-foreground">
+        Week {week} · Day {day}
+        {weekData.title ? <span className="text-sm font-semibold text-muted-2"> · {weekData.title}</span> : null}
+      </h1>
+      <p className="mt-1 text-[11px] text-muted-2">
+        Changes save for members on <b className="text-foreground-secondary">{label}</b> as soon as you tap Save.
+        {busy ? " Saving…" : ""}
+      </p>
+      {error && <p className="mt-2 text-xs font-semibold text-rival-red">{error}</p>}
+
+      {/* Keyed by the saved label so it resets after a save or a level switch. */}
       <DayLabelField
-        key={isOverridden ? "overridden" : "base"}
+        key={`${levelKey}|${content.label || ""}`}
         label={content.label}
-        onSave={(label) => setDay({ ...content, label })}
+        title="Today's focus"
+        placeholder="Optional, e.g. Sled & Run Technique"
+        onSave={(next) => save({ ...content, label: next.trim() })}
       />
 
       {SECTIONS.map(({ key, title }) => (
@@ -160,31 +237,34 @@ export default function AdminDayEditor({ programId, levelKey, week, day }) {
           key={key}
           title={title}
           items={content[key]}
-          mediaKeyPrefix={`${programId}:${levelKey}:${week}:${day}`}
+          showVideo
+          disabled={busy}
           editingIndex={editing[key]}
           onStartEdit={(index) => startEdit(key, index)}
           onCancelEdit={() => cancelEdit(key)}
-          onAdd={(item) => {
-            addExercise(key, item);
-            cancelEdit(key);
+          onAdd={async (item) => {
+            if (await mutate(key, (items) => [...items, item])) cancelEdit(key);
           }}
-          onEdit={(index, nextItem) => {
-            updateExercise(key, index, nextItem);
-            cancelEdit(key);
+          onEdit={async (index, nextItem) => {
+            if (await mutate(key, (items) => items.map((it, i) => (i === index ? nextItem : it)))) cancelEdit(key);
           }}
-          onRemove={(index) => removeExercise(key, index)}
+          onRemove={(index) => mutate(key, (items) => items.filter((_, i) => i !== index))}
         />
       ))}
 
-      {isOverridden && (
+      {hasOwn && (
         <button
           type="button"
-          onClick={() => {
-            if (window.confirm("Reset this day back to the placeholder content?")) resetDay();
+          disabled={busy}
+          onClick={async () => {
+            if (!window.confirm(`Put this day back to what ${label} would show without your changes to it?`)) return;
+            setError(null);
+            const out = await send({ action: "revertDay", programId, levelKey, week, day });
+            if (out.error) setError(out.error);
           }}
-          className="mt-6 text-xs font-semibold text-muted-2 hover:text-foreground-secondary"
+          className="mt-6 text-xs font-semibold text-muted-2 hover:text-foreground-secondary disabled:opacity-50"
         >
-          Reset day to placeholder
+          Reset this day
         </button>
       )}
     </div>

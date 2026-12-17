@@ -1,6 +1,10 @@
 import {
+  FOCUS_SEPARATOR,
   categoriesWithLevelSelector,
   getLevelOrder,
+  levelKeyFor,
+  parentLevelKey,
+  parseLevelKey,
   programs as builtInPrograms,
 } from "@/app/lib/programsData";
 
@@ -11,7 +15,8 @@ import {
 // template is public/templates/program-workouts-template.csv (downloadable from Admin > Upload).
 //
 // What an upload stores: one entry per program, or per program and level for programs with level-
-// specific workouts. Each holds the program's weeks: { week, title, focus?, phase?, days: [{ day,
+// specific workouts, or per program, level and agency focus (level key "Beginner~Police", see
+// levelKeyFor in programsData.js). Admin > Programs (the day editor) saves to the same place. Each holds the program's weeks: { week, title, focus?, phase?, days: [{ day,
 // label?, equipment?, warmup, exercises, cooldown }] }, the same shape as the built-in programs in
 // programsData.js, plus videoUrl/imageUrl on exercises. Members' enrollment and progress are saved
 // separately (program_enrollments, keyed by program id, week and day number), and an upload never
@@ -26,6 +31,9 @@ const SECTION_TITLES = { warmup: "Warm-Up", exercises: "Exercises", cooldown: "C
 export const UPLOAD_COLUMNS = [
   { key: "program", heading: "program", required: true, aliases: ["programid", "programname"] },
   { key: "level", heading: "level", aliases: [] },
+  // Optional: Law Enforcement Prep workouts for one agency focus (Police, DPS Trooper, Border
+  // Patrol). Needs a level. Blank = the level's workouts, which every focus uses unless it has its own.
+  { key: "agencyFocus", heading: "agency_focus", aliases: ["agency", "agencyfocus"] },
   { key: "phase", heading: "month/phase", aliases: ["month", "phase", "monthphase"] },
   { key: "week", heading: "week", required: true, aliases: [] },
   { key: "day", heading: "day", required: true, aliases: [] },
@@ -111,7 +119,8 @@ function splitEquipment(raw) {
 
 // The built-in weeks for a program and level (week titles come from here).
 function builtInWeeks(program, levelKey) {
-  if (levelKey !== FLAT_LEVEL && program.levels) return program.levels[levelKey]?.weeks || [];
+  const { level } = parseLevelKey(levelKey);
+  if (level && program.levels) return program.levels[level]?.weeks || [];
   return program.weeks || program.levels?.[Object.keys(program.levels)[0]]?.weeks || [];
 }
 
@@ -242,6 +251,16 @@ function parseGroups(tabs, programList = builtInPrograms) {
         rowErrors.push(`Level is blank. ${match.title} has different workouts per level: ${order_.join(", ")}.`);
       }
 
+      // Agency focus (Law Enforcement Prep).
+      const rawFocus = cell(r, "agencyFocus");
+      if (rawFocus) {
+        const focus = (match.focusOptions || []).find((f) => norm(f) === norm(rawFocus));
+        if (!match.focusOptions) rowErrors.push(`${match.title} has no agency focus. Leave agency_focus blank.`);
+        else if (!focus) rowErrors.push(`Unknown agency focus "${rawFocus}" for ${match.title}. Use ${match.focusOptions.join(", ")}.`);
+        else if (levelKey === FLAT_LEVEL) rowErrors.push(`Agency focus needs a level too (${order_.join(", ")}).`);
+        else levelKey = levelKeyFor(levelKey, focus);
+      }
+
       if (rowErrors.length) {
         rowErrors.forEach((m) => err(rowNumber, m));
         continue;
@@ -276,13 +295,20 @@ function parseGroups(tabs, programList = builtInPrograms) {
       programTab.set(program.id, title);
     }
 
-    // A program with a level selector either gives every row a level or none.
+    // A program with a level selector can mix rows for the shared workouts (blank level) and rows
+    // for one level, like Admin > Programs. Point it out in case a level was left blank by mistake.
     if (program && levelMode(program) === "optional") {
       const withLevel = parsedRows.filter((p) => p.levelKey !== FLAT_LEVEL);
-      if (withLevel.length && withLevel.length < parsedRows.length) {
-        for (const p of parsedRows.filter((x) => x.levelKey === FLAT_LEVEL)) {
-          err(p.rowNumber, "Level is blank, but other rows of this program have a level. Fill in every row's level or none.");
-        }
+      const blank = parsedRows.filter((p) => p.levelKey === FLAT_LEVEL);
+      if (withLevel.length && blank.length) {
+        warn(
+          blank[0].rowNumber,
+          `${blank.length} row${blank.length === 1 ? " has" : "s have"} no level (from row ${blank[0].rowNumber}): ${
+            blank.length === 1 ? "it updates" : "they update"
+          } the workouts shared by levels without their own, not one level. Fill in the level if ${
+            blank.length === 1 ? "it was" : "they were"
+          } meant for one.`
+        );
       }
     }
 
@@ -602,6 +628,8 @@ export function currentWeeks(program, levelKey, synced) {
   const own = synced.get(`${program.id}|${levelKey}`);
   if (own) return own.weeks || [];
   if (levelKey === FLAT_LEVEL) return builtInWeeks(program, FLAT_LEVEL);
+  // A level + agency focus without its own workouts uses the level's.
+  if (levelKey.includes(FOCUS_SEPARATOR)) return currentWeeks(program, parentLevelKey(levelKey), synced);
   if (program.levels) return program.levels[levelKey]?.weeks || [];
   // A level of a program whose levels share one set of workouts until an upload splits them.
   return synced.get(`${program.id}|${FLAT_LEVEL}`)?.weeks || program.weeks || [];
@@ -684,20 +712,34 @@ export function summarizePlan(plan) {
 export function withUploadedContent(program, rows, original = builtInPrograms.find((p) => p.id === program.id)) {
   if (!original || program.kind === "pilates") return program;
   // Start from the built-in workouts, so an upload that was undone stops showing.
-  const next = { ...program, weeks: original.weeks, levels: original.levels, duration: original.duration };
+  const next = {
+    ...program,
+    weeks: original.weeks,
+    levels: original.levels,
+    duration: original.duration,
+    focusWeeks: undefined,
+    ownLevels: undefined,
+  };
   const mine = rows.filter((r) => r.program_id === program.id && r.content?.weeks);
   if (!mine.length) return next;
   const flat = mine.find((r) => r.level_key === FLAT_LEVEL)?.content.weeks;
-  const leveled = mine.filter((r) => r.level_key !== FLAT_LEVEL);
+  const focused = mine.filter((r) => r.level_key.includes(FOCUS_SEPARATOR));
+  if (focused.length) next.focusWeeks = Object.fromEntries(focused.map((r) => [r.level_key, r.content.weeks]));
+  const leveled = mine.filter((r) => r.level_key !== FLAT_LEVEL && !r.level_key.includes(FOCUS_SEPARATOR));
   if (flat) next.weeks = flat;
   if (leveled.length) {
+    // Levels with workouts of their own (the rest show the shared ones).
+    next.ownLevels = leveled.map((r) => r.level_key);
     const levels = {};
     if (original.levels) Object.assign(levels, original.levels);
     else for (const l of getLevelOrder(original.category)) levels[l] = { weeks: flat || original.weeks || [] };
     for (const r of leveled) levels[r.level_key] = { ...(levels[r.level_key] || {}), weeks: r.content.weeks };
     next.levels = levels;
   }
-  const allWeeks = next.levels ? Object.values(next.levels).flatMap((l) => l.weeks || []) : next.weeks || [];
+  const allWeeks = [
+    ...(next.levels ? Object.values(next.levels).flatMap((l) => l.weeks || []) : next.weeks || []),
+    ...Object.values(next.focusWeeks || {}).flat(),
+  ];
   const maxWeek = Math.max(0, ...allWeeks.map((w) => w.week));
   if (maxWeek) next.duration = maxWeek;
   return next;
