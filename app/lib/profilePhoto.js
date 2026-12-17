@@ -1,12 +1,10 @@
 "use client";
 
 import { supabase } from "@/app/lib/supabase";
-import { AVATAR_BUCKET, AVATAR_EDGE } from "@/app/lib/avatar";
+import { AVATAR_BUCKET } from "@/app/lib/avatar";
 
 // Uploading and removing the signed-in member's profile photo (Settings). The database only
 // lets a member write inside their own `<user id>/` folder and point avatar_path there.
-
-const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
 
 export class ProfilePhotoError extends Error {}
 
@@ -14,33 +12,64 @@ export class ProfilePhotoError extends Error {}
 // "undefined column", or PostgREST not knowing the column).
 export const isMissingAvatarColumn = (error) => ["42703", "PGRST204"].includes(error?.code);
 
-// Center-crops an image file to an AVATAR_EDGE square and re-encodes it as JPEG.
-function toSquareJpeg(file) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      const side = Math.min(img.width, img.height);
-      const edge = Math.min(AVATAR_EDGE, side);
-      const canvas = document.createElement("canvas");
-      canvas.width = edge;
-      canvas.height = edge;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return reject(new ProfilePhotoError("Couldn't read that photo. Try another one."));
-      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, edge, edge);
-      canvas.toBlob(
-        (blob) => (blob ? resolve(blob) : reject(new ProfilePhotoError("Couldn't read that photo. Try another one."))),
-        "image/jpeg",
-        0.85
-      );
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new ProfilePhotoError("Couldn't read that photo. Try a JPEG or PNG."));
-    };
-    img.src = url;
-  });
+// The photo is cropped in PhotoCropEditor first; what's saved:
+//   <user id>/<time>-<random>.jpg            the cropped AVATAR_EDGE square everyone sees
+//   <user id>/original-<time>-<random>.jpg   a smaller copy of the original, to re-crop later
+// and, in the member's own account data (user_metadata.avatarSource, which only they can read),
+// where that original is and the crop: { path, crop }. Photos from before this have no original;
+// "Adjust" then reopens the photo itself.
+
+const randomName = (prefix = "") => `${prefix}${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+const ownPath = (userId, path) => typeof path === "string" && path.startsWith(`${userId}/`) && !path.includes("..");
+
+// The saved original and crop for re-cropping, or null.
+export async function fetchAvatarSource(userId) {
+  const { data } = await supabase.auth.getUser();
+  const source = data?.user?.user_metadata?.avatarSource;
+  return source && ownPath(userId, source.path) ? source : null;
+}
+
+async function setAvatarSource(value) {
+  const { error } = await supabase.auth.updateUser({ data: { avatarSource: value } });
+  if (error) console.error("Couldn't save the photo's crop position", error);
+}
+
+// Saves a cropped photo. `original` is the newly chosen file (smaller copy) or null when only the
+// crop of the saved original changed. Returns the new avatar path.
+export async function saveProfilePhoto(userId, { blob, original, crop }, { oldPath, source }) {
+  const path = `${userId}/${randomName()}`;
+  const { error: uploadError } = await supabase.storage
+    .from(AVATAR_BUCKET)
+    .upload(path, blob, { contentType: "image/jpeg", upsert: false });
+  if (uploadError) throw uploadError;
+
+  let originalPath = source?.path || null;
+  if (original) {
+    originalPath = `${userId}/${randomName("original-")}`;
+    const { error } = await supabase.storage
+      .from(AVATAR_BUCKET)
+      .upload(originalPath, original, { contentType: "image/jpeg", upsert: false });
+    if (error) {
+      // The photo still works without it; it just can't be re-cropped from the full original.
+      console.error("Couldn't keep the original photo", error);
+      originalPath = null;
+    }
+  }
+
+  const { error: updateError } = await supabase.from("profiles").update({ avatar_path: path }).eq("id", userId);
+  if (updateError) {
+    const cleanup = [path, ...(original && originalPath ? [originalPath] : [])];
+    supabase.storage.from(AVATAR_BUCKET).remove(cleanup).catch(() => {});
+    throw updateError;
+  }
+
+  await setAvatarSource(originalPath ? { path: originalPath, crop } : null);
+  // Best effort: leftover files only cost storage.
+  const stale = [];
+  if (oldPath && oldPath !== path) stale.push(oldPath);
+  if (original && source?.path && source.path !== originalPath) stale.push(source.path);
+  if (stale.length) supabase.storage.from(AVATAR_BUCKET).remove(stale).catch(() => {});
+  return path;
 }
 
 export async function fetchAvatarPath(userId) {
@@ -49,30 +78,11 @@ export async function fetchAvatarPath(userId) {
   return data?.avatar_path || null;
 }
 
-// Uploads a new photo, points the profile at it, then removes the old file. Returns the new path.
-export async function uploadProfilePhoto(userId, file, oldPath) {
-  if (!file?.type?.startsWith("image/")) throw new ProfilePhotoError("Choose a photo (JPEG, PNG, or WebP).");
-  if (file.size > MAX_SOURCE_BYTES) throw new ProfilePhotoError("That photo is too large. Try one under 15MB.");
-
-  const blob = await toSquareJpeg(file);
-  const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
-  const { error: uploadError } = await supabase.storage
-    .from(AVATAR_BUCKET)
-    .upload(path, blob, { contentType: "image/jpeg", upsert: false });
-  if (uploadError) throw uploadError;
-
-  const { error: updateError } = await supabase.from("profiles").update({ avatar_path: path }).eq("id", userId);
-  if (updateError) {
-    supabase.storage.from(AVATAR_BUCKET).remove([path]).catch(() => {});
-    throw updateError;
-  }
-  if (oldPath) supabase.storage.from(AVATAR_BUCKET).remove([oldPath]).catch(() => {});
-  return path;
-}
-
-export async function removeProfilePhoto(userId, oldPath) {
+export async function removeProfilePhoto(userId, oldPath, source) {
   const { error } = await supabase.from("profiles").update({ avatar_path: null }).eq("id", userId);
   if (error) throw error;
-  // Best effort: a leftover file only costs storage.
-  if (oldPath) supabase.storage.from(AVATAR_BUCKET).remove([oldPath]).catch(() => {});
+  if (source) await setAvatarSource(null);
+  // Best effort: leftover files only cost storage.
+  const stale = [oldPath, source?.path].filter((p) => ownPath(userId, p));
+  if (stale.length) supabase.storage.from(AVATAR_BUCKET).remove(stale).catch(() => {});
 }

@@ -272,7 +272,20 @@ export default function PostEventForm({ onPosted }) {
       </div>
 
       <div key={cropperKey}>
-        <ImageCropper label="Event image (optional)" outputWidth={1200} outputHeight={630} onCropped={(blob, preview) => setImage({ blob, preview })} />
+        <ImageCropper
+          label="Event image (optional)"
+          outputWidth={1200}
+          outputHeight={630}
+          shape="rounded"
+          adjust={image?.original ? { source: image.original, crop: image.crop } : null}
+          onCropped={(blob, preview, extra) => setImage((prev) => ({ blob, preview, ...extra, original: extra.original || prev?.original }))}
+        />
+        {image && (
+          <div className="relative mt-3 overflow-hidden rounded-xl bg-surface-raised" style={{ aspectRatio: "1200 / 630" }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={image.preview} alt="Event image preview" className="absolute inset-0 h-full w-full object-cover" />
+          </div>
+        )}
       </div>
 
       {isAdmin && (

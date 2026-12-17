@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { supabase } from "@/app/lib/supabase";
 import { useAuth } from "@/app/lib/AuthContext";
+import { ImageCropError, readCrop } from "@/app/lib/imageCrop";
 
 // Pilates class content and media, stored in Supabase so every member sees what the trainer
 // enters in /admin (supabase/migrations/20261210000000_pilates_content.sql).
@@ -57,6 +58,20 @@ function parseClassKey(key) {
   return { class_type: classType, class_number: Number(n) };
 }
 
+// image_original_url / image_crop (kept to re-crop an image later) come with
+// 20261227000000_image_crops.sql. Until it's run, images save and show as before, just without them.
+let cropColumns = true;
+const isMissingColumn = (error) => ["42703", "PGRST204"].includes(error?.code) || /image_(original_url|crop)/.test(error?.message || "");
+
+async function loadMediaRows() {
+  if (cropColumns) {
+    const res = await supabase.from("pilates_media").select("media_key, image_url, video_url, image_original_url, image_crop");
+    if (!res.error || !isMissingColumn(res.error)) return res;
+    cropColumns = false;
+  }
+  return supabase.from("pilates_media").select("media_key, image_url, video_url");
+}
+
 let loadToken = 0;
 export async function loadPilatesContent(userId, { force = false } = {}) {
   if (!userId) return;
@@ -66,7 +81,7 @@ export async function loadPilatesContent(userId, { force = false } = {}) {
 
   const [contentRes, mediaRes] = await Promise.all([
     supabase.from("pilates_class_content").select("class_type, class_number, content"),
-    supabase.from("pilates_media").select("media_key, image_url, video_url"),
+    loadMediaRows(),
   ]);
   if (token !== loadToken) return; // a newer load started
 
@@ -83,6 +98,8 @@ export async function loadPilatesContent(userId, { force = false } = {}) {
     const entry = {};
     if (row.image_url) entry.imageUrl = row.image_url;
     if (row.video_url) entry.videoUrl = row.video_url;
+    if (row.image_url && row.image_original_url) entry.originalUrl = row.image_original_url;
+    if (row.image_url && readCrop(row.image_crop)) entry.crop = readCrop(row.image_crop);
     media[row.media_key] = entry;
   }
   update({ status: "ready", content, media });
@@ -159,19 +176,26 @@ async function saveMediaEntry(key, entry) {
   else next[key] = entry;
   update({ media: next });
 
-  const { error } = empty
+  const row = { media_key: key, image_url: entry.imageUrl || null, video_url: entry.videoUrl || null };
+  const withCrop = { ...row, image_original_url: entry.imageUrl ? entry.originalUrl || null : null, image_crop: entry.imageUrl ? entry.crop || null : null };
+  let { error } = empty
     ? await supabase.from("pilates_media").delete().eq("media_key", key)
-    : await supabase
-        .from("pilates_media")
-        .upsert({ media_key: key, image_url: entry.imageUrl || null, video_url: entry.videoUrl || null });
+    : await supabase.from("pilates_media").upsert(cropColumns ? withCrop : row);
+  if (error && !empty && cropColumns && isMissingColumn(error)) {
+    cropColumns = false;
+    ({ error } = await supabase.from("pilates_media").upsert(row));
+  }
   if (error) {
     saveFailed(entry.videoUrl !== previous?.videoUrl ? "video link" : "image", error);
     return false;
   }
 
-  // Tidy up a replaced or removed image file. Best effort: a leftover file only costs storage.
-  const oldPath = previous?.imageUrl !== entry.imageUrl ? storagePath(previous?.imageUrl) : null;
-  if (oldPath) supabase.storage.from(BUCKET).remove([oldPath]).catch(() => {});
+  // Tidy up replaced or removed image files. Best effort: a leftover file only costs storage.
+  const stale = [];
+  if (previous?.imageUrl !== entry.imageUrl) stale.push(storagePath(previous?.imageUrl));
+  if (previous?.originalUrl && previous.originalUrl !== entry.originalUrl) stale.push(storagePath(previous.originalUrl));
+  const paths = stale.filter(Boolean);
+  if (paths.length) supabase.storage.from(BUCKET).remove(paths).catch(() => {});
   return true;
 }
 
@@ -184,30 +208,56 @@ export function clearPilatesMediaField(key, field) {
   if (!canSave() || !state.media[key] || !(field in state.media[key])) return;
   const entry = { ...state.media[key] };
   delete entry[field];
+  if (field === "imageUrl") {
+    delete entry.originalUrl;
+    delete entry.crop;
+  }
   return saveMediaEntry(key, entry);
 }
 
-// ImageSlot hands over a data URL; upload the file to Storage and save its public URL.
-export async function uploadPilatesImage(key, dataUrl, { skipCheck = false } = {}) {
+const EXTENSIONS = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" };
+
+async function uploadFile(key, blob, suffix = "") {
+  const ext = EXTENSIONS[blob.type];
+  if (!ext) throw new ImageCropError("Use a JPG, PNG, WebP, GIF, or AVIF image.");
+  const path = `${key.replace(/[^a-z0-9-]+/gi, "_")}/${Date.now()}${suffix}.${ext}`;
+  const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: blob.type, upsert: false });
+  if (error) throw error;
+  return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+// Saves an image: either a cropped one from PhotoCropEditor ({ blob, original, crop }; `original`
+// is null when only the crop of the saved original changed), or a data URL (the one-time move of
+// images saved in the browser before, below). Uploads to Storage and saves the public URLs.
+export async function uploadPilatesImage(key, input, { skipCheck = false } = {}) {
   if (!skipCheck && !canSave()) return false;
-  try {
-    const blob = await (await fetch(dataUrl)).blob();
-    const ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" })[
-      blob.type
-    ];
-    if (!ext) {
-      window.alert("Use a JPG, PNG, WebP, GIF, or AVIF image.");
+  if (typeof input === "string") {
+    try {
+      const imageUrl = await uploadFile(key, await (await fetch(input)).blob());
+      return await saveMediaEntry(key, { ...state.media[key], imageUrl });
+    } catch (error) {
+      saveFailed("image", error);
       return false;
     }
-    const path = `${key.replace(/[^a-z0-9-]+/gi, "_")}/${Date.now()}.${ext}`;
-    const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: blob.type, upsert: false });
-    if (error) throw error;
-    const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
-    return await saveMediaEntry(key, { ...state.media[key], imageUrl: data.publicUrl });
-  } catch (error) {
-    saveFailed("image", error);
-    return false;
   }
+  // From the crop editor: errors go back to it, so it can show them and stay open.
+  const { blob, original, crop } = input;
+  const previous = state.media[key] || {};
+  const imageUrl = await uploadFile(key, blob);
+  let originalUrl = previous.originalUrl || null;
+  if (original) {
+    try {
+      originalUrl = await uploadFile(key, original, "-original");
+    } catch (error) {
+      console.error("Couldn't keep the original image", error);
+      originalUrl = null;
+    }
+  }
+  const entry = { ...previous, imageUrl, crop };
+  if (originalUrl) entry.originalUrl = originalUrl;
+  else delete entry.originalUrl;
+  if (!(await saveMediaEntry(key, entry))) throw new ImageCropError("Couldn't save the image. Please try again.");
+  return true;
 }
 
 // ---- One-time move of content entered before this change ------------------------------------

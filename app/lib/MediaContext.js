@@ -8,6 +8,7 @@ import {
   setPilatesMediaField,
   clearPilatesMediaField,
 } from "@/app/lib/pilates/pilatesStore";
+import { blobToDataUrl, ImageCropError } from "@/app/lib/imageCrop";
 
 // Placeholder media store for program/day/exercise images and video links until a real
 // backend exists. Everything else in this app is either hardcoded seed data or
@@ -57,13 +58,16 @@ function subscribe(callback) {
 }
 
 function writeMedia(nextMedia) {
+  let saved = true;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(nextMedia));
   } catch {
     // Storage full or unavailable (e.g. private browsing) — uploads just won't survive a reload.
+    saved = false;
   }
   cachedRaw = undefined;
   listeners.forEach((listener) => listener());
+  return saved;
 }
 
 export function MediaProvider({ children }) {
@@ -84,9 +88,36 @@ export function MediaProvider({ children }) {
     writeMedia(next);
   };
 
+  // A cropped image from PhotoCropEditor: the crop (shown), a smaller copy of the original (to
+  // re-crop later; kept from before when only the crop changed) and the crop position.
+  const saveCroppedImage = async (key, { blob, original, crop }) => {
+    const imageUrl = await blobToDataUrl(blob);
+    const existing = media[key] || {};
+    const originalUrl = original ? await blobToDataUrl(original) : existing.originalUrl || null;
+    const entry = { ...existing, imageUrl, crop };
+    if (originalUrl) entry.originalUrl = originalUrl;
+    else delete entry.originalUrl;
+    if (!writeMedia({ ...getSnapshot(), [key]: entry })) {
+      throw new ImageCropError("This device's storage is full, so the image couldn't be saved. Remove a few images and try again.");
+    }
+  };
+
+  const removeImage = (key) => {
+    const existing = media[key];
+    if (!existing) return;
+    const nextEntry = { ...existing };
+    delete nextEntry.imageUrl;
+    delete nextEntry.originalUrl;
+    delete nextEntry.crop;
+    const next = { ...media };
+    if (Object.keys(nextEntry).length === 0) delete next[key];
+    else next[key] = nextEntry;
+    writeMedia(next);
+  };
+
   const value = {
-    setImage: (key, dataUrl) => setEntryField(key, "imageUrl", dataUrl),
-    removeImage: (key) => clearEntryField(key, "imageUrl"),
+    saveCroppedImage,
+    removeImage,
     setVideoUrl: (key, url) => setEntryField(key, "videoUrl", url),
     removeVideoUrl: (key) => clearEntryField(key, "videoUrl"),
     getEntry: (key) => media[key],
@@ -110,7 +141,9 @@ export function useMedia(key, fallback) {
     return {
       imageUrl: entry?.imageUrl || null,
       videoUrl: entry?.videoUrl || null,
-      setImage: (dataUrl) => uploadPilatesImage(key, dataUrl),
+      originalUrl: entry?.originalUrl || null,
+      crop: entry?.crop || null,
+      saveCroppedImage: (result) => uploadPilatesImage(key, result),
       removeImage: () => clearPilatesMediaField(key, "imageUrl"),
       setVideoUrl: (url) => setPilatesMediaField(key, "videoUrl", url),
       removeVideoUrl: () => clearPilatesMediaField(key, "videoUrl"),
@@ -122,7 +155,9 @@ export function useMedia(key, fallback) {
     videoUrl: entry?.videoUrl || fallback?.videoUrl || null,
     imageFromUpload: !entry?.imageUrl && Boolean(fallback?.imageUrl),
     videoFromUpload: !entry?.videoUrl && Boolean(fallback?.videoUrl),
-    setImage: (dataUrl) => ctx.setImage(key, dataUrl),
+    originalUrl: entry?.imageUrl ? entry.originalUrl || null : null,
+    crop: entry?.imageUrl ? entry.crop || null : null,
+    saveCroppedImage: (result) => ctx.saveCroppedImage(key, result),
     removeImage: () => ctx.removeImage(key),
     setVideoUrl: (url) => ctx.setVideoUrl(key, url),
     removeVideoUrl: () => ctx.removeVideoUrl(key),
