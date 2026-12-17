@@ -5,6 +5,7 @@ import { challenges as seedChallenges } from "@/app/lib/mockData";
 import { useAuth } from "@/app/lib/AuthContext";
 import { getInitials } from "@/app/lib/initials";
 import { authFetch } from "@/app/lib/authFetch";
+import { requestPointsCheck } from "@/app/lib/pointsCheck";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { isChallengeEnded, isChallengeNotStarted, isChallengeOpen } from "@/app/lib/challengeDates";
 import {
@@ -181,6 +182,7 @@ export function ChallengesProvider({ children }) {
     if (result.ok) {
       if (result.switchedFrom) applyParticipation(result.switchedFrom, null, result.points);
       applyParticipation(id, result.participation, result.points);
+      requestPointsCheck();
     }
     return result;
   };
@@ -197,7 +199,10 @@ export function ChallengesProvider({ children }) {
       method: "POST",
       body: { score, ...proof },
     });
-    if (result.ok) applyParticipation(id, result.participation, result.points);
+    if (result.ok) {
+      applyParticipation(id, result.participation, result.points);
+      requestPointsCheck();
+    }
     return result;
   };
 
@@ -212,7 +217,10 @@ export function ChallengesProvider({ children }) {
 
   const logRun = async (id, miles, date, proof) => {
     const result = await callApi(`/api/challenges/${id}/runs`, { method: "POST", body: { miles, date, ...proof } });
-    if (result.ok) applyParticipations(id, result);
+    if (result.ok) {
+      applyParticipations(id, result);
+      requestPointsCheck();
+    }
     return result;
   };
 
@@ -225,7 +233,10 @@ export function ChallengesProvider({ children }) {
   // Strength training challenges: log progress ({ value, date, photoUrl }) or delete a log.
   const logTraining = async (id, entry) => {
     const result = await callApi(`/api/challenges/${id}/logs`, { method: "POST", body: entry });
-    if (result.ok) applyParticipation(id, result.participation, result.points);
+    if (result.ok) {
+      applyParticipation(id, result.participation, result.points);
+      requestPointsCheck();
+    }
     return result;
   };
 

@@ -4,13 +4,11 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/app/lib/supabase";
 import {
   NOTIFICATION_PREFS_TABLE,
-  NOTIFICATION_PREF_COLUMNS,
-  NOTIFICATION_PREF_BASE_COLUMNS,
-  isMissingColumnError,
   NOTIFICATION_PREF_DEFAULTS,
   NOTIFICATION_PREF_OPTIONS,
   prefsFromRow,
   isMissingTableError,
+  readNotificationPrefsRow,
 } from "@/app/lib/notificationPrefs";
 
 function Toggle({ checked, disabled, onChange, label }) {
@@ -40,20 +38,16 @@ export default function NotificationSettingsSection({ user }) {
   const [error, setError] = useState("");
   // The table doesn't exist until its SQL is run: hide the section until then.
   const [unavailable, setUnavailable] = useState(false);
-  // Settings whose column a later migration adds, hidden until it's run.
-  const [missingLater, setMissingLater] = useState(false);
-  const options = NOTIFICATION_PREF_OPTIONS.filter((o) => !(missingLater && o.addedLater));
+  // Settings whose column exists (a later migration adds some; they're hidden until it's run).
+  const [options, setOptions] = useState(() => NOTIFICATION_PREF_OPTIONS.filter((o) => !o.addedLater));
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const read = (columns) => supabase.from(NOTIFICATION_PREFS_TABLE).select(columns).eq("user_id", user.id).maybeSingle();
-      let { data, error: fetchError } = await read(NOTIFICATION_PREF_COLUMNS);
-      if (isMissingColumnError(fetchError)) {
-        ({ data, error: fetchError } = await read(NOTIFICATION_PREF_BASE_COLUMNS));
-        if (!cancelled) setMissingLater(true);
-      }
+      const { data, error: fetchError, options: available } = await readNotificationPrefsRow(read);
       if (cancelled) return;
+      setOptions(available);
       if (isMissingTableError(fetchError)) {
         setUnavailable(true);
       } else if (fetchError) {

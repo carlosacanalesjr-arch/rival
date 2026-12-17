@@ -38,6 +38,7 @@ import {
   monthKey,
 } from "@/app/lib/shop/shopConfig";
 import { spendPoints } from "@/app/lib/server/pointsWallet";
+import { forgetTiersBelow } from "@/app/lib/server/pointsCelebrations";
 import { addPoints, getBalances, logPoints, notify } from "@/app/lib/server/challengeStore";
 import { withUserLock } from "@/app/lib/server/locks";
 
@@ -66,11 +67,7 @@ export async function awardProgramWeek(userId, { program, week, name, initials }
     const allWeeks = Array.from({ length: program.duration }, (_, i) => `${program.id}:w${i + 1}`);
     if (allWeeks.every((k) => done.has(k)) && (await redis.hsetnx(key, `${program.id}:complete`, at))) {
       await addPoints(userId, PROGRAM_COMPLETE_POINTS, { reason: "program_complete", program });
-      programAwarded = true;
-      await notify(userId, {
-        title: `You finished ${program.title}`,
-        body: `${PROGRAM_COMPLETE_POINTS} bonus points have been added to your total.`,
-      });
+      programAwarded = true; // pops up and goes in the bell (pointsCelebrations.js)
     }
 
     const { lifetime, spendable } = await getBalances(userId);
@@ -212,6 +209,8 @@ export async function redeem(userId, { product, tier }) {
     if (!spent.ok) {
       throw new RedeemError(`You need ${tier.points} points for ${tier.percent}% off. You have ${spent.spendable}.`);
     }
+    // Spending can drop the balance below a tier: reaching it again shows "unlocked" again.
+    await forgetTiersBelow(userId, spent.spendable).catch(() => {});
 
     try {
       const now = new Date();

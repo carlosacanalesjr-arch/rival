@@ -8,6 +8,7 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useNotifications } from "@/app/lib/challengeFlags";
 import { removeMyTag } from "@/app/lib/stories";
+import { POINTS_COPY } from "@/app/lib/pointsMessages";
 
 // "Remove tag" on a story-tag notification. Removing a tag from an expired (already deleted)
 // story is a no-op, which is fine: the tag is gone either way.
@@ -108,6 +109,14 @@ export default function NotificationsScreen() {
                   className="mt-2 inline-flex min-h-9 items-center rounded-full border border-border-subtle px-3 text-xs font-semibold text-foreground"
                 >
                   View challenges
+                </Link>
+              )}
+              {n.action?.type === "open_shop" && (
+                <Link
+                  href="/shop"
+                  className="mt-2 inline-flex min-h-9 items-center rounded-full border border-border-subtle px-3 text-xs font-semibold text-foreground"
+                >
+                  {POINTS_COPY.notification.button}
                 </Link>
               )}
               <p className="mt-2 text-[11px] text-muted-2">{formatTimestamp(n.createdAt)}</p>
