@@ -57,6 +57,9 @@ function XIcon() {
 //   cropAspect   width / height to crop to (default: the slot's size on screen when opened)
 //   cropShape    "rect" | "rounded" | "circle" | "diamond" outline in the editor
 //   cropWidth    saved width in pixels (default 1200, or 240 for compact thumbnails)
+//
+// `exactLevel` (the admin editor): a program image saves at exactly this level, even while the
+// image shown comes from a less specific level; that's marked with `inheritedLabel(level)`.
 export default function ImageSlot({
   mediaKey,
   alt = "",
@@ -69,11 +72,15 @@ export default function ImageSlot({
   cropAspect,
   cropShape,
   cropWidth,
+  exactLevel = false,
+  inheritedLabel,
 }) {
-  const { imageUrl, originalUrl, crop, saveCroppedImage, removeImage, imageFromUpload } = useMedia(
+  const { imageUrl, originalUrl, crop, saveCroppedImage, removeImage, imageFromUpload, canRemoveImage, inheritedFrom } = useMedia(
     mediaKey,
-    uploadedImageUrl ? { imageUrl: uploadedImageUrl } : undefined
+    uploadedImageUrl ? { imageUrl: uploadedImageUrl } : undefined,
+    { exactLevel }
   );
+  const removable = canRemoveImage ?? !imageFromUpload;
   const { user } = useAuth();
   const isTrainer = Boolean(user?.isTrainer);
   const inputRef = useRef(null);
@@ -161,7 +168,7 @@ export default function ImageSlot({
               <PencilIcon />
             </button>
           )}
-          {isTrainer && !imageFromUpload && (
+          {isTrainer && removable && (
             <button
               type="button"
               onClick={handleRemove}
@@ -172,6 +179,15 @@ export default function ImageSlot({
             >
               <XIcon />
             </button>
+          )}
+          {isTrainer && inheritedFrom && inheritedLabel && (
+            <span
+              className={`pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/75 text-center font-semibold text-white ${
+                compact ? "px-0.5 py-px text-[7px]" : "px-1 py-0.5 text-[10px]"
+              }`}
+            >
+              {inheritedLabel(inheritedFrom)}
+            </span>
           )}
         </>
       ) : !isTrainer ? (

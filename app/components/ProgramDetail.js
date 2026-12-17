@@ -8,6 +8,7 @@ import {
   getActiveWeeks,
   categoriesWithLevelSelector,
   getNextLevelProgram,
+  memberLevelKey,
 } from "@/app/lib/programsData";
 import { LEVEL_STYLES, PLACEHOLDER_TRIGGER_STYLE, LevelSelector, FocusSelector } from "@/app/components/LevelFocusSelectors";
 import ImageSlot from "@/app/components/ImageSlot";
@@ -96,6 +97,8 @@ function DayBreakdown({ program, week, day }) {
   // Beginner/Intermediate/Test-Ready) never share an image/video for the "same" week/day/
   // exercise position once they have distinct real content.
   const dayKeyPrefix = `${program.id}:${resolveLevelKey(program)}:${week.week}:${day.day}`;
+  // Images follow the member's own level (and agency focus), falling back to shared images.
+  const imageKeyPrefix = `${program.id}:${memberLevelKey(program)}:${week.week}:${day.day}`;
   return (
     <div className="rounded-xl border border-border-subtle bg-surface-raised p-3">
       <p className="text-xs font-extrabold text-foreground">
@@ -103,9 +106,9 @@ function DayBreakdown({ program, week, day }) {
         {content.label ? ` · ${content.label}` : ""}
       </p>
       <DayEquipment equipment={content.equipment} />
-      <ExerciseGroup title="Warm-Up" items={content.warmup} keyPrefix={dayKeyPrefix} />
-      <ExerciseGroup title="Exercises" items={content.exercises} keyPrefix={dayKeyPrefix} />
-      <ExerciseGroup title="Cooldown" items={content.cooldown} keyPrefix={dayKeyPrefix} />
+      <ExerciseGroup title="Warm-Up" items={content.warmup} keyPrefix={dayKeyPrefix} imageKeyPrefix={imageKeyPrefix} />
+      <ExerciseGroup title="Exercises" items={content.exercises} keyPrefix={dayKeyPrefix} imageKeyPrefix={imageKeyPrefix} />
+      <ExerciseGroup title="Cooldown" items={content.cooldown} keyPrefix={dayKeyPrefix} imageKeyPrefix={imageKeyPrefix} />
     </div>
   );
 }
@@ -371,7 +374,7 @@ export default function ProgramDetail({ id }) {
                           >
                             <div className="absolute inset-0">
                               <ImageSlot
-                                mediaKey={`week-bg:${program.id}:${resolveLevelKey(program)}:${w.week}`}
+                                mediaKey={`week-bg:${program.id}:${memberLevelKey(program)}:${w.week}`}
                                 alt={`Week ${w.week} background`}
                                 label="Add image"
                                 cornerControlsOnly

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePrograms } from "@/app/lib/ProgramsContext";
+import AdminLocalImages from "@/app/components/admin/AdminLocalImages";
 
 export default function AdminProgramList() {
   const { programs } = usePrograms();
@@ -26,6 +27,7 @@ export default function AdminProgramList() {
           Upload workouts (CSV)
         </Link>
       </div>
+      <AdminLocalImages />
       <div className="mt-4 space-y-6">
         {Object.entries(byCategory).map(([category, list]) => (
           <div key={category}>

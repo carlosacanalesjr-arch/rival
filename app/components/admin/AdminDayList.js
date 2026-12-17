@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePrograms } from "@/app/lib/ProgramsContext";
-import { editableLevelKeys, getDaysForWeek, getWeeksForLevel } from "@/app/lib/programsData";
+import { editableLevelKeys, getDaysForWeek, getWeeksForLevel, levelKeyLabel } from "@/app/lib/programsData";
+import ImageSlot from "@/app/components/ImageSlot";
 import AdminEditorBar, { decodeLevelKey, levelHref, useLevelStatus } from "@/app/components/admin/AdminEditorBar";
 
 // Admin > Programs > program > level > week: the week's days.
@@ -26,7 +27,17 @@ export default function AdminDayList({ programId, levelKey: rawKey, week }) {
         Week {week}
         {weekData.title ? ` · ${weekData.title}` : ""}
       </h1>
-      <p className="mt-1 text-sm text-muted-2">Pick a day to edit.</p>
+      <p className="mt-3 text-xs font-bold uppercase tracking-wide text-muted-2">
+        Week card image · {levelKeyLabel(program, levelKey)}
+      </p>
+      <ImageSlot
+        mediaKey={`week-bg:${programId}:${levelKey}:${week}`}
+        alt={`Week ${week} background`}
+        exactLevel
+        inheritedLabel={(from) => `From ${levelKeyLabel(program, from)}`}
+        className="mt-1.5 h-32 w-full rounded-2xl"
+      />
+      <p className="mt-4 text-sm text-muted-2">Pick a day to edit.</p>
       <div className="mt-3 grid grid-cols-2 gap-2">
         {days.map((d) => (
           <Link
