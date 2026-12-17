@@ -9,6 +9,7 @@ import {
   getCompletedDays,
   getCompletedExercises,
   getEnrollmentStatus,
+  memberLevelKey,
 } from "@/app/lib/programsData";
 import { firePushNotification } from "@/app/lib/notifications";
 import ImageSlot from "@/app/components/ImageSlot";
@@ -80,6 +81,7 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExer
   // Includes level so different levels of the same leveled program never share an
   // image/video for the "same" week/day/exercise position once they have distinct content.
   const exerciseKeyPrefix = `${program.id}:${resolveLevelKey(program)}:${week.week}:${day.day}`;
+  const imageKeyPrefix = `${program.id}:${memberLevelKey(program)}:${week.week}:${day.day}`;
   const { toggleExerciseComplete } = usePrograms();
   const completedExercises = getCompletedExercises(program, week.week, day.day);
   const toggleExercise = (key) => toggleExerciseComplete(program.id, week.week, day.day, key);
@@ -177,6 +179,7 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExer
               title={title}
               items={items}
               keyPrefix={exerciseKeyPrefix}
+              imageKeyPrefix={imageKeyPrefix}
               completed={completedExercises}
               onToggle={toggleExercise}
               onSwap={onSwapExercise ? makeOnSwap(title) : undefined}
@@ -191,7 +194,8 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExer
 function WeekPanel({ program, week, onDayToggle, onSwapExercise }) {
   const days = getDaysForWeek(program, week);
   const completed = getCompletedDays(program, week.week);
-  const levelKey = resolveLevelKey(program);
+  // Images follow the member's own level (and agency focus), falling back to shared images.
+  const levelKey = memberLevelKey(program);
   return (
     <div className="w-full shrink-0 snap-center px-4">
       <div className="relative mt-2 flex min-h-44 flex-col justify-end overflow-hidden rounded-2xl">

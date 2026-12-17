@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import ImageSlot from "@/app/components/ImageSlot";
 import { usePrograms } from "@/app/lib/ProgramsContext";
 import { FLAT_LEVEL_KEY, editableLevelKeys, getWeeksForLevel, levelKeyLabel, levelSetup, parentLevelKey } from "@/app/lib/programsData";
 import AdminEditorBar, {
@@ -127,6 +128,13 @@ export default function AdminWeekList({ programId, levelKey: rawKey }) {
   return (
     <div>
       <AdminEditorBar program={program} levelKey={levelKey} own={status?.own} />
+      <p className="text-xs font-bold uppercase tracking-wide text-muted-2">Program banner · every level</p>
+      <ImageSlot
+        mediaKey={`program-hero:${program.id}`}
+        alt={`${program.title} banner`}
+        label="Add banner"
+        className="mt-1.5 mb-4 h-32 w-full rounded-2xl"
+      />
       <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Month">
         {months.map((m) => (
           <button

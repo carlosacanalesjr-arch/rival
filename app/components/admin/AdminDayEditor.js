@@ -8,6 +8,8 @@ import { formatPrescription, getSectionSlug } from "@/app/components/ExerciseBre
 import VideoLinkField from "@/app/components/VideoLinkField";
 import ExerciseRowForm from "@/app/components/admin/ExerciseRowForm";
 import AdminEditorBar, { decodeLevelKey, useLevelStatus, useProgramEdit } from "@/app/components/admin/AdminEditorBar";
+import ImageSlot from "@/app/components/ImageSlot";
+import { shiftExerciseImagesUp } from "@/app/lib/programImages";
 
 export const SECTIONS = [
   { key: "warmup", title: "Warm-Up" },
@@ -43,10 +45,14 @@ export function DayLabelField({ label, onSave, title = "Day label", placeholder 
 
 // `mediaKeyPrefix`: the Pilates editor's video links (stored by key). Without it (program days),
 // the video link is part of the exercise itself (`showVideo`).
+// `imageKeyPrefix` (program days): "<program>:<level>:<week>:<day>" for each exercise's thumbnail,
+// saved for exactly that level; `inheritedLabel` marks one shown from another level.
 export function ExerciseSectionEditor({
   title,
   items,
   mediaKeyPrefix,
+  imageKeyPrefix,
+  inheritedLabel,
   showVideo = false,
   disabled = false,
   editingIndex,
@@ -69,7 +75,19 @@ export function ExerciseSectionEditor({
               key={i}
               className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface p-3"
             >
-              <div className="min-w-0">
+              {imageKeyPrefix && (
+                <ImageSlot
+                  mediaKey={`exercise:${imageKeyPrefix}:${sectionSlug}:${i}`}
+                  uploadedImageUrl={item.imageUrl}
+                  alt={item.name}
+                  compact
+                  showLabel={false}
+                  exactLevel
+                  inheritedLabel={inheritedLabel}
+                  className="h-11 w-11 shrink-0 rounded-lg"
+                />
+              )}
+              <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-foreground">{item.name}</p>
                 <p className="text-[11px] text-muted-2">{formatPrescription(item)}</p>
                 {item.notes && <p className="mt-0.5 text-[11px] text-muted-2">{item.notes}</p>}
@@ -175,6 +193,9 @@ export default function AdminDayEditor({ programId, levelKey: rawKey, week, day 
   const baseDay = weekData.days?.find((d) => d.day === day) || emptyDay(day);
   const content = pending || baseDay;
   const label = levelKeyLabel(program, levelKey);
+  // Images for exactly this level; one shown from a less specific level says where it's from.
+  const imagePrefix = `${programId}:${levelKey}:${week}:${day}`;
+  const inheritedLabel = (from) => `From ${levelKeyLabel(program, from)}`;
   const hasOwn = Boolean(status?.own?.[levelKey]);
 
   const save = async (nextDay, { confirmCopy = true } = {}) => {
@@ -213,10 +234,24 @@ export default function AdminDayEditor({ programId, levelKey: rawKey, week, day 
         }}
       />
 
-      <h1 className="text-lg font-extrabold text-foreground">
-        Week {week} · Day {day}
-        {weekData.title ? <span className="text-sm font-semibold text-muted-2"> · {weekData.title}</span> : null}
-      </h1>
+      <div className="flex items-center gap-3">
+        <ImageSlot
+          mediaKey={`day-thumb:${imagePrefix}`}
+          alt={`Week ${week} Day ${day} thumbnail`}
+          compact
+          showLabel={false}
+          exactLevel
+          inheritedLabel={inheritedLabel}
+          className="h-14 w-14 shrink-0 rounded-xl"
+        />
+        <div className="min-w-0">
+          <h1 className="text-lg font-extrabold text-foreground">
+            Week {week} · Day {day}
+            {weekData.title ? <span className="text-sm font-semibold text-muted-2"> · {weekData.title}</span> : null}
+          </h1>
+          <p className="text-[11px] text-muted-2">Day thumbnail for {label}</p>
+        </div>
+      </div>
       <p className="mt-1 text-[11px] text-muted-2">
         Changes save for members on <b className="text-foreground-secondary">{label}</b> as soon as you tap Save.
         {busy ? " Saving…" : ""}
@@ -238,6 +273,8 @@ export default function AdminDayEditor({ programId, levelKey: rawKey, week, day 
           title={title}
           items={content[key]}
           showVideo
+          imageKeyPrefix={imagePrefix}
+          inheritedLabel={inheritedLabel}
           disabled={busy}
           editingIndex={editing[key]}
           onStartEdit={(index) => startEdit(key, index)}
@@ -248,7 +285,13 @@ export default function AdminDayEditor({ programId, levelKey: rawKey, week, day 
           onEdit={async (index, nextItem) => {
             if (await mutate(key, (items) => items.map((it, i) => (i === index ? nextItem : it)))) cancelEdit(key);
           }}
-          onRemove={(index) => mutate(key, (items) => items.filter((_, i) => i !== index))}
+          onRemove={async (index) => {
+            const count = (content[key] || []).length;
+            if (await mutate(key, (items) => items.filter((_, i) => i !== index))) {
+              // Thumbnails are saved by position: keep each with its exercise.
+              await shiftExerciseImagesUp(`exercise:${imagePrefix}:${getSectionSlug(title)}`, index, count);
+            }
+          }}
         />
       ))}
 

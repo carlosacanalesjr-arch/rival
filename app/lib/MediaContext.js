@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 import {
   isPilatesMediaKey,
   usePilatesStoreState,
@@ -9,9 +9,23 @@ import {
   clearPilatesMediaField,
 } from "@/app/lib/pilates/pilatesStore";
 import { blobToDataUrl, ImageCropError } from "@/app/lib/imageCrop";
+import {
+  findImage,
+  imageKeyChain,
+  isProgramImageKey,
+  loadProgramImages,
+  parseImageKey,
+  removeProgramImage,
+  saveProgramImage,
+  useProgramImagesState,
+} from "@/app/lib/programImages";
 
-// Placeholder media store for program/day/exercise images and video links until a real
-// backend exists. Everything else in this app is either hardcoded seed data or
+// Program images (hero banners, week cards, day and exercise thumbnails) are stored in Supabase
+// (app/lib/programImages.js), and so is Pilates media (app/lib/pilates/pilatesStore.js). Everything
+// else here (exercise video links added inline, category and badge images) is still this
+// placeholder store, and program images fall back to it until the program_images migration is run.
+//
+// Placeholder media store for images and video links. Everything else in this app is either hardcoded seed data or
 // localStorage (see AuthContext), so this follows the same external-store pattern: a flat
 // map of `key -> { imageUrl?, videoUrl? }` persisted to localStorage as data URLs, keyed by
 // strings the callers build themselves (e.g. `program-hero:${program.id}`).
@@ -73,6 +87,11 @@ function writeMedia(nextMedia) {
 export function MediaProvider({ children }) {
   const media = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
+  // Program images are public, so they load for everyone, signed in or not.
+  useEffect(() => {
+    loadProgramImages();
+  }, []);
+
   const setEntryField = (key, field, value) => {
     writeMedia({ ...media, [key]: { ...media[key], [field]: value } });
   };
@@ -129,9 +148,15 @@ export function MediaProvider({ children }) {
 // `fallback` ({ imageUrl, videoUrl }) is shown when nothing is saved under the key: the links an
 // exercise carries from a CSV upload (app/lib/programUpload.js). imageFromUpload /
 // videoFromUpload say a link came from there (so it's changed in the file, not removed here).
-export function useMedia(key, fallback) {
+//
+// Program image keys look through the level chain (level + focus, level, shared): see
+// programImages.js. `options.exactLevel` (the admin editor) saves at exactly `key`, even when the
+// image shown comes from a less specific level (then `inheritedFrom` names that level). Otherwise a
+// change replaces the image that's shown, wherever it's saved.
+export function useMedia(key, fallback, options = {}) {
   const ctx = useContext(MediaContext);
   const pilates = usePilatesStoreState();
+  const programImages = useProgramImagesState();
   if (!ctx) {
     throw new Error("useMedia must be used within a MediaProvider");
   }
@@ -150,6 +175,24 @@ export function useMedia(key, fallback) {
     };
   }
   const entry = ctx.getEntry(key);
+  if (isProgramImageKey(key)) {
+    if (programImages.status !== "missing") return programImageMedia(ctx, key, entry, fallback, programImages.images, options);
+    // Before the migration: this browser's images, through the same level chain.
+    const localKey = options.exactLevel ? key : imageKeyChain(key).find((k) => ctx.getEntry(k)?.imageUrl) || key;
+    const image = ctx.getEntry(localKey);
+    return {
+      imageUrl: image?.imageUrl || fallback?.imageUrl || null,
+      videoUrl: entry?.videoUrl || fallback?.videoUrl || null,
+      imageFromUpload: !image?.imageUrl && Boolean(fallback?.imageUrl),
+      videoFromUpload: !entry?.videoUrl && Boolean(fallback?.videoUrl),
+      originalUrl: image?.imageUrl ? image.originalUrl || null : null,
+      crop: image?.imageUrl ? image.crop || null : null,
+      saveCroppedImage: (result) => ctx.saveCroppedImage(localKey, result),
+      removeImage: () => ctx.removeImage(localKey),
+      setVideoUrl: (url) => ctx.setVideoUrl(key, url),
+      removeVideoUrl: () => ctx.removeVideoUrl(key),
+    };
+  }
   return {
     imageUrl: entry?.imageUrl || fallback?.imageUrl || null,
     videoUrl: entry?.videoUrl || fallback?.videoUrl || null,
@@ -159,6 +202,28 @@ export function useMedia(key, fallback) {
     crop: entry?.imageUrl ? entry.crop || null : null,
     saveCroppedImage: (result) => ctx.saveCroppedImage(key, result),
     removeImage: () => ctx.removeImage(key),
+    setVideoUrl: (url) => ctx.setVideoUrl(key, url),
+    removeVideoUrl: () => ctx.removeVideoUrl(key),
+  };
+}
+
+function programImageMedia(ctx, key, localEntry, fallback, images, { exactLevel = false } = {}) {
+  const found = findImage(images, key);
+  const shown = found?.entry;
+  const inherited = Boolean(found && found.key !== key);
+  const target = exactLevel || !found ? key : found.key;
+  return {
+    imageUrl: shown?.imageUrl || fallback?.imageUrl || null,
+    videoUrl: localEntry?.videoUrl || fallback?.videoUrl || null,
+    imageFromUpload: !shown && Boolean(fallback?.imageUrl),
+    videoFromUpload: !localEntry?.videoUrl && Boolean(fallback?.videoUrl),
+    originalUrl: shown?.originalUrl || null,
+    crop: shown ? shown.crop || null : null,
+    inheritedFrom: exactLevel && inherited ? parseImageKey(found.key).level_key : null,
+    saveCroppedImage: (result) => saveProgramImage(target, result, { keepOriginalUrl: shown?.originalUrl || null }),
+    // In the admin editor only this level's own image can be removed.
+    removeImage: () => (exactLevel && inherited ? undefined : removeProgramImage(target)),
+    canRemoveImage: Boolean(shown) && !(exactLevel && inherited),
     setVideoUrl: (url) => ctx.setVideoUrl(key, url),
     removeVideoUrl: () => ctx.removeVideoUrl(key),
   };

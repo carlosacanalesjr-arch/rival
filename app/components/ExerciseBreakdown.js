@@ -50,11 +50,14 @@ export function getSectionSlug(title) {
 // checked ones as "<section slug>:<index>", e.g. "exercises:0" or "warm-up:1", and
 // onToggle(thatKey) flips one.
 //
+// `imageKeyPrefix` (optional) is the same with the member's own level key: images look up the
+// level chain from there (app/lib/programImages.js), while video links keep `keyPrefix`.
+//
 // `onSwap` is optional too — only TrainingFlow passes it (the "Swap" button on cardio exercises,
 // which opens the Cardio Converter), so ProgramDetail's read-only breakdown never shows it. Shown
 // only on rows that both (a) match a cardio_conversions exercise by name and (b) have a `reps`
 // prescription the converter can read an amount/unit from (app/lib/cardioConversions.js).
-export function ExerciseGroup({ title, items, keyPrefix, completed, onToggle, onSwap }) {
+export function ExerciseGroup({ title, items, keyPrefix, imageKeyPrefix, completed, onToggle, onSwap }) {
   if (!items || items.length === 0) return null;
   const sectionSlug = getSectionSlug(title);
   const done = new Set(completed || []);
@@ -87,7 +90,7 @@ export function ExerciseGroup({ title, items, keyPrefix, completed, onToggle, on
                 </button>
               )}
               <ImageSlot
-                mediaKey={`exercise:${keyPrefix}:${sectionSlug}:${i}`}
+                mediaKey={`exercise:${imageKeyPrefix || keyPrefix}:${sectionSlug}:${i}`}
                 uploadedImageUrl={item.imageUrl}
                 alt={item.name}
                 compact
