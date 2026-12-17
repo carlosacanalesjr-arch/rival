@@ -17,6 +17,7 @@ import { useDayContent, resolveLevelKey } from "@/app/lib/ExerciseContentContext
 import { useAuth } from "@/app/lib/AuthContext";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { authFetch } from "@/app/lib/authFetch";
+import { requestPointsCheck } from "@/app/lib/pointsCheck";
 import { getInitials } from "@/app/lib/initials";
 import { PROGRAM_COMPLETE_POINTS, PROGRAM_WEEK_POINTS } from "@/app/lib/shop/shopConfig";
 import {
@@ -360,8 +361,10 @@ export default function TrainingFlow({ id, justStarted = false }) {
       const result = await res.json();
       const earned = (result.weekAwarded ? PROGRAM_WEEK_POINTS : 0) + (result.programAwarded ? PROGRAM_COMPLETE_POINTS : 0);
       if (earned > 0) {
-        showToast(title, `${body} +${earned} point${earned === 1 ? "" : "s"}.`);
+        // The points themselves get the celebration pop-up (PointsCelebration.js).
+        showToast(title, body);
         refreshPoints();
+        requestPointsCheck();
       }
     } catch (err) {
       console.error("Couldn't record program points", err);

@@ -20,6 +20,7 @@ import { isTrainingChallenge, VIDEO_BUCKET } from "@/app/lib/strengthChallenges"
 import { isMissingColumnError } from "@/app/lib/notificationPrefs";
 import { linkedProgram, recordSuggestionEvent } from "@/app/lib/server/programChallengeStore";
 import { linkedChallengeCategory } from "@/app/lib/programChallenges";
+import { queuePendingPoints } from "@/app/lib/server/pointsCelebrations";
 
 export const dynamic = "force-dynamic";
 
@@ -176,9 +177,17 @@ export async function POST(request, { params }) {
         });
       }
 
+      const participation = publicParticipation(participant);
+      // "2 pts pending" message (not when just switching tiers: same points, already shown).
+      if (!switchingFrom) {
+        await queuePendingPoints(caller.userId, { points: participation.pendingPoints, challenge }).catch((err) =>
+          console.error("Couldn't queue the pending points message", err),
+        );
+      }
+
       return Response.json(
         {
-          participation: publicParticipation(participant),
+          participation,
           ...(switchingFrom ? { switchedFrom: switchingFrom.challengeId } : {}),
         },
         { status: 201 },

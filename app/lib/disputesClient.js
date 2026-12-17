@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { authFetch } from "@/app/lib/authFetch";
+import { requestPointsCheck } from "@/app/lib/pointsCheck";
 
 // Client side of challenge disputes (rules in app/lib/challengeDisputes.js; the server enforces
 // all of them in app/lib/server/disputeStore.js).
@@ -48,8 +49,12 @@ export const fileDispute = (challengeId, accusedEntryId, reason) =>
 export const appealDispute = (disputeId, reason) =>
   call(`/api/disputes/${encodeURIComponent(disputeId)}/appeal`, { method: "POST", body: { reason } });
 
-export const voteOnDispute = (disputeId, vote) =>
-  call(`/api/disputes/${encodeURIComponent(disputeId)}/vote`, { method: "POST", body: { vote } });
+// Judging earns points: the points pop-up checks right after.
+export const voteOnDispute = async (disputeId, vote) => {
+  const result = await call(`/api/disputes/${encodeURIComponent(disputeId)}/vote`, { method: "POST", body: { vote } });
+  if (result.ok) requestPointsCheck();
+  return result;
+};
 
 export const loadJudging = () => call("/api/disputes/judging");
 

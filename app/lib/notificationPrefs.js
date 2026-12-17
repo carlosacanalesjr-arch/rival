@@ -8,6 +8,7 @@ export const NOTIFICATION_PREF_DEFAULTS = {
   dailyChallengeReminder: true,
   challengeJoinReminder: true,
   challengeDisputeUpdates: true,
+  pointsUpdates: true,
 };
 
 // Settings rows, in the order they're shown.
@@ -35,9 +36,17 @@ export const NOTIFICATION_PREF_OPTIONS = [
     // this setting is hidden and stays on.
     addedLater: true,
   },
+  {
+    key: "pointsUpdates",
+    column: "points_updates",
+    label: "Points updates",
+    description: "Each time you earn points (finishing a challenge, a placement bonus, a program, judging), saved here so you can see it later.",
+    // Added by 20261228000000_points_updates.sql (hidden and on until it's run).
+    addedLater: true,
+  },
 ];
 
-// A database row (or null) -> { dailyChallengeReminder, challengeJoinReminder }.
+// A database row (or null) -> { dailyChallengeReminder, challengeJoinReminder, ... }.
 export function prefsFromRow(row) {
   const prefs = { ...NOTIFICATION_PREF_DEFAULTS };
   for (const { key, column } of NOTIFICATION_PREF_OPTIONS) {
@@ -46,14 +55,26 @@ export function prefsFromRow(row) {
   return prefs;
 }
 
-export const NOTIFICATION_PREF_COLUMNS = NOTIFICATION_PREF_OPTIONS.map((o) => o.column).join(", ");
-// The columns the table was created with (before any later migration).
-export const NOTIFICATION_PREF_BASE_COLUMNS = NOTIFICATION_PREF_OPTIONS.filter((o) => !o.addedLater)
-  .map((o) => o.column)
-  .join(", ");
-
 // "That column doesn't exist" (a later migration hasn't been run yet).
 export const isMissingColumnError = (error) => ["42703", "PGRST204"].includes(error?.code);
+
+// Reads the member's row with every setting whose column exists. Settings added by later
+// migrations are dropped newest first until the read works, so running one later migration but
+// not another still shows (and saves) the one that was run.
+//   read(columns) -> a Supabase query for those columns (.maybeSingle())
+// Returns { data, error, options }: `options` are the settings whose columns exist.
+export async function readNotificationPrefsRow(read) {
+  let options = [...NOTIFICATION_PREF_OPTIONS];
+  for (;;) {
+    const { data, error } = await read(options.map((o) => o.column).join(", "));
+    const later = options.filter((o) => o.addedLater);
+    if (!isMissingColumnError(error) || later.length === 0) return { data, error, options };
+    // The error names the missing column when it can; otherwise drop the newest later one.
+    const named = later.find((o) => (error?.message || "").includes(o.column));
+    const drop = named || later[later.length - 1];
+    options = options.filter((o) => o !== drop);
+  }
+}
 
 // PostgREST / Postgres codes for "that table doesn't exist" (the migration hasn't been run yet).
 export const isMissingTableError = (error) => ["PGRST205", "42P01"].includes(error?.code);

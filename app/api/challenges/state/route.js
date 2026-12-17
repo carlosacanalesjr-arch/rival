@@ -5,6 +5,7 @@ import {
   publicParticipation,
   getBalances,
   getUnreadCount,
+  notify,
   finalizeEndedChallenges,
   sendDueJoinReminders,
   sendDueDailyReminders,
@@ -13,6 +14,7 @@ import { getNotificationPrefs } from "@/app/lib/server/notificationPrefs";
 import { sendDueProgramLogReminders } from "@/app/lib/server/programChallengeStore";
 import { deliverDisputeNotices, openJudgingCount, processDisputes } from "@/app/lib/server/disputeStore";
 import { refundExpiredCodes } from "@/app/lib/server/shopStore";
+import { deliverPointsNotices } from "@/app/lib/server/pointsCelebrations";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +58,8 @@ export async function GET(request) {
     }
     // Dispute notices queued for the caller, if their "Disputes and judging" setting is on.
     await deliverDisputeNotices(caller.userId, prefs).catch((err) => console.error("Couldn't deliver dispute notices", err));
+    // Points awards queued for the caller's bell, if their "Points updates" setting is on.
+    await deliverPointsNotices(caller.userId, prefs, notify).catch((err) => console.error("Couldn't deliver points notices", err));
     // Expired, unused Shop codes give their points back before the balance is read.
     await refundExpiredCodes(caller.userId);
     const [{ lifetime, spendable }, unread, judging] = await Promise.all([

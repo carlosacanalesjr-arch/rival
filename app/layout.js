@@ -11,6 +11,7 @@ import { DealsProvider } from "@/app/lib/DealsContext";
 import { ThemeProvider } from "@/app/lib/ThemeContext";
 import AgreementGate from "@/app/components/legal/AgreementGate";
 import AccessGate from "@/app/components/access/AccessGate";
+import PointsCelebration from "@/app/components/PointsCelebration";
 import { AccessProvider } from "@/app/lib/AccessContext";
 import { CardioConversionsProvider } from "@/app/lib/CardioConversionsContext";
 import { CardioLogProvider } from "@/app/lib/CardioLogContext";
@@ -75,7 +76,10 @@ export default function RootLayout({ children }) {
                             <EventsProvider>
                               <DealsProvider>
                                 <AgreementGate>
-                                  <AccessGate>{children}</AccessGate>
+                                  <AccessGate>
+                                    {children}
+                                    <PointsCelebration />
+                                  </AccessGate>
                                 </AgreementGate>
                               </DealsProvider>
                             </EventsProvider>

@@ -100,3 +100,13 @@ export const DISPUTES_KEY = "rival:challenge-disputes";
 // Dispute notifications waiting to be delivered to a member: sent (or dropped, if they turned
 // "Disputes and judging" off) the next time they open the app, when their settings can be read.
 export const disputeInboxKey = (userId) => `rival:dispute-inbox:${userId}`;
+
+// --- Points celebrations (see app/lib/server/pointsCelebrations.js)
+// id -> award or pending points not shown to the member yet (the pop-up)
+export const pointsCelebrationsKey = (userId) => `rival:points-celebrations:${userId}`;
+// id -> award waiting to go in the notification bell (sent, or dropped if "Points updates" is off,
+// the next time the member opens the app, when their settings can be read)
+export const pointsNoticeInboxKey = (userId) => `rival:points-notice-inbox:${userId}`;
+// userId -> tier percents the member was shown "You've unlocked X% off" for. A tier leaves the
+// list when their spendable points drop below it, so coming back to it shows the prompt again.
+export const POINTS_TIER_PROMPTS_KEY = "rival:points-tier-prompts";

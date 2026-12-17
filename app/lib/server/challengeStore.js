@@ -59,6 +59,8 @@ import { resultKey } from "@/app/lib/challengeFlagReasons";
 import { isChallengeCategoryLaunched } from "@/app/lib/challengeCategories";
 import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
 import { addToBothBalances, readBalances } from "@/app/lib/server/pointsWallet";
+import { queuePointsAward } from "@/app/lib/server/pointsCelebrations";
+import { CELEBRATED_REASONS } from "@/app/lib/pointsMessages";
 import {
   getCompetitiveStrengthChallenge,
   isCompetitiveStrength,
@@ -70,7 +72,6 @@ import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POIN
 
 export { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POINTS_MODEL };
 export const INVALID_PENALTY = 1;
-const ORDINAL = { 1: "1st", 2: "2nd", 3: "3rd" };
 
 // --- identity -------------------------------------------------------------------------------
 // Callers are identified by app/lib/server/auth.js (verified Supabase access token).
@@ -253,7 +254,9 @@ export async function getPointsTotal(userId) {
 // `takeBack`: how much of a negative delta is earned points being taken back (leaving, dropping
 // below a goal, a result found invalid). What spendable can't cover is owed and comes out of the
 // next points earned (pointsWallet.js); penalties leave it 0 and just stop at 0.
-export async function addPoints(userId, delta, { reason, challenge = null, program = null, takeBack = 0 } = {}) {
+// Earning (a positive delta for a reason in CELEBRATED_REASONS) also queues the member's
+// celebration pop-up and bell entry (pointsCelebrations.js). `rank`: the placement, for "placement".
+export async function addPoints(userId, delta, { reason, challenge = null, program = null, takeBack = 0, rank = null } = {}) {
   await migrateLegacyTotal(userId);
   const { lifetime: total, lifetimeApplied: applied, spendable, spendableApplied, expired, owed } = await addToBothBalances(
     userId,
@@ -274,6 +277,18 @@ export async function addPoints(userId, delta, { reason, challenge = null, progr
     programId: program?.id ?? null,
     programTitle: program?.title ?? null,
   });
+  if (delta > 0 && CELEBRATED_REASONS.has(reason)) {
+    // Best effort: a missed message must never undo or block the points themselves.
+    await queuePointsAward(userId, {
+      reason,
+      points: delta,
+      challenge,
+      program,
+      rank,
+      spendable,
+      spendableBefore: spendable - spendableApplied,
+    }).catch((err) => console.error("Couldn't queue the points message", err));
+  }
   return { total, applied, spendable };
 }
 
@@ -462,17 +477,10 @@ async function recomputePlacementsLocked(challenge) {
       if (desired === current && (p.placementRank ?? null) === placementRank) return;
 
       if (desired !== current) {
-        await addPoints(userId, desired - current, { reason: "placement", challenge });
+        // A higher placement pops up and goes in the bell (pointsCelebrations.js).
+        await addPoints(userId, desired - current, { reason: "placement", challenge, rank });
       }
       await saveParticipant({ ...p, points: { ...p.points, placement: desired }, placementRank });
-
-      if (desired > current) {
-        const moved = current > 0 ? "moved up to" : "placed";
-        await notify(userId, {
-          title: `You ${moved} ${ORDINAL[rank]} in ${challenge.title}`,
-          body: `${desired - current} points have been added to your total.`,
-        });
-      }
     });
   }
 }
