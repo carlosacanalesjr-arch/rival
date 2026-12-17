@@ -21,6 +21,8 @@ import { LEVEL_STYLES, LevelSelector, FocusSelector } from "@/app/components/Lev
 import ImageSlot from "@/app/components/ImageSlot";
 import { getSectionSlug } from "@/app/components/ExerciseBreakdown";
 import { CheckIcon } from "@/app/components/CategoryIcon";
+import Link from "next/link";
+import { canOpenLiftAnalyzer } from "@/app/lib/liftAnalyzer/liftConfig";
 
 function TrophyIcon({ className }) {
   return (
@@ -283,6 +285,31 @@ function MyProgramRow({ program, onOpen, allPrograms, onCompletionAction }) {
   );
 }
 
+// The lift analyzer's way in, under the Olympic Weightlifting header (open or not).
+const LIFT_ANALYZER_CATEGORY = "Olympic Weightlifting";
+
+function LiftAnalyzerLink({ isTrainer }) {
+  const open = canOpenLiftAnalyzer({ isTrainer });
+  return (
+    <Link
+      href="/lift-analyzer"
+      className="flex items-center justify-between gap-3 border-t border-border-subtle px-4 py-3 hover:bg-surface-raised"
+    >
+      <div className="min-w-0">
+        <p className="text-sm font-bold text-foreground">Lift analyzer</p>
+        <p className="text-[11px] text-muted-2">Film a snatch or clean &amp; jerk, see your bar path and speed</p>
+      </div>
+      {open ? (
+        <span className="shrink-0 text-muted" aria-hidden>
+          →
+        </span>
+      ) : (
+        <span className="shrink-0 rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">Coming soon</span>
+      )}
+    </Link>
+  );
+}
+
 function CategoryDropdown({
   category,
   isTrainer,
@@ -326,7 +353,7 @@ function CategoryDropdown({
         aria-expanded={comingSoon ? undefined : isOpen}
         aria-disabled={comingSoon || undefined}
         className={`relative flex aspect-[16/9] flex-col justify-end overflow-hidden ${
-          comingSoon ? "rounded-2xl" : "cursor-pointer rounded-t-2xl"
+          comingSoon && category !== LIFT_ANALYZER_CATEGORY ? "rounded-2xl" : comingSoon ? "rounded-t-2xl" : "cursor-pointer rounded-t-2xl"
         }`}
       >
         <div className="absolute inset-0">
@@ -383,6 +410,8 @@ function CategoryDropdown({
           )}
         </div>
       </div>
+
+      {category === LIFT_ANALYZER_CATEGORY && <LiftAnalyzerLink isTrainer={isTrainer} />}
 
       {isOpen && !comingSoon && (
         <div className="space-y-3 border-t border-border-subtle p-3">

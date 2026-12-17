@@ -110,3 +110,6 @@ export const pointsNoticeInboxKey = (userId) => `rival:points-notice-inbox:${use
 // userId -> tier percents the member was shown "You've unlocked X% off" for. A tier leaves the
 // list when their spendable points drop below it, so coming back to it shows the prompt again.
 export const POINTS_TIER_PROMPTS_KEY = "rival:points-tier-prompts";
+// AI lift coaching uses this month (lift analyzer, app/api/lift-analyzer/coach): a counter per
+// member per month ("2026-12"), expiring after the month is over.
+export const liftCoachUsageKey = (userId, month) => `rival:lift-coach-usage:${userId}:${month}`;
