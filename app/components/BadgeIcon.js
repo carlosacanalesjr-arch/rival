@@ -21,7 +21,7 @@ export default function BadgeIcon({ id, earned }) {
       style={{ clipPath: DIAMOND_CLIP }}
     >
       <div className="relative h-full w-full overflow-hidden" style={{ clipPath: DIAMOND_CLIP }}>
-        <ImageSlot mediaKey={`badge-${id}`} alt="" showLabel={false} compact className="h-full w-full" />
+        <ImageSlot mediaKey={`badge-${id}`} alt="" showLabel={false} compact cropAspect={1} cropShape="diamond" cropWidth={256} className="h-full w-full" />
       </div>
     </div>
   );

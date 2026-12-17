@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
 import SegmentedControl from "@/app/components/explore/SegmentedControl";
 import ImageCropper from "@/app/components/shop/ImageCropper";
+import PhotoCropEditor from "@/app/components/PhotoCropEditor";
+import { isAcceptedImage, readCrop } from "@/app/lib/imageCrop";
 import { useAuth } from "@/app/lib/AuthContext";
 import { authFetch } from "@/app/lib/authFetch";
 import {
@@ -13,10 +15,10 @@ import {
   deleteProduct,
   fetchManagedAds,
   fetchManagedProducts,
-  removeShopImage,
+  removeReplacedImages,
   saveAd,
   saveProduct,
-  uploadShopImage,
+  uploadCroppedShopImage,
 } from "@/app/lib/shop/shopData";
 import {
   DEFAULT_CATEGORY_ID,
@@ -95,6 +97,116 @@ function RowActions({ item, onEdit, onToggle, onDelete }) {
   );
 }
 
+// ---- Image crops ------------------------------------------------------------------------------
+
+// What "Adjust crop" reopens for a saved row: its kept original and crop, or else the image itself.
+function savedImageSource(row) {
+  if (row?.image_original_url) return { source: row.image_original_url, crop: readCrop(row.image_crop) };
+  if (row?.image_url) return { source: row.image_url, crop: null };
+  return null;
+}
+
+const previewLabel = "text-[10px] font-semibold uppercase tracking-wide text-white/60";
+
+// How a product will look as a Shop card, while cropping.
+function ProductPreview({ cropBox, name, price }) {
+  const cents = Math.round(Number(price) * 100);
+  return (
+    <div className="flex items-end gap-4">
+      <div className="w-32 shrink-0 overflow-hidden rounded-xl bg-white/5">
+        {cropBox("w-full")}
+        <div className="px-2 py-1.5">
+          <p className="truncate text-xs font-bold">{name || "Product name"}</p>
+          <p className="text-[11px] text-white/70">{Number.isFinite(cents) && cents > 0 ? formatUsd(cents / 100) : "$24.99"}</p>
+        </div>
+      </div>
+      <div className="flex flex-col items-center gap-1">
+        {cropBox("h-12 w-12 rounded-lg")}
+        <span className={previewLabel}>List</span>
+      </div>
+    </div>
+  );
+}
+
+// How an ad will look as the home screen banner, while cropping.
+function AdPreview({ cropBox }) {
+  return (
+    <div className="mx-auto max-w-sm">
+      <div className="relative overflow-hidden rounded-xl">
+        {cropBox("w-full")}
+        <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold uppercase text-white">Sponsored</span>
+      </div>
+      <span className={`mt-1 block text-center ${previewLabel}`}>Home screen banner</span>
+    </div>
+  );
+}
+
+// "Crop" on a saved ad: re-crops its kept original (or picks a new image) without re-filling the form.
+function AdImageButton({ ad, user, onSaved }) {
+  const inputRef = useRef(null);
+  const [editing, setEditing] = useState(null); // { id, source, crop }
+  const [error, setError] = useState(null);
+
+  const open = () => {
+    const saved = savedImageSource(ad);
+    if (saved) setEditing({ id: Date.now(), ...saved });
+    else inputRef.current?.click();
+  };
+  const pickFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!isAcceptedImage(file) || file.size > 25 * 1024 * 1024) return setError("Use a JPG, PNG, or WebP under 25MB.");
+    setError(null);
+    setEditing({ id: Date.now(), source: file, crop: null });
+  };
+  const save = async (result) => {
+    const fields = await uploadCroppedShopImage(user.id, result, ad);
+    const saved = await saveAd(fields, ad.id);
+    removeReplacedImages(ad, saved);
+    onSaved(saved);
+    setEditing(null);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={open}
+        title={error || undefined}
+        className="rounded-full border border-border-subtle px-2.5 py-1 text-[11px] font-bold text-foreground"
+      >
+        {ad.image_url ? "Crop" : "Add image"}
+      </button>
+      <input ref={inputRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} onChange={pickFile} aria-label="Banner image" />
+      {editing && (
+        <PhotoCropEditor
+          key={editing.id}
+          title="Banner image"
+          source={editing.source}
+          initialCrop={editing.crop}
+          aspect={3}
+          shape="rounded"
+          outputWidth={1200}
+          previews={({ cropBox }) => <AdPreview cropBox={cropBox} />}
+          onChooseNew={() => inputRef.current?.click()}
+          onCancel={() => setEditing(null)}
+          onSave={save}
+        />
+      )}
+    </>
+  );
+}
+
+// What "Adjust crop" reopens in a form: the image picked but not yet saved (its original, or the
+// saved original it was re-cropped from), else the saved row's image.
+function adjustSource(pending, row) {
+  if (!pending) return savedImageSource(row);
+  if (pending.original) return { source: pending.original, crop: pending.crop };
+  const saved = savedImageSource(row);
+  return saved && { source: saved.source, crop: pending.crop };
+}
+
 // ---- Products ---------------------------------------------------------------------------------
 
 const emptyProduct = (user) => ({
@@ -153,7 +265,7 @@ function ProductsPanel({ user }) {
 
     setBusy(true);
     try {
-      const imageUrl = image ? await uploadShopImage(user.id, image.blob) : editing?.image_url || null;
+      const imageFields = image ? await uploadCroppedShopImage(user.id, image, editing) : {};
       const saved = await saveProduct(
         {
           business_name: form.business_name.trim(),
@@ -161,12 +273,12 @@ function ProductsPanel({ user }) {
           price_cents: price,
           description: form.description.trim() || null,
           link_url: link.value,
-          image_url: imageUrl,
+          ...imageFields,
           category: form.category,
         },
         editing?.id
       );
-      if (image && editing?.image_url) removeShopImage(editing.image_url);
+      if (image) removeReplacedImages(editing, saved);
       setItems((list) => [saved, ...(list || []).filter((p) => p.id !== saved.id)]);
       setMessage(editing ? "Product updated." : "Product added to the Shop.");
       reset();
@@ -203,7 +315,15 @@ function ProductsPanel({ user }) {
           <div className="mt-1 flex items-start gap-3">
             {(image?.preview || editing?.image_url) && <Thumb url={image?.preview || editing.image_url} />}
             <div className="min-w-0 flex-1">
-              <ImageCropper label="Image" outputWidth={800} outputHeight={800} onCropped={(blob, preview) => setImage({ blob, preview })} />
+              <ImageCropper
+                label="Product image"
+                outputWidth={800}
+                outputHeight={800}
+                shape="rounded"
+                adjust={adjustSource(image, editing)}
+                previews={({ cropBox }) => <ProductPreview cropBox={cropBox} name={form.name} price={form.price} />}
+                onCropped={(blob, preview, extra) => setImage((prev) => ({ blob, preview, ...extra, original: extra.original || prev?.original }))}
+              />
             </div>
           </div>
         </div>
@@ -299,13 +419,13 @@ function AdsPanel({ user }) {
     if (!image && !form.headline.trim()) return setMessage("Add an image or a headline.");
     setBusy(true);
     try {
-      const imageUrl = image ? await uploadShopImage(user.id, image.blob) : null;
+      const imageFields = image ? await uploadCroppedShopImage(user.id, image) : { image_url: null };
       const saved = await saveAd({
         business_name: form.business_name.trim(),
         headline: form.headline.trim() || null,
         discount_text: form.discount_text.trim() || null,
         link_url: link.value,
-        image_url: imageUrl,
+        ...imageFields,
       });
       setItems((list) => [saved, ...(list || [])]);
       setForm((f) => ({ ...f, headline: "", discount_text: "", link_url: "" }));
@@ -345,7 +465,15 @@ function AdsPanel({ user }) {
         <div>
           <span className="text-xs font-bold text-foreground-secondary">Banner image</span>
           <div className="mt-1">
-            <ImageCropper label="Banner image" outputWidth={1200} outputHeight={400} onCropped={(blob, preview) => setImage({ blob, preview })} />
+            <ImageCropper
+              label="Banner image"
+              outputWidth={1200}
+              outputHeight={400}
+              shape="rounded"
+              adjust={adjustSource(image, null)}
+              previews={({ cropBox }) => <AdPreview cropBox={cropBox} />}
+              onCropped={(blob, preview, extra) => setImage((prev) => ({ blob, preview, ...extra, original: extra.original || prev?.original }))}
+            />
           </div>
           {image && (
             <div className="relative mt-3 overflow-hidden rounded-xl" style={{ aspectRatio: "1200 / 400" }}>
@@ -388,7 +516,10 @@ function AdsPanel({ user }) {
                 {!ad.active && " · hidden"}
               </p>
             </div>
-            <RowActions item={ad} onToggle={toggle} onDelete={remove} />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <AdImageButton ad={ad} user={user} onSaved={(saved) => setItems((list) => list.map((x) => (x.id === saved.id ? saved : x)))} />
+              <RowActions item={ad} onToggle={toggle} onDelete={remove} />
+            </div>
           </li>
         ))}
       </ul>

@@ -3,10 +3,12 @@
 import { useRef, useState } from "react";
 import { useMedia } from "@/app/lib/MediaContext";
 import { useAuth } from "@/app/lib/AuthContext";
+import { isAcceptedImage } from "@/app/lib/imageCrop";
+import PhotoCropEditor from "@/app/components/PhotoCropEditor";
 
-// ~4MB raw file size guard — data URLs inflate ~33% on top of that, and localStorage
-// (the only persistence available in this all-client-side app) tops out around 5-10MB.
-const MAX_BYTES = 4 * 1024 * 1024;
+// Chosen files are cropped and re-encoded before saving (a JPEG at the spot's size, plus a
+// smaller copy of the original for re-cropping), so the file itself can be large.
+const MAX_BYTES = 25 * 1024 * 1024;
 
 function ImageIcon({ size = 18 }) {
   return (
@@ -49,6 +51,12 @@ function XIcon() {
 // sitting under card text invites taps that land on the text instead. In this mode the
 // placeholder/image is purely decorative and only a small corner button opens the picker,
 // so the rest of the card's surface is free for the card's own click handler.
+//
+// Choosing an image opens PhotoCropEditor in the slot's own shape; the pencil (or tapping a
+// compact thumbnail) reopens it on the saved original to change the crop, or pick another image.
+//   cropAspect   width / height to crop to (default: the slot's size on screen when opened)
+//   cropShape    "rect" | "rounded" | "circle" | "diamond" outline in the editor
+//   cropWidth    saved width in pixels (default 1200, or 240 for compact thumbnails)
 export default function ImageSlot({
   mediaKey,
   alt = "",
@@ -58,21 +66,42 @@ export default function ImageSlot({
   cornerControlsOnly = false,
   className = "",
   uploadedImageUrl,
+  cropAspect,
+  cropShape,
+  cropWidth,
 }) {
-  const { imageUrl, setImage, removeImage, imageFromUpload } = useMedia(
+  const { imageUrl, originalUrl, crop, saveCroppedImage, removeImage, imageFromUpload } = useMedia(
     mediaKey,
     uploadedImageUrl ? { imageUrl: uploadedImageUrl } : undefined
   );
   const { user } = useAuth();
   const isTrainer = Boolean(user?.isTrainer);
   const inputRef = useRef(null);
+  const boxRef = useRef(null);
   const [error, setError] = useState(null);
+  const [editing, setEditing] = useState(null); // { id, source, crop, aspect }
 
   // stopPropagation so these buttons work even when nested inside another clickable card.
   const openPicker = (e) => {
     if (!isTrainer) return;
     e?.stopPropagation();
     inputRef.current?.click();
+  };
+
+  const spotAspect = () => {
+    if (cropAspect) return cropAspect;
+    const el = boxRef.current;
+    return el && el.clientWidth && el.clientHeight ? el.clientWidth / el.clientHeight : 1;
+  };
+
+  // Reopens the editor on the saved original (or the image itself, for images saved before
+  // originals were kept), at the saved crop.
+  const openEditor = (e) => {
+    if (!isTrainer) return;
+    e?.stopPropagation();
+    if (!imageUrl || imageFromUpload) return openPicker();
+    setError(null);
+    setEditing({ id: Date.now(), source: originalUrl || imageUrl, crop: originalUrl ? crop : null, aspect: spotAspect() });
   };
 
   const handleRemove = (e) => {
@@ -86,22 +115,20 @@ export default function ImageSlot({
     const file = e.target.files?.[0];
     e.target.value = ""; // allow re-selecting the same file later
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
+    if (!isAcceptedImage(file)) {
       setError(compact || cornerControlsOnly ? null : "Choose an image file.");
       return;
     }
     if (file.size > MAX_BYTES) {
-      setError(compact || cornerControlsOnly ? null : "Image is too large (max 4MB).");
+      setError(compact || cornerControlsOnly ? null : "Image is too large (max 25MB).");
       return;
     }
     setError(null);
-    const reader = new FileReader();
-    reader.onload = () => setImage(reader.result);
-    reader.readAsDataURL(file);
+    setEditing({ id: Date.now(), source: file, crop: null, aspect: editing?.aspect || spotAspect() });
   };
 
   return (
-    <div className={`relative overflow-hidden ${className}`}>
+    <div ref={boxRef} className={`relative overflow-hidden ${className}`}>
       {isTrainer && (
         <input
           ref={inputRef}
@@ -116,7 +143,7 @@ export default function ImageSlot({
       {imageUrl ? (
         <>
           {isTrainer && !cornerControlsOnly ? (
-            <button type="button" onClick={openPicker} aria-label="Replace image" className="block h-full w-full">
+            <button type="button" onClick={openEditor} aria-label="Adjust or replace image" className="block h-full w-full">
               {/* eslint-disable-next-line @next/next/no-img-element -- runtime data URLs, not static assets */}
               <img src={imageUrl} alt={alt} className="h-full w-full object-cover" />
             </button>
@@ -127,8 +154,8 @@ export default function ImageSlot({
           {isTrainer && !compact && (
             <button
               type="button"
-              onClick={openPicker}
-              aria-label="Replace image"
+              onClick={openEditor}
+              aria-label="Adjust or replace image"
               className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white transition hover:bg-black"
             >
               <PencilIcon />
@@ -176,6 +203,24 @@ export default function ImageSlot({
           <ImageIcon size={compact ? 15 : 20} />
           {showLabel && <span className="text-[10px] font-semibold uppercase tracking-wide">{label}</span>}
         </button>
+      )}
+
+      {editing && (
+        <PhotoCropEditor
+          key={editing.id}
+          title={alt ? `Adjust image · ${alt}` : "Adjust image"}
+          source={editing.source}
+          initialCrop={editing.crop}
+          aspect={editing.aspect}
+          shape={cropShape || (compact ? "rounded" : "rect")}
+          outputWidth={cropWidth || (compact ? 240 : 1200)}
+          onChooseNew={() => inputRef.current?.click()}
+          onCancel={() => setEditing(null)}
+          onSave={async (result) => {
+            await saveCroppedImage(result);
+            setEditing(null);
+          }}
+        />
       )}
 
       {isTrainer && error && (
