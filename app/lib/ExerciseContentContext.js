@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useSyncExternalStore } from "react";
+import { FLAT_LEVEL_KEY, contentSourceKey, memberLevelKey } from "@/app/lib/programsData";
 import {
   isPilatesContentKey,
   usePilatesStoreState,
@@ -8,24 +9,23 @@ import {
   deleteClassContent,
 } from "@/app/lib/pilates/pilatesStore";
 
-// Persisted overlay for trainer-authored day/exercise content, layered on top of the
-// placeholder scaffolding in programsData.js at render time. Follows the same
-// useSyncExternalStore + localStorage pattern as AuthContext/MediaContext — this app has
-// no backend, so this is the only way admin edits can survive a reload.
+// Day content for the app. Program days come straight from the program (built-in workouts, or the
+// ones saved by Admin > Upload / Admin > Programs in Supabase, merged in ProgramsContext), so
+// every member sees the same thing. Pilates classes are edited and stored separately
+// (pilatesStore). The localStorage store below only holds day edits made with the old editor,
+// which saved on the trainer's own device and never reached members: the admin day editor shows
+// them so they can be published or discarded.
 const ExerciseContentContext = createContext(null);
 const STORAGE_KEY = "rival_exercise_content_v1";
 
-export const FLAT_LEVEL_KEY = "flat";
+export { FLAT_LEVEL_KEY };
 
-// Resolves which level's content a given day belongs to. Programs without a `levels` map
-// (most categories) always use FLAT_LEVEL_KEY. Leveled programs (Fire Dept Prep) use an
-// explicit level when the caller already knows it (the admin editor, from its route),
-// falling back to the athlete's own enrolledLevel — the same fallback getActiveWeeks uses
-// in programsData.js — so athlete-facing views build the exact same key without needing
-// to know the level explicitly.
+// The level key a day's exercise videos/images are attached to: the key whose workouts show (see
+// contentSourceKey in programsData.js). Members: their own level and agency focus. The admin
+// editor passes the level it's editing.
 export function resolveLevelKey(program, explicitLevel) {
-  if (!program?.levels) return FLAT_LEVEL_KEY;
-  return explicitLevel || program.enrolledLevel || Object.keys(program.levels)[0];
+  if (!program) return FLAT_LEVEL_KEY;
+  return contentSourceKey(program, explicitLevel || memberLevelKey(program));
 }
 
 export function buildDayKey(programId, levelKey, week, day) {
@@ -119,14 +119,20 @@ function emptyDay() {
   return { warmup: [], exercises: [], cooldown: [] };
 }
 
-// The one hook every render site (athlete-facing views and the admin editor) uses to
-// read/write a day's content. `baseDay` is the placeholder/seed day (or undefined);
-// `levelOverride` lets the admin editor pass an explicit level from its route instead of
-// relying on the athlete's enrolledLevel.
+// A program day's content (read-only; the admin editor saves through /api/admin/program-content).
+// `baseDay` is the day from the program's active weeks; `levelOverride` is the level the admin
+// editor is showing.
 export function useDayContent(program, week, day, baseDay, levelOverride) {
   const levelKey = resolveLevelKey(program, levelOverride);
-  const key = buildDayKey(program.id, levelKey, week, day);
-  return { ...useContentEntry(key, baseDay), levelKey };
+  return { content: baseDay || emptyDay(), levelKey };
+}
+
+// An edit of this day saved by the old editor on this device only (never seen by members), or null.
+export function useLegacyDayEdit(programId, levelKey, week, day) {
+  const ctx = useContext(ExerciseContentContext);
+  const key = buildDayKey(programId, levelKey, week, day);
+  const edit = ctx?.getDayOverride(key) || null;
+  return { edit, discard: () => ctx?.clearDayOverride(key) };
 }
 
 // Same read/write API for any content entry addressed by its own key. Pilates classes use

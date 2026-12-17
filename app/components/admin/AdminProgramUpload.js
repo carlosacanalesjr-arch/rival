@@ -15,7 +15,8 @@ const TEMPLATE_URL = "/templates/program-workouts-template.csv";
 
 const formatWhen = (iso) =>
   new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-const levelText = (levelKey) => (levelKey && levelKey !== "flat" ? ` · ${levelKey}` : "");
+// "Beginner~Police" (level + agency focus) shows as "Beginner · Police".
+const levelText = (levelKey) => (levelKey && levelKey !== "flat" ? ` · ${levelKey.split("~").join(" · ")}` : "");
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function Card({ title, children, right }) {
@@ -54,7 +55,10 @@ function HowTo() {
             <b>Required:</b> program (its name or id, as in Admin &gt; Programs), week (1, 2, 3…), day (1–7) and exercise.
           </li>
           <li>
-            <b>level:</b> blank for HYROX and for workouts shared by every level. Fill it in (Beginner, Intermediate, Advanced; Test-Ready for Public Safety Prep) to give one level its own workouts. Required for Fire Department Prep.
+            <b>level:</b> blank for HYROX and for workouts shared by every level. Fill it in (Beginner, Intermediate, Advanced; Test-Ready for Public Safety Prep) to give one level its own workouts. Required for Fire Department Prep. Same levels as Admin &gt; Programs, where each level can also be edited by hand.
+          </li>
+          <li>
+            <b>agency_focus:</b> Law Enforcement Prep only, optional (Police, DPS Trooper, Border Patrol). With a level, gives that level + agency its own workouts; blank = the level&apos;s workouts, which every agency uses unless it has its own.
           </li>
           <li>
             <b>order</b> sets the exercise order within a day (blank keeps the file&apos;s order). <b>sets</b> is a whole number; reps, time/distance and rest are free text (8-10, 250m, 90 sec).
@@ -265,7 +269,7 @@ function HistoryCard({ history, storage, onUndo, undoingId }) {
   const [armed, setArmed] = useState(null);
   const latestId = history.find((h) => !h.undone_at)?.id ?? null;
   return (
-    <Card title="Upload log">
+    <Card title="Change log (uploads and Admin > Programs edits)">
       {storage === "unavailable" ? (
         <p className="text-xs text-muted-2">The log starts once the program_sheet_sync migration is run in Supabase.</p>
       ) : storage === "error" ? (
@@ -314,7 +318,7 @@ function HistoryCard({ history, storage, onUndo, undoingId }) {
                   {programs.map((p) => (
                     <li key={`${p.programId}|${p.level}`} className="text-[11px] text-muted">
                       {p.programTitle}
-                      {p.level ? ` · ${p.level}` : ""}: +{p.added} ~{p.changed} −{p.removed}
+                      {levelText(p.level)}: +{p.added} ~{p.changed} −{p.removed}
                     </li>
                   ))}
                 </ul>

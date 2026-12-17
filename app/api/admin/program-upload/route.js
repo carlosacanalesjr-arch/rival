@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import { MAX_CSV_BYTES, parseProgramCsv, planUpload, stableJson, summarizePlan } from "@/app/lib/programUpload";
+import { RUN_MIGRATION, isMissing, loadUploaded } from "@/app/lib/server/programContent";
 
 export const dynamic = "force-dynamic";
 
@@ -16,19 +17,7 @@ export const dynamic = "force-dynamic";
 // Writes go through the database functions in 20261226000000_program_sheet_sync.sql, which also
 // check the caller is the trainer. Members' enrollment and progress are never touched.
 
-const MISSING = new Set(["PGRST205", "42P01", "PGRST202", "42883"]);
-const isMissing = (error) => Boolean(error && (MISSING.has(error.code) || /does not exist|schema cache/i.test(error.message || "")));
-const RUN_MIGRATION = "Run supabase/migrations/20261226000000_program_sheet_sync.sql in Supabase first (SQL Editor).";
 const bad = (error, status = 400) => Response.json({ error }, { status });
-
-async function loadUploaded(db) {
-  const { data, error } = await db.from("program_sheet_content").select("program_id, level_key, content");
-  if (error) {
-    if (isMissing(error)) return { storage: "unavailable", uploaded: new Map() };
-    throw new Error(error.message);
-  }
-  return { storage: "ok", uploaded: new Map(data.map((r) => [`${r.program_id}|${r.level_key}`, r.content])) };
-}
 
 function hashChanges(changes) {
   const stable = changes.map((c) => [c.programId, c.levelKey, c.before, c.after]);
