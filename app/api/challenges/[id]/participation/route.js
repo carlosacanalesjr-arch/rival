@@ -9,18 +9,21 @@ import {
   clearOpenFlags,
   publicParticipation,
   FINISH_POINTS_MODEL,
+  NO_POINTS_MODEL,
+  getAllParticipants,
 } from "@/app/lib/server/challengeStore";
 import { JOIN_AGREEMENT_VERSION } from "@/app/lib/challengePoints";
 import { isChallengeEnded } from "@/app/lib/challengeDates";
 import { goalSport, isRunningGoalJoinClosed, isRunningGoalJoinable, sameSlotChallengeIds } from "@/app/lib/runningGoals";
 import { getRedis, PARTICIPANTS_KEY } from "@/app/lib/kv";
-import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
+import { withLock, withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { isTrainingChallenge, VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
 import { isMissingColumnError } from "@/app/lib/notificationPrefs";
 import { linkedProgram, recordSuggestionEvent } from "@/app/lib/server/programChallengeStore";
 import { linkedChallengeCategory } from "@/app/lib/programChallenges";
 import { queuePendingPoints } from "@/app/lib/server/pointsCelebrations";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +52,48 @@ async function saveJoinAgreement(request, userId, challengeId, agreedAt, source 
   }
 }
 
-// Join: { agreed: true, name, initials, switchFrom? }.
+// Custom challenges that only members with a code can join (Admin > Challenges): has this member
+// already used a code for it, or does `code` work now? Codes are the same access codes as Admin >
+// Codes (kind "challenge_access"); the database checks and counts them. Returns null when they may
+// join, or { error, status }.
+async function checkJoinCode(request, challenge, code) {
+  const supabase = getUserSupabase(request);
+  try {
+    const { data: has, error } = await supabase.rpc("has_challenge_access", { p_challenge: challenge.customId });
+    if (error) {
+      if (["PGRST202", "42883", "PGRST205", "42P01"].includes(error.code)) {
+        return { error: "Join codes aren't set up yet. Try again later.", status: 503 };
+      }
+      throw error;
+    }
+    if (has) return null;
+    const text = typeof code === "string" ? code.trim() : "";
+    if (!text) return { error: "This challenge needs a join code.", status: 403, needsCode: true };
+    const { data: result, error: redeemError } = await supabase.rpc("redeem_challenge_code", {
+      p_code: text,
+      p_challenge: challenge.customId,
+    });
+    if (redeemError) throw redeemError;
+    if (result?.ok) return null;
+    const reasons = {
+      invalid: "That code isn't valid. Check the spelling and try again.",
+      wrong_challenge: "That code is for a different challenge.",
+      wrong_kind: "That code isn't a join code for this challenge.",
+      inactive: "That code is no longer active.",
+      not_yet: "That code isn't active yet.",
+      expired: "That code has expired.",
+      used_up: "That code has already been used.",
+      already_used: "You've already used this code.",
+      rate_limited: "Too many tries. Wait 15 minutes and try again.",
+    };
+    return { error: reasons[result?.reason] || "That code didn't work.", status: 403, needsCode: true };
+  } catch (err) {
+    console.error("Couldn't check a challenge join code", err);
+    return { error: "Couldn't check your code. Try again.", status: 502 };
+  }
+}
+
+// Join: { agreed: true, name, initials, switchFrom?, code? }.
 // One tier per activity per period (runningGoals.js): if the member is already in another tier of
 // the same sport's week/month, joining is refused with `tierConflict` ({ challengeId, title,
 // canSwitch }), and the app asks "Switch to this one instead?". Sending `switchFrom` with that
@@ -62,6 +106,7 @@ async function saveJoinAgreement(request, userId, challengeId, agreedAt, source 
 // finishes. Strength training challenges have no points at all. Idempotent — joining again while
 // already in returns the existing record.
 export async function POST(request, { params }) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in to join challenges" }, { status: 401 });
 
@@ -76,6 +121,19 @@ export async function POST(request, { params }) {
   if (body.agreed !== true) {
     return Response.json({ error: "Agree to the challenge rules to join." }, { status: 400 });
   }
+  // Paused by an admin (Admin > Challenges): no new members until it's resumed.
+  if ((challenge.paused || challenge.hidden) && !(await getParticipant(challenge.id, caller.userId))) {
+    const error = challenge.hidden ? "This challenge isn't open to join." : "This challenge is paused. Try again later.";
+    return Response.json({ error }, { status: 409 });
+  }
+  // Custom challenges: joining closes at the join deadline (by default, when it starts).
+  if (challenge.custom && Date.now() >= challenge.joinClosesAt && !(await getParticipant(challenge.id, caller.userId))) {
+    return Response.json({ error: "Joining for this challenge has closed." }, { status: 409 });
+  }
+  if (challenge.custom && challenge.joinRequiresCode && !(await getParticipant(challenge.id, caller.userId))) {
+    const problem = await checkJoinCode(request, challenge, body.code);
+    if (problem) return Response.json({ error: problem.error, needsCode: Boolean(problem.needsCode) }, { status: problem.status });
+  }
   // Joined from a program's "Want to compete while you train?" suggestion (analytics). Only kept
   // when that program really links to this challenge's category.
   const program = body.source?.type === "program_suggestion" ? linkedProgram(body.source.programId) : null;
@@ -85,18 +143,32 @@ export async function POST(request, { params }) {
       : null;
 
   // Under the user's lock so a double-tapped Join can't create two records / award two points.
+  // Custom challenges with a member limit also take the challenge's join lock (lock order: join →
+  // user), so two people can't both take the last place.
+  const joinLocked = (fn) =>
+    challenge.custom && challenge.maxParticipants ? withLock(`join:${challenge.customId}`, fn, { ttlMs: 15_000, waitMs: 5_000 }) : fn();
   return lockedResponse(() =>
-    withUserLock(caller.userId, async () => {
+    joinLocked(() => withUserLock(caller.userId, async () => {
       const existing = await getParticipant(challenge.id, caller.userId);
       if (existing?.disqualified) {
         return Response.json({ error: "Your result for this challenge was removed after review." }, { status: 409 });
       }
       if (existing) return Response.json({ participation: publicParticipation(existing) });
+      if (challenge.custom && challenge.maxParticipants) {
+        const tierIds = new Set(challenge.tierIds || [challenge.id]);
+        const taken = (await getAllParticipants()).filter(
+          (p) => tierIds.has(p.challengeId) && !p.disqualified && !(p.userId === caller.userId && p.challengeId === body.switchFrom)
+        ).length;
+        if (taken >= challenge.maxParticipants) {
+          return Response.json({ error: "This challenge is full." }, { status: 409 });
+        }
+      }
       if (challenge.kind === "running-goal") {
         // Running goals: joinable until they start (Monday / the 1st, 12:00 AM Central), and
         // from then on the next week's / month's challenge is the one to join.
         if (!isRunningGoalJoinable(challenge)) {
           const closed = isRunningGoalJoinClosed(challenge);
+          if (challenge.custom) return Response.json({ error: "Joining for this challenge has closed." }, { status: 409 });
           const next = challenge.period === "weekly" ? "next week's" : "next month's";
           return Response.json(
             { error: closed ? `Joining closed when this challenge started. Join ${next} challenge instead.` : "This challenge isn't open to join yet." },
@@ -124,11 +196,14 @@ export async function POST(request, { params }) {
           } else {
             const sport = goalSport(challenge);
             const title = otherChallenge?.title || "another tier";
+            const rule = challenge.custom
+              ? "You can be in one tier of this challenge, and it can't be switched once it starts."
+              : `You can be in one ${challenge.period} ${sport?.name || ""} challenge at a time, and it can't be switched once it starts.`;
             return Response.json(
               {
                 error: canSwitch
                   ? `You're already in the ${title}. Switch to this one instead?`
-                  : `You're already in the ${title}. You can be in one ${challenge.period} ${sport?.name || ""} challenge at a time, and it can't be switched once it starts.`,
+                  : `You're already in the ${title}. ${rule}`,
                 tierConflict: { challengeId: other.challengeId, title, canSwitch },
               },
               { status: 409 },
@@ -147,7 +222,9 @@ export async function POST(request, { params }) {
         joinedAt: new Date().toISOString(),
         score: null,
         points: { join: 0, submit: 0, finish: 0, placement: 0 },
-        ...(isTrainingChallenge(challenge) ? {} : { pointsModel: FINISH_POINTS_MODEL }),
+        ...(isTrainingChallenge(challenge)
+          ? {}
+          : { pointsModel: challenge.custom && !challenge.pointsEnabled ? NO_POINTS_MODEL : FINISH_POINTS_MODEL }),
         agreedAt,
         agreementVersion: JOIN_AGREEMENT_VERSION,
         ...(source ? { joinSource: source.type, joinProgramId: source.programId } : {}),
@@ -192,12 +269,13 @@ export async function POST(request, { params }) {
         },
         { status: 201 },
       );
-    }),
+    })),
   );
 }
 
 // Leave: removes the participant, their result + photo, and every point earned from it.
 export async function DELETE(request, { params }) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in first" }, { status: 401 });
 

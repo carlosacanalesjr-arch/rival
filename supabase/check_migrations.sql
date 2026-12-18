@@ -35,6 +35,7 @@ from (values
                                                          where table_schema = 'public' and table_name = 'notification_preferences' and column_name = 'points_updates')),
   (24, '20261229000000_lift_analyses.sql',              to_regclass('public.lift_analyses') is not null),
   (25, '20261230000000_program_images.sql',             to_regclass('public.program_images') is not null),
-  (26, '20261231000000_member_events.sql',              to_regclass('public.member_events') is not null)
+  (26, '20261231000000_member_events.sql',              to_regclass('public.member_events') is not null),
+  (27, '20270101000000_challenge_builder.sql',          to_regclass('public.custom_challenges') is not null)
 ) as m(n, migration, applied)
 order by n;

@@ -137,7 +137,9 @@ export function readVideoDuration(file) {
 }
 
 // Checks a picked file against the rules. Returns { seconds } or { error }.
-export async function checkVideoFile(file) {
+// `maxSeconds`: a custom challenge's own limit (Admin > Challenges), at most MAX_VIDEO_SECONDS.
+export async function checkVideoFile(file, maxSeconds = MAX_VIDEO_SECONDS) {
+  const limit = Math.min(MAX_VIDEO_SECONDS, maxSeconds || MAX_VIDEO_SECONDS);
   if (!VIDEO_TYPES[file.type]) return { error: "Choose an MP4, MOV or WebM video." };
   if (file.size > MAX_VIDEO_BYTES) {
     return { error: `That video is ${Math.ceil(file.size / 1024 / 1024)} MB. The limit is ${MAX_VIDEO_MB} MB: film in 1080p or 720p, or trim it.` };
@@ -148,8 +150,8 @@ export async function checkVideoFile(file) {
   } catch {
     return { error: "Couldn't read that video. Try another one." };
   }
-  if (seconds > MAX_VIDEO_SECONDS + 0.5) {
-    return { error: `That video is ${Math.round(seconds)} seconds. The limit is ${MAX_VIDEO_SECONDS} seconds: trim it and try again.` };
+  if (seconds > limit + 0.5) {
+    return { error: `That video is ${Math.round(seconds)} seconds. The limit is ${limit} seconds: trim it and try again.` };
   }
   return { seconds };
 }

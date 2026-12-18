@@ -2,6 +2,7 @@ import { getRedis, CHALLENGE_FLAGS_KEY, INVALID_RESULTS_KEY } from "@/app/lib/kv
 import { getVerifiedUser } from "@/app/lib/server/auth";
 import { withLock, lockedResponse } from "@/app/lib/server/locks";
 import { getChallenge, invalidateRealResult, userIdFromEntryId } from "@/app/lib/server/challengeStore";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,7 @@ export const dynamic = "force-dynamic";
 //             finalized, everyone below moves up. Seeded athletes have no account, so for them
 //             it's just removed from the leaderboard.
 export async function PATCH(request, { params }) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller?.isAdmin) {
     return Response.json({ error: "Forbidden" }, { status: 403 });

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useAuth } from "@/app/lib/AuthContext";
-import { strengthChallenges, isTrainingChallenge, COMPETITIVE_STRENGTH_TEMPLATES } from "@/app/lib/strengthChallenges";
+import { strengthChallenges, isTrainingChallenge, COMPETITIVE_STRENGTH_TEMPLATES, formatDuration } from "@/app/lib/strengthChallenges";
 import { resetStrengthPlan, saveStrengthPlan, useAllStrengthPlans, useStrengthReviews } from "@/app/lib/strengthClient";
 import { isChallengeCategoryLaunched } from "@/app/lib/challengeCategories";
 
@@ -37,7 +37,7 @@ function ReviewCard({ item, onDecide }) {
         </span>
       </div>
       <p className="mt-2 text-sm font-bold text-foreground">
-        {item.name} · {item.score} push-ups
+        {item.name} · {item.scoreFormat === "time" ? formatDuration(item.score) : `${item.score} ${item.unit || "push-ups"}`}
       </p>
       <p className="text-[11px] text-muted-2">
         {item.challengeTitle} · {item.finalized ? `ended ${item.endDate}` : `ends ${item.endDate}`}

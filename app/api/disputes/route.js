@@ -3,6 +3,7 @@ import { getChallenge } from "@/app/lib/server/challengeStore";
 import { challengeDisputeView, DisputeError, fileDispute } from "@/app/lib/server/disputeStore";
 import { lockedResponse } from "@/app/lib/server/locks";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,7 @@ function load(id) {
 }
 
 export async function GET(request) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in first" }, { status: 401 });
   const challenge = load(new URL(request.url).searchParams.get("challenge"));
@@ -24,6 +26,7 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in first" }, { status: 401 });
   const body = (await request.json().catch(() => null)) || {};

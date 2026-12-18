@@ -8,6 +8,7 @@ import {
 } from "@/app/lib/server/programChallengeStore";
 import { challengeToday } from "@/app/lib/runningGoals";
 import { linkedChallengeCategory } from "@/app/lib/programChallenges";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -18,12 +19,14 @@ export const dynamic = "force-dynamic";
 //   POST { action: "workout", programId, done } -> a program day checked off (or unchecked) today,
 //                                                for the daily "log it" reminder
 export async function GET(request) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in first" }, { status: 401 });
   return Response.json({ dismissals: await getSuggestionDismissals(caller.userId), today: challengeToday() });
 }
 
 export async function POST(request) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in first" }, { status: 401 });
   const body = (await request.json().catch(() => null)) || {};

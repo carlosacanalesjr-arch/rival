@@ -14,6 +14,7 @@ import { isChallengeEnded } from "@/app/lib/challengeDates";
 import { signVideoUrls } from "@/app/lib/server/strengthStore";
 import { processDisputes } from "@/app/lib/server/disputeStore";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,7 @@ async function avatarsByUser(request, userIds) {
 
 // Full ranked leaderboard — only for members who have joined this challenge.
 export async function GET(request, { params }) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in first" }, { status: 401 });
 

@@ -80,7 +80,7 @@ export async function addTrainingLog(challenge, userId, { value, date, photoUrl 
   if (logs.length >= MAX_LOGS_PER_CHALLENGE) throw new StrengthError("You've logged the most this challenge allows.");
 
   const log = { id: randomUUID().slice(0, 8), value, date, at: new Date().toISOString() };
-  await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, log.id)]: photoUrl });
+  if (photoUrl) await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, log.id)]: photoUrl });
   return settleLogs(challenge, p, [...logs, log]);
 }
 
@@ -151,7 +151,8 @@ export async function getReviewQueue() {
   const items = [];
   // Competitive challenges run monthly (ids made from the month), so find them from who joined.
   const ids = [...new Set(participants.map((p) => p.challengeId))];
-  const competitive = ids.map(getChallenge).filter((c) => c && isCompetitiveStrength(c));
+  // Custom video challenges are reviewed here too when their top-3 review is on (Admin > Challenges).
+  const competitive = ids.map(getChallenge).filter((c) => c && isCompetitiveStrength(c) && (!c.custom || c.reviewTop3));
   competitive.sort((a, b) => b.startDay.localeCompare(a.startDay) || a.title.localeCompare(b.title));
   for (const challenge of competitive) {
     const mine = participants.filter((p) => p.challengeId === challenge.id);
@@ -170,6 +171,8 @@ export async function getReviewQueue() {
         initials: p.initials,
         rank: entry.rank,
         score: p.score,
+        unit: challenge.custom ? challenge.unit : "push-ups",
+        scoreFormat: challenge.scoreFormat || null,
         submittedAt: p.submittedAt,
         videoPath: p.videoPath || null,
         videoSeconds: p.videoSeconds ?? null,

@@ -26,7 +26,8 @@ export const APPLIES_TO = [
 // Programs a code can unlock: the program categories (Pilates, HYROX, …).
 export const CODE_PROGRAMS = programCategories;
 
-export const kindLabel = (id) => CODE_KINDS.find((k) => k.id === id)?.label || id;
+export const kindLabel = (id) =>
+  id === "challenge_access" ? "Challenge join code" : CODE_KINDS.find((k) => k.id === id)?.label || id;
 
 const isMissing = (error) => ["PGRST202", "PGRST205", "42P01", "42883"].includes(error?.code);
 
@@ -40,6 +41,7 @@ const formatDay = (iso) =>
 // membership for your first month".
 export function describeBenefit(r) {
   if (!r?.kind) return "";
+  if (r.kind === "challenge_access") return "Lets you join a code-only challenge";
   if (r.kind === "app_access") return `${r.days} days of free membership`;
   if (r.kind === "program_access") return `${r.program_id} for ${r.days} days`;
   const target = r.applies_to === "program" ? r.program_id : r.applies_to === "all" ? "everything" : "membership";
@@ -76,6 +78,8 @@ export function codeMessage(r, { atGate = false } = {}) {
         : "That code unlocks a program or a discount, not membership. To join you need an invite code; you can use this one after you sign up.";
     case "rate_limited":
       return "Too many tries. Wait 15 minutes and try again.";
+    case "challenge_code":
+      return "That's a join code for a challenge. Open the challenge and enter it when you join.";
     default:
       return "That code didn't work. Try again.";
   }

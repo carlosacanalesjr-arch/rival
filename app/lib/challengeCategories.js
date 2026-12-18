@@ -45,7 +45,9 @@ export function canOpenChallengeCategory(name, isTrainer) {
   return category.launched || Boolean(isTrainer);
 }
 
-// Same check for one challenge, by its category.
+// Same check for one challenge, by its category. Custom challenges (Admin > Challenges) are open to
+// everyone once published, whatever their category: publishing is the launch.
 export function canOpenChallenge(challenge, isTrainer) {
+  if (challenge?.custom) return Boolean(getChallengeCategory(challenge.category)) || Boolean(isTrainer);
   return canOpenChallengeCategory(challenge?.category, isTrainer);
 }

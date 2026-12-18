@@ -5,6 +5,7 @@ import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { formatAmount, formatRunDay, goalSport, goalWords, isValidRunDate } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ async function load(request, params) {
     const error = Date.now() < challenge.startsAt ? `This challenge starts ${challenge.startLabel}.` : "This challenge has ended.";
     return { response: Response.json({ error }, { status: 409 }) };
   }
+  if (challenge.paused) return { response: Response.json({ error: "This challenge is paused. Try again later." }, { status: 409 }) };
   return { caller, challenge };
 }
 
@@ -50,6 +52,7 @@ const handled = (fn) =>
 // A single log over the sport's `reviewOver` is saved as "needs review" and goes to the admin
 // review queue; over `maxPerLog` it's refused.
 export async function POST(request, { params }) {
+  await loadChallengeDefinitions();
   const { response, caller, challenge } = await load(request, params);
   if (response) return response;
 
@@ -69,14 +72,24 @@ export async function POST(request, { params }) {
       { status: 400 }
     );
   }
-  if (typeof body.photoUrl !== "string" || !PHOTO_PATTERN.test(body.photoUrl)) {
-    return Response.json({ error: "Attach a PNG, JPEG, WebP, or GIF photo" }, { status: 400 });
-  }
-  if (body.photoUrl.length > MAX_PHOTO_CHARS) {
-    return Response.json({ error: "Photo is too large. Try a smaller image." }, { status: 413 });
+  // Custom challenges can ask for no proof (Admin > Challenges).
+  const noProof = challenge.custom && challenge.proofType === "none";
+  if (!noProof) {
+    if (typeof body.photoUrl !== "string" || !PHOTO_PATTERN.test(body.photoUrl)) {
+      return Response.json({ error: "Attach a PNG, JPEG, WebP, or GIF photo" }, { status: 400 });
+    }
+    if (body.photoUrl.length > MAX_PHOTO_CHARS) {
+      return Response.json({ error: "Photo is too large. Try a smaller image." }, { status: 413 });
+    }
   }
   const needsReview = miles > sport.reviewOver;
-  const verification = needsReview ? "needs_review" : VERIFICATIONS.has(body.verification) ? body.verification : "needs_review";
+  const verification = noProof
+    ? "none"
+    : needsReview
+      ? "needs_review"
+      : VERIFICATIONS.has(body.verification)
+        ? body.verification
+        : "needs_review";
   const detectedValue = Number.isFinite(Number(body.detectedValue)) ? Number(body.detectedValue) : null;
 
   return handled(async () => {
@@ -84,7 +97,7 @@ export async function POST(request, { params }) {
       logRunToJoined(
         challenge,
         caller.userId,
-        { miles, date: body.date, photoUrl: body.photoUrl, verification, detectedValue },
+        { miles, date: body.date, photoUrl: noProof ? null : body.photoUrl, verification, detectedValue },
         { isAdmin: caller.isAdmin }
       )
     );
@@ -117,6 +130,7 @@ export async function POST(request, { params }) {
 
 // Delete one of your runs: ?run=<id>. It comes off every challenge it counted toward.
 export async function DELETE(request, { params }) {
+  await loadChallengeDefinitions();
   const { response, caller, challenge } = await load(request, params);
   if (response) return response;
   const runId = new URL(request.url).searchParams.get("run") || "";

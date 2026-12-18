@@ -54,6 +54,8 @@ export const OPEN_STATUSES = new Set(["judging", "decided", "admin"]);
 // When a challenge's dispute window closes (ms), or null for challenges without one.
 export function disputeWindowClosesAt(challenge, endsAt) {
   if (!challenge || challenge.kind === "strength-training" || !Number.isFinite(endsAt)) return null;
+  // Custom challenges with disputes turned off (Admin > Challenges): places pay when it ends.
+  if (challenge.custom && !challenge.disputesEnabled) return null;
   return endsAt + DISPUTE_WINDOW_HOURS * HOUR_MS;
 }
 

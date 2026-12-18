@@ -40,12 +40,15 @@ export default function ChallengeJoinButton({ challenge, size = "md", className 
     label =
       challenge.kind === "running-goal" ? goalWords(challenge.sport).logLabel : challenge.kind === "strength-training" ? "Log Progress" : "Submit Results";
     variant = "btn-accent-outline";
-  } else if (challenge.kind === "running-goal" && !challenge.joinable) {
+  } else if (challenge.paused) {
+    label = "Paused";
+    variant = "btn-secondary text-muted";
+  } else if ((challenge.kind === "running-goal" || challenge.custom) && !challenge.joinable) {
     label = "Joining Closed";
     variant = "btn-secondary text-muted";
   } else if (challenge.upcoming) {
     label =
-      challenge.kind !== "running-goal"
+      challenge.kind !== "running-goal" || challenge.custom
         ? `Join · Starts ${challenge.startLabel}`
         : challenge.period === "weekly"
           ? "Join Next Week"
