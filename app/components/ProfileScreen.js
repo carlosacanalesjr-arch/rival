@@ -181,6 +181,20 @@ export default function ProfileScreen({ id }) {
 
         <ProfileAccessSection />
 
+        <Link
+          href="/calendar"
+          className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3 hover:bg-surface-raised"
+          data-testid="profile-calendar"
+        >
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-foreground">My calendar</p>
+            <p className="text-[11px] text-muted-2">Your events, tapers, recovery days and workouts</p>
+          </div>
+          <span className="shrink-0 text-muted" aria-hidden>
+            →
+          </span>
+        </Link>
+
         <div className="sticky top-[49px] z-20 flex border-b border-border-subtle bg-background/95 backdrop-blur">
           {TABS.map((tab) => (
             <button

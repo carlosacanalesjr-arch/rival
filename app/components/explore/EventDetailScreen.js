@@ -10,6 +10,7 @@ import EventTypeArt from "@/app/components/explore/EventTypeArt";
 import { siteName } from "@/app/lib/officialEvents";
 import { eventTypeLabel } from "@/app/lib/eventTypes";
 import { formatEventLocation, formatEventPrice, formatEventWhen, isEventLive } from "@/app/lib/eventDisplay";
+import CompetingButton from "@/app/components/taper/CompetingButton";
 
 function BackIcon() {
   return (
@@ -163,6 +164,12 @@ export default function EventDetailScreen({ id }) {
             )}
           </div>
         </div>
+
+        {!ended && event.status !== "removed" && (
+          <section className="mt-5 px-4">
+            <CompetingButton event={event} />
+          </section>
+        )}
 
         <section className="mt-6 px-4">
           {official ? (

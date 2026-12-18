@@ -102,6 +102,9 @@ export function ExerciseGroup({ title, items, keyPrefix, imageKeyPrefix, complet
                   <span className="text-xs font-semibold text-foreground-secondary">{item.name}</span>
                   <span className="shrink-0 text-[11px] text-muted-2">{formatPrescription(item)}</span>
                 </div>
+                {item.adjustedFrom && (
+                  <p className="mt-0.5 text-[10px] font-semibold text-amber-400">Tapered · was {formatPrescription(item.adjustedFrom)}</p>
+                )}
                 {item.notes && <p className="mt-0.5 text-[11px] text-muted-2">{item.notes}</p>}
                 <VideoLinkField mediaKey={`exercise:${keyPrefix}:${sectionSlug}:${i}`} uploadedVideoUrl={item.videoUrl} />
                 {canSwap && (

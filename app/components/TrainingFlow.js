@@ -38,6 +38,10 @@ import {
 import { useCardioLog } from "@/app/lib/CardioLogContext";
 import CardioConverterSheet from "@/app/components/CardioConverterSheet";
 import { useCardioConversions } from "@/app/lib/CardioConversionsContext";
+import { useMemberEvents, useToday } from "@/app/lib/taper/eventsStore";
+import { adjustDay, adjustmentBadge, adjustmentDetail, buildSchedule, formatDate, slotKey } from "@/app/lib/taper/taperPlan";
+import ProgramEvents from "@/app/components/taper/ProgramEvents";
+import EventSheet from "@/app/components/taper/EventSheet";
 
 function BackIcon() {
   return (
@@ -74,9 +78,13 @@ function SwapHeaderIcon() {
   );
 }
 
-function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExercise }) {
+// `session` (event tapering): where this workout falls on the member's calendar and, in a taper,
+// how it's adjusted (app/lib/taper/taperPlan.js). Only what's shown changes: the program doesn't.
+function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExercise, session, today }) {
   const [expanded, setExpanded] = useState(false);
-  const { content } = useDayContent(program, week.week, day.day, day.source);
+  const { content: written } = useDayContent(program, week.week, day.day, day.source);
+  const adjustment = !isComplete ? session?.adjustment || null : null;
+  const content = adjustment ? adjustDay(written, adjustment) : written;
   const hasBreakdown = Boolean(content.warmup?.length || content.exercises?.length || content.cooldown?.length);
   // Includes level so different levels of the same leveled program never share an
   // image/video for the "same" week/day/exercise position once they have distinct content.
@@ -129,7 +137,17 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExer
           />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold text-foreground">{content.label ?? day.label}</p>
+          <p className="text-sm font-bold text-foreground">
+            {content.label ?? day.label}
+            {!isComplete && session?.date && today && (
+              <span className="ml-1.5 text-[11px] font-semibold text-muted-2">{session.date === today ? "Today" : formatDate(session.date, { today })}</span>
+            )}
+          </p>
+          {adjustment && (
+            <p className="mt-0.5 inline-block rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-400" data-testid="taper-badge">
+              {adjustmentBadge(adjustment, today)}
+            </p>
+          )}
           {content.exercises?.length > 0 ? (
             <p className="mt-0.5 truncate text-xs text-muted-2">
               {content.exercises.map((e) => e.name).join(" · ")}
@@ -168,6 +186,7 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExer
       </div>
       {hasBreakdown && expanded && (
         <div className="space-y-2 border-t border-border-subtle p-3">
+          {adjustment && <p className="text-[11px] font-semibold text-amber-400">{adjustmentDetail(adjustment)}</p>}
           <DayEquipment equipment={content.equipment} />
           {[
             ["Warm-Up", content.warmup],
@@ -191,7 +210,7 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExer
   );
 }
 
-function WeekPanel({ program, week, onDayToggle, onSwapExercise }) {
+function WeekPanel({ program, week, onDayToggle, onSwapExercise, schedule, today }) {
   const days = getDaysForWeek(program, week);
   const completed = getCompletedDays(program, week.week);
   // Images follow the member's own level (and agency focus), falling back to shared images.
@@ -231,6 +250,8 @@ function WeekPanel({ program, week, onDayToggle, onSwapExercise }) {
             onToggle={() => onDayToggle(week, day, days.length)}
             mediaKey={`day-thumb:${program.id}:${levelKey}:${week.week}:${day.day}`}
             onSwapExercise={onSwapExercise}
+            session={schedule?.bySlot.get(slotKey(week.week, day.day))}
+            today={today}
           />
         ))}
       </div>
@@ -270,9 +291,15 @@ export default function TrainingFlow({ id, justStarted = false }) {
   // The converter (header icon and Swap buttons) only shows once its table exists and has rows
   // (20261222000000_cardio_converter.sql).
   const { available: converterAvailable } = useCardioConversions();
+  // Event tapering: the member's events and today's date (null while rendering on the server).
+  const { events: memberEvents, allRules } = useMemberEvents();
+  const today = useToday();
+  // null = closed; { initial } = the add/edit event sheet.
+  const [eventSheet, setEventSheet] = useState(null);
 
   const weeks = program ? getActiveWeeks(program) : [];
   const status = program ? getEnrollmentStatus(program) : "not-enrolled";
+  const schedule = program && today && status === "enrolled" ? buildSchedule({ program, events: memberEvents, allRules, today }) : null;
 
   // Scroll to the athlete's current pending week whenever it changes — on first mount
   // (auto, no animation) and again whenever completing a week auto-advances it (smooth, so
@@ -476,6 +503,16 @@ export default function TrainingFlow({ id, justStarted = false }) {
         </button>
       </header>
 
+      <div className="pt-3">
+        <ProgramEvents
+          program={program}
+          schedule={schedule}
+          today={today}
+          onAdd={() => setEventSheet({ initial: { programId: program.id } })}
+          onEdit={(event) => setEventSheet({ initial: event })}
+        />
+      </div>
+
       <div className="mx-auto flex w-full max-w-md items-center justify-between px-4 py-3">
         <button
           onClick={() => goToIndex(viewedIndex - 1)}
@@ -527,7 +564,15 @@ export default function TrainingFlow({ id, justStarted = false }) {
         className="no-scrollbar flex flex-1 snap-x snap-mandatory overflow-x-auto"
       >
         {weeks.map((w) => (
-          <WeekPanel key={w.week} program={program} week={w} onDayToggle={handleDayToggle} onSwapExercise={converterAvailable ? setConverterRequest : null} />
+          <WeekPanel
+            key={w.week}
+            program={program}
+            week={w}
+            onDayToggle={handleDayToggle}
+            onSwapExercise={converterAvailable ? setConverterRequest : null}
+            schedule={schedule}
+            today={today}
+          />
         ))}
       </main>
 
@@ -557,6 +602,8 @@ export default function TrainingFlow({ id, justStarted = false }) {
           </div>
         </div>
       )}
+
+      {eventSheet && <EventSheet initial={eventSheet.initial} onClose={() => setEventSheet(null)} />}
 
       {converterRequest && (
         <CardioConverterSheet
