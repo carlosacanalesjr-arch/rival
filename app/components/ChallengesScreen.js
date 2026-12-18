@@ -136,7 +136,8 @@ function CategoryDropdown({ categories, counts, selected, onSelect }) {
 // One card in a horizontal challenge row. Deliberately minimal — icon banner, title, a one-line
 // summary, dates + joined count, and the action button. Everything else (full description,
 // rules, how to submit, prize, posted date) lives on the detail page.
-function ChallengeCard({ challenge, onOpen }) {
+// Also the member-card preview in Admin > Challenges (`preview`: no Join button action).
+export function ChallengeCard({ challenge, onOpen, preview = false }) {
   return (
     <div
       role="link"
@@ -150,10 +151,18 @@ function ChallengeCard({ challenge, onOpen }) {
       }}
       className="flex w-72 shrink-0 cursor-pointer flex-col overflow-hidden rounded-3xl border border-border-subtle bg-surface"
     >
-      <div className={`relative flex h-28 items-center justify-center bg-gradient-to-br ${challenge.accent}`}>
-        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 text-white backdrop-blur-sm">
-          <CategoryIcon category={challenge.category} size={28} />
-        </span>
+      <div className={`relative flex h-28 items-center justify-center overflow-hidden bg-gradient-to-br ${challenge.accent}`}>
+        {challenge.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- admin-uploaded image in the challenge-images bucket
+          <img src={challenge.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        ) : (
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 text-white backdrop-blur-sm">
+            <CategoryIcon category={challenge.category} size={28} />
+          </span>
+        )}
+        {challenge.paused && (
+          <span className="absolute left-3 top-3 rounded-full bg-amber-500/90 px-2.5 py-1 text-label text-black">Paused</span>
+        )}
         <span className="absolute right-3 top-3 rounded-full bg-black/35 px-2.5 py-1 text-label text-white backdrop-blur-sm">
           {challenge.duration}
         </span>
@@ -163,7 +172,9 @@ function ChallengeCard({ challenge, onOpen }) {
         <p className="truncate text-subheading text-foreground">{challenge.title}</p>
         <p className="mt-1.5 line-clamp-2 text-body text-muted">{challenge.summary}</p>
         <p className="mt-3 text-meta text-muted-2">
-          {challenge.kind === "running-goal" ? challenge.dateRange : formatDateRange(challenge.startDate, challenge.endDate)} ·{" "}
+          {challenge.kind === "running-goal" || challenge.custom
+            ? challenge.dateRange
+            : formatDateRange(challenge.startDate, challenge.endDate)} ·{" "}
           {challenge.participants.toLocaleString()} joined
         </p>
         {isTrainingChallenge(challenge) && (
@@ -200,7 +211,13 @@ function ChallengeCard({ challenge, onOpen }) {
           </div>
         )}
         <div className="mt-auto pt-5">
-          <ChallengeJoinButton challenge={challenge} className="w-full" />
+          {preview ? (
+            <span className="btn btn-primary pointer-events-none w-full">
+              {challenge.upcoming ? `Join · Starts ${challenge.startLabel}` : "Join Challenge"}
+            </span>
+          ) : (
+            <ChallengeJoinButton challenge={challenge} className="w-full" />
+          )}
         </div>
       </div>
     </div>
@@ -279,8 +296,13 @@ export default function ChallengesScreen() {
   const counts = Object.fromEntries(
     CHALLENGE_CATEGORIES.map(({ name }) => [name, listed.filter((c) => c.category === name).length])
   );
-  const items = listed.filter((c) => c.category === selectedCategory.name);
+  const inCategory = listed.filter((c) => c.category === selectedCategory.name);
+  // Custom challenges (Admin > Challenges) get their own row, even in a category that hasn't
+  // launched (publishing one is its launch).
+  const customItems = inCategory.filter((c) => c.custom);
+  const items = inCategory.filter((c) => !c.custom);
   const pastItems = past.filter((c) => c.category === selectedCategory.name);
+  const shownPast = locked ? pastItems.filter((c) => c.custom) : pastItems;
   const dailyItems = items.filter((c) => getCadence(c) === "daily");
   const weeklyItems = items.filter((c) => getCadence(c) === "weekly");
   const monthlyItems = items.filter((c) => getCadence(c) === "monthly");
@@ -349,8 +371,9 @@ export default function ChallengesScreen() {
           )}
         </div>
 
+        {customItems.length > 0 && <ChallengeRow title="Featured Challenges" items={customItems} onOpen={openChallenge} />}
         {locked ? (
-          <CategoryComingSoon category={selectedCategory.name} />
+          customItems.length === 0 && <CategoryComingSoon category={selectedCategory.name} />
         ) : isStrength ? (
           <>
             <ChallengeRow title="Training Challenges" items={trainingItems} onOpen={openChallenge} />
@@ -376,7 +399,7 @@ export default function ChallengesScreen() {
             />
           </>
         )}
-        {!locked && pastItems.length > 0 && <ChallengeRow title="Past Challenges" items={pastItems} onOpen={openChallenge} />}
+        {shownPast.length > 0 && <ChallengeRow title="Past Challenges" items={shownPast} onOpen={openChallenge} />}
 
         <OverallRankings />
       </main>

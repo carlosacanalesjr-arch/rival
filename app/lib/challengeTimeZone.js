@@ -44,3 +44,37 @@ export function zonedMidnight(y, m, d) {
   at = guess - zoneOffset(at);
   return at;
 }
+
+// The instant (ms) a wall-clock time (y, m, d, h, min) happens in CHALLENGE_TIME_ZONE (DST-safe).
+export function zonedTime(y, m, d, h = 0, min = 0) {
+  const guess = Date.UTC(y, m - 1, d, h, min);
+  let at = guess - zoneOffset(guess);
+  at = guess - zoneOffset(at);
+  return at;
+}
+
+// "YYYY-MM-DDTHH:MM" (Central wall clock) -> ms, or null.
+export function centralInputToMs(text) {
+  const m = typeof text === "string" && text.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const [, y, mo, d, h, mi] = m.map(Number);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null;
+  return zonedTime(y, mo, d, h, mi);
+}
+
+// ms -> "YYYY-MM-DDTHH:MM" on the Central wall clock (what a datetime-local input shows).
+export function msToCentralInput(ms) {
+  if (!Number.isFinite(ms)) return "";
+  const p = new Intl.DateTimeFormat("en-US", {
+    timeZone: CHALLENGE_TIME_ZONE,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+    .formatToParts(new Date(ms))
+    .reduce((acc, x) => ({ ...acc, [x.type]: x.value }), {});
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}

@@ -68,6 +68,8 @@ import {
   isTrainingChallenge,
 } from "@/app/lib/strengthChallenges";
 
+import { registeredChallenge, registeredChallenges, withControls } from "@/app/lib/challengeRegistry";
+
 import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POINTS_MODEL } from "@/app/lib/challengePoints";
 
 export { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POINTS_MODEL };
@@ -85,9 +87,18 @@ export const photoPath = (challengeId, userId) =>
 // Seeded challenges from mockData.js, a running mileage goal for any week/month
 // (app/lib/runningGoals.js builds those from their id), or a monthly competitive Strength challenge
 // (strengthChallenges.js, also built from its id).
+// Plus custom challenges from Admin > Challenges (customChallenges.js), once the route has loaded
+// them (loadChallengeDefinitions in customChallengeStore.js). The admin's pause / end-early
+// controls apply to the code-made ones here (custom ones carry their own).
 export function getChallenge(id) {
-  return challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id);
+  const builtIn = challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id);
+  return builtIn ? withControls(builtIn) : registeredChallenge(id);
 }
+
+// Joined without points: custom challenges with points off (Admin > Challenges). Nothing is ever
+// pending or paid on these records.
+export const NO_POINTS_MODEL = "none";
+export const earnsNoPoints = (p) => p?.pointsModel === NO_POINTS_MODEL;
 
 // Running goals keep one photo per logged run, plus a copy of the newest under photoPath() so the
 // leaderboard thumbnail and flag reviews work the same as every other challenge.
@@ -101,6 +112,13 @@ export const runPhotoPath = (challengeId, userId, runId) =>
 // Strength: training challenges never pay; competitive ones pay only results an admin approved.
 export function earnsPlacementBonus(challenge, p) {
   if (isTrainingChallenge(challenge)) return false;
+  if (earnsNoPoints(p)) return false;
+  if (challenge.custom) {
+    if (!challenge.placementsEnabled) return false;
+    if (usesFinishRule(p) && !isFinished(challenge, p)) return false;
+    if (isCompetitiveStrength(challenge) && challenge.reviewTop3) return p?.reviewStatus === "approved";
+    return challenge.kind !== "running-goal" || Boolean(p?.completedAt);
+  }
   if (usesFinishRule(p) && !isFinished(challenge, p)) return false;
   if (isCompetitiveStrength(challenge)) return p?.reviewStatus === "approved";
   return challenge.kind !== "running-goal" || Boolean(p?.completedAt);
@@ -343,7 +361,7 @@ export async function sendDueDailyReminders(userId, records, now = Date.now()) {
   for (const p of records) {
     if (p.score != null || p.disqualified || p.logs?.length) continue;
     const challenge = getChallenge(p.challengeId);
-    if (!challenge || !isChallengeOpen(challenge, now)) continue;
+    if (!challenge || challenge.paused || !isChallengeOpen(challenge, now)) continue;
     // Claim it first so two app loads at once can't both send it.
     const first = await getRedis().set(dailyReminderSentKey(userId, challenge.id, day), 1, { nx: true, ex: 60 * 60 * 48 });
     if (first) due.push(challenge);
@@ -409,15 +427,21 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
         proof: hasResult
           ? p.videoPath
             ? { videoPath: p.videoPath, verification: p.verification, reviewStatus: p.reviewStatus ?? null }
-            : { photoUrl: photoPath(challenge.id, p.userId), verification: p.verification }
+            : challenge.proofType === "none" || p.noProof
+              ? null
+              : { photoUrl: photoPath(challenge.id, p.userId), verification: p.verification }
           : null,
         noResult: !hasResult, // nothing to flag yet
         bonusEligible: earnsPlacementBonus(challenge, p),
       };
     });
 
+  // Time trials: fastest (lowest) first. Running goals' members with no runs yet (0) stay last.
+  const better = challenge.lowerIsBetter
+    ? (a, b) => (a.noResult ? 1 : 0) - (b.noResult ? 1 : 0) || a.score - b.score
+    : (a, b) => b.score - a.score;
   return [...seed, ...real]
-    .sort((a, b) => b.score - a.score || a.submittedAt.localeCompare(b.submittedAt))
+    .sort((a, b) => better(a, b) || a.submittedAt.localeCompare(b.submittedAt))
     .map((e, i) => ({ ...e, rank: i + 1 }));
 }
 
@@ -509,8 +533,11 @@ export async function finalizeEndedChallenges() {
     ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id))),
   ].filter((id) => !challenges.some((c) => c.id === id));
   const runningGoals = generatedIds.map(getChallenge).filter(Boolean);
-  // Training challenges have no leaderboard, so nothing to finalize.
-  const ended = [...challenges, ...runningGoals].filter((c) => !isTrainingChallenge(c) && isChallengeEnded(c));
+  // Training challenges have no leaderboard, so nothing to finalize. Custom challenges come from
+  // the registry (loaded by the route); seeds get the admin's end-early control via getChallenge.
+  const ended = [...challenges.map((c) => getChallenge(c.id)), ...runningGoals, ...registeredChallenges()].filter(
+    (c) => c && !isTrainingChallenge(c) && isChallengeEnded(c)
+  );
   if (ended.length === 0) return;
   const [finalized, dirty, disputed] = await Promise.all([
     redis.hgetall(FINALIZED_KEY),

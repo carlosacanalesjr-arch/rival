@@ -16,11 +16,43 @@ import {
   nextRunningGoalChallenges,
 } from "@/app/lib/runningGoals";
 import {
+  applyCompetitiveOverrides,
   currentCompetitiveStrengthChallenges,
   getCompetitiveStrengthChallenge,
   isTrainingChallenge,
   trainingProgress,
 } from "@/app/lib/strengthChallenges";
+import { applyGoalSportOverrides } from "@/app/lib/runningGoals";
+import { isCustomJoinable, isPublished, setChallengeData, withControls } from "@/app/lib/customChallenges";
+import { registeredChallenge, registeredChallenges } from "@/app/lib/challengeRegistry";
+import { supabase } from "@/app/lib/supabase";
+
+// Custom challenges, the admin's pause / hide / end-early controls and template edits (Admin >
+// Challenges; supabase/migrations/20270101000000_challenge_builder.sql). Each read fails quietly
+// before the migration is run, and the app then shows only the code-made challenges.
+async function loadChallengeData() {
+  const read = async (table, columns) => {
+    try {
+      const { data, error } = await supabase.from(table).select(columns);
+      return error ? null : data || [];
+    } catch {
+      return null;
+    }
+  };
+  const [rows, controls, templates] = await Promise.all([
+    read("custom_challenges", "id, def, visibility, publish_at, paused, hidden, ended_early_at"),
+    read("challenge_controls", "challenge_id, paused, hidden, ended_early_at"),
+    read("challenge_templates", "key, data"),
+  ]);
+  if (templates) {
+    const byKey = Object.fromEntries(templates.map((r) => [r.key, r.data || {}]));
+    applyGoalSportOverrides(byKey.goal_sports || {});
+    applyCompetitiveOverrides(byKey.strength_competitive || {});
+  }
+  // The trainer's account also reads drafts; they're filtered out below (isPublished).
+  setChallengeData({ rows: rows || [], controls: controls || [] });
+  return Boolean(rows || controls || templates);
+}
 
 // Challenge definitions come from mockData.js; everything the signed-in user does with them
 // (join, submit, leave, points) is stored server-side via /api/challenges/* — see
@@ -54,6 +86,19 @@ export function ChallengesProvider({ children }) {
   const [loaded, setLoaded] = useState(false);
   // Bumped after any change that affects a leaderboard, so open detail pages refetch.
   const [version, setVersion] = useState(0);
+  // Bumped when custom challenges / controls / templates load, so definitions rebuild.
+  const [registryLoads, setRegistryLoads] = useState(0);
+
+  useEffect(() => {
+    if (initializing) return;
+    let cancelled = false;
+    loadChallengeData().then(() => {
+      if (!cancelled) setRegistryLoads((n) => n + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, initializing]);
 
   const refresh = useCallback(async () => {
     const result = await callApi("/api/challenges/state");
@@ -84,18 +129,26 @@ export function ChallengesProvider({ children }) {
   // changes, which also picks up a new week or month.
   const definitions = useMemo(() => {
     // Competitive Strength challenges run monthly the same way (this month's and next month's).
+    // Custom ones (Admin > Challenges) once published; hidden ones only to members already in them.
+    void registryLoads;
+    const visible = (c) => !c.hidden || Boolean(participations[c.id]);
+    const custom = registeredChallenges().filter((c) => isPublished(c) && visible(c));
     const current = [
       ...currentRunningGoalChallenges(),
       ...nextRunningGoalChallenges(),
       ...currentCompetitiveStrengthChallenges(),
-    ];
-    const known = new Set([...seedChallenges, ...current].map((c) => c.id));
+    ].map(withControls);
+    const seeds = seedChallenges.map(withControls);
+    const known = new Set([...seeds, ...current, ...custom].map((c) => c.id));
     const past = Object.keys(participations)
       .filter((id) => !known.has(id))
-      .map((id) => getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id))
+      .map((id) => {
+        const builtIn = getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id);
+        return builtIn ? withControls(builtIn) : registeredChallenge(id);
+      })
       .filter(Boolean);
-    return [...seedChallenges, ...current, ...past];
-  }, [participations]);
+    return [...seeds, ...current, ...custom, ...past].filter(visible);
+  }, [participations, registryLoads]);
 
   const challenges = useMemo(() => {
     const removed = new Set(serverState.removed);
@@ -132,7 +185,15 @@ export function ChallengesProvider({ children }) {
         upcoming: runningGoal ? isRunningGoalUpcoming(c) : isChallengeNotStarted(c),
         // Whether Join works right now (running goals: only until they start; others: any time
         // before they end, including before they start).
-        joinable: runningGoal ? isRunningGoalJoinable(c) : !isChallengeEnded(c),
+        // Custom ones: until their join deadline. Paused or hidden: no.
+        joinable:
+          c.paused || c.hidden
+            ? false
+            : runningGoal
+              ? isRunningGoalJoinable(c)
+              : c.custom
+                ? isCustomJoinable(c)
+                : !isChallengeEnded(c),
       };
     });
   }, [definitions, participations, serverState.counts, serverState.removed]);
@@ -167,7 +228,8 @@ export function ChallengesProvider({ children }) {
   // `switchFrom`: the id of another tier of the same sport and week/month to move out of (one tier
   // per activity per period, runningGoals.js). Without it, joining a second tier comes back with
   // `tierConflict` for the app to ask "Switch to this one instead?".
-  const joinChallenge = async (id, source = null, switchFrom = null) => {
+  // `code`: a join code, for code-only custom challenges (Admin > Challenges).
+  const joinChallenge = async (id, source = null, switchFrom = null, code = null) => {
     if (!user) return { ok: false, needsLogin: true };
     const result = await callApi(`/api/challenges/${id}/participation`, {
       method: "POST",
@@ -177,6 +239,7 @@ export function ChallengesProvider({ children }) {
         agreed: true,
         ...(source ? { source } : {}),
         ...(switchFrom ? { switchFrom } : {}),
+        ...(code && code.trim() ? { code: code.trim() } : {}),
       },
     });
     if (result.ok) {

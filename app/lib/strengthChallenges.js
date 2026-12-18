@@ -143,8 +143,13 @@ export function formatDuration(seconds) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
+// What one log counts: "push-ups" for the built-in ones, the unit for custom ones ("reps", "miles").
+export const logUnitWord = (challenge) => challenge?.logUnit || "push-ups";
+
 export function formatLogValue(challenge, value) {
-  return challenge.log === "time" ? formatDuration(value) : `${value.toLocaleString()} push-ups`;
+  return challenge.log === "time"
+    ? formatDuration(value)
+    : `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${logUnitWord(challenge)}`;
 }
 
 function durationLabel(c) {
@@ -207,6 +212,30 @@ export const COMPETITIVE_STRENGTH_TEMPLATES = [
 export const COMPETITIVE_FIRST_MONTH = "2027-01";
 
 export const strengthChallenges = STRENGTH_CHALLENGES.map(toChallenge);
+
+// The templates above as written, so Admin > Challenges > Templates can show and reset to them.
+// Saved changes (title, summary, description, goal, seconds) are applied in place.
+export const DEFAULT_COMPETITIVE_TEMPLATES = JSON.parse(JSON.stringify(COMPETITIVE_STRENGTH_TEMPLATES));
+export const COMPETITIVE_TEMPLATE_FIELDS = ["title", "summary", "description", "goal", "seconds"];
+
+export function cleanCompetitiveOverride(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const out = {};
+  for (const [f, max] of [["title", 80], ["summary", 200], ["description", 1000], ["goal", 80]]) {
+    if (typeof raw[f] === "string" && raw[f].trim()) out[f] = raw[f].trim().slice(0, max);
+  }
+  const seconds = Math.round(Number(raw.seconds));
+  if (Number.isFinite(seconds) && seconds >= 5 && seconds <= MAX_VIDEO_SECONDS) out.seconds = seconds;
+  return out;
+}
+
+export function applyCompetitiveOverrides(overrides = {}) {
+  COMPETITIVE_STRENGTH_TEMPLATES.forEach((t, i) => {
+    const base = DEFAULT_COMPETITIVE_TEMPLATES[i];
+    for (const f of Object.keys(t)) delete t[f];
+    Object.assign(t, JSON.parse(JSON.stringify(base)), cleanCompetitiveOverride(overrides?.[base.key]) || {});
+  });
+}
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -294,7 +323,7 @@ export function trainingProgress(challenge, logs = []) {
       completed: total >= target.total,
       percent: Math.min(100, Math.floor((total / target.total) * 100)),
       score: total,
-      label: `${total.toLocaleString()} / ${target.total.toLocaleString()} push-ups`,
+      label: `${total.toLocaleString("en-US", { maximumFractionDigits: 2 })} / ${target.total.toLocaleString()} ${logUnitWord(challenge)}`,
     };
   }
   // once: the best (fastest, for a timed one) log.
@@ -307,6 +336,8 @@ export function trainingProgress(challenge, logs = []) {
 // What a "log" entry asks for, for the log form.
 export function logPrompt(challenge) {
   if (challenge.log === "time") return "Your finishing time";
-  if (challenge.target?.kind === "daily") return "Push-ups (every log that day adds up)";
-  return "Push-ups in this set or session";
+  const word = logUnitWord(challenge);
+  const Word = word[0].toUpperCase() + word.slice(1);
+  if (challenge.target?.kind === "daily") return `${Word} (every log that day adds up)`;
+  return `${Word} in this set or session`;
 }

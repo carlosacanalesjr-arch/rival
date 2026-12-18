@@ -3,12 +3,14 @@ import { getChallenge } from "@/app/lib/server/challengeStore";
 import { approveResult, getReviewQueue, rejectResult, signVideoUrls, StrengthError } from "@/app/lib/server/strengthStore";
 import { isCompetitiveStrength } from "@/app/lib/strengthChallenges";
 import { lockedResponse } from "@/app/lib/server/locks";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
 // Admin only. The review queue for competitive Strength challenges: each one's current top 3 real
 // results, with a signed link to each video. Placement points are paid only for approved results.
 export async function GET(request) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller?.isAdmin) return Response.json({ error: "Forbidden" }, { status: 403 });
   const items = await getReviewQueue();
@@ -20,6 +22,7 @@ export async function GET(request) {
 //   approve  the result can earn its placement bonus (paid now if the challenge has ended)
 //   reject   marked invalid: every point from the challenge removed, plus the 1-point penalty
 export async function POST(request) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller?.isAdmin) return Response.json({ error: "Forbidden" }, { status: 403 });
 

@@ -1,4 +1,5 @@
 import { zonedDate, zonedMidnight } from "@/app/lib/challengeTimeZone";
+import { registeredSport } from "@/app/lib/challengeRegistry";
 
 // Goal challenges ("mileage-style"): Running, HYROX Row and SkiErg, and DEKA Bike. Settings and
 // the code that builds each week's and month's challenges. No "use client", so the server (which
@@ -91,6 +92,52 @@ export const MAX_RUNS_PER_CHALLENGE = 200;
 // they can switch to another tier (pending points move over); once it starts, no switching.
 // Enforced by the server when joining (app/api/challenges/[id]/participation).
 
+// The defaults above, kept so Admin > Challenges > Templates can show and reset to them.
+export const DEFAULT_GOAL_SPORTS = JSON.parse(JSON.stringify(GOAL_SPORTS));
+
+// Admin > Challenges > Templates saves changes to the sports above (names, units, tiers, limits) in
+// the database (challenge_templates). They're applied here, in place, on the server and in the app.
+// A tier taken out is kept in `retiredWeekly` / `retiredMonthly`, so weeks and months members
+// already joined keep working; it just isn't offered for new periods.
+export const GOAL_SPORT_FIELDS = ["category", "name", "unit", "weekly", "monthly", "reviewOver", "maxPerLog"];
+const GOAL_UNITS = ["mi", "m", "cal", "reps"];
+const tierList = (v) =>
+  Array.isArray(v)
+    ? [...new Set(v.map(Number).filter((x) => Number.isFinite(x) && x > 0 && x < 10_000_000).map((x) => Math.round(x)))].sort((a, b) => a - b).slice(0, 8)
+    : null;
+
+export function cleanGoalSportOverride(key, raw) {
+  const base = DEFAULT_GOAL_SPORTS[key];
+  if (!base || !raw || typeof raw !== "object") return null;
+  const out = {};
+  if (typeof raw.name === "string" && raw.name.trim()) out.name = raw.name.trim().slice(0, 30);
+  if (typeof raw.category === "string" && raw.category.trim()) out.category = raw.category.trim().slice(0, 40);
+  if (GOAL_UNITS.includes(raw.unit)) out.unit = raw.unit;
+  for (const f of ["weekly", "monthly"]) {
+    const list = tierList(raw[f]);
+    if (list && list.length) out[f] = list;
+  }
+  for (const f of ["retiredWeekly", "retiredMonthly"]) {
+    const list = tierList(raw[f]);
+    if (list && list.length) out[f] = list;
+  }
+  for (const f of ["reviewOver", "maxPerLog"]) {
+    const v = Number(raw[f]);
+    if (Number.isFinite(v) && v > 0) out[f] = Math.min(10_000_000, v);
+  }
+  return out;
+}
+
+// Replaces every sport's settings with its defaults plus `overrides` ({ run: {...}, ... }).
+export function applyGoalSportOverrides(overrides = {}) {
+  for (const key of Object.keys(DEFAULT_GOAL_SPORTS)) {
+    const clean = cleanGoalSportOverride(key, overrides?.[key]) || {};
+    const target = GOAL_SPORTS[key];
+    for (const f of Object.keys(target)) delete target[f];
+    Object.assign(target, JSON.parse(JSON.stringify(DEFAULT_GOAL_SPORTS[key])), clean);
+  }
+}
+
 // Running's numbers under their original names.
 export const WEEKLY_GOAL_MILES = GOAL_SPORTS.run.weekly;
 export const MONTHLY_GOAL_MILES = GOAL_SPORTS.run.monthly;
@@ -127,15 +174,19 @@ const METERS_PER_MILE = 1609.344;
 const n = (x, digits = 0) => x.toLocaleString("en-US", { maximumFractionDigits: digits });
 
 // The sport for a goal challenge (or a sport key), with its key.
+// Custom goal challenges (Admin > Challenges) have their own "sport" ("cc:<id>") in the registry.
 export function goalSport(challengeOrKey) {
   const key = typeof challengeOrKey === "string" ? challengeOrKey : challengeOrKey?.sport || "run";
-  const sport = GOAL_SPORTS[key];
+  const sport = GOAL_SPORTS[key] || registeredSport(key);
   return sport ? { key, ...sport } : null;
 }
+
+const UNIT_WORDS = { mi: "miles", m: "meters", cal: "calories", reps: "reps" };
 
 // Amounts rounded the way the sport logs them: miles to hundredths (0.1 + 0.2 shows as 0.3),
 // meters and calories to whole numbers.
 export const roundAmount = (sportKey, x) => (goalSport(sportKey)?.unit === "mi" ? Math.round(x * 100) / 100 : Math.round(x));
+export const unitWord = (unit) => UNIT_WORDS[unit] || unit;
 export const roundMiles = (x) => Math.round(x * 100) / 100;
 
 // "≈ 12.4 mi · 20 km" for meters.
@@ -158,16 +209,18 @@ export const formatMilesProgress = (total, goal) => formatGoalProgress("run", to
 // The words the app uses for each sport's sessions.
 export function goalWords(sportKey) {
   const sport = goalSport(sportKey);
+  // Custom goal challenges carry their own words (customChallenges.js).
+  if (sport?.words) return sport.words;
   const run = sport.key === "run";
   const machine = { row: "rower", ski: "SkiErg", bike: "air bike" }[sport.key] || "machine";
-  const amountWord = { mi: "miles", m: "meters", cal: "calories" }[sport.unit];
+  const amountWord = UNIT_WORDS[sport.unit] || sport.unit;
   return {
     noun: run ? "run" : "session", // "Delete this run" / "Delete this session"
     Noun: run ? "Run" : "Session",
     logLabel: run ? "Log a Run" : "Log a Session",
     amountWord,
     amountLabel: run ? "Miles for this run" : `${amountWord[0].toUpperCase()}${amountWord.slice(1)} for this session`,
-    placeholder: run ? "e.g. 5.2" : sport.unit === "m" ? "e.g. 5000" : "e.g. 120",
+    placeholder: sport.unit === "mi" ? "e.g. 5.2" : sport.unit === "m" ? "e.g. 5000" : "e.g. 120",
     proof: run
       ? "A screenshot of your watch or running app showing this run's distance."
       : `A photo of the ${machine}'s monitor showing this session's ${amountWord}.`,
@@ -190,6 +243,7 @@ function goalTitlePart(sportKey, amount) {
   const unit = goalSport(sportKey).unit;
   if (unit === "mi") return `${n(amount)}-Mile`;
   if (unit === "m") return `${n(amount / 1000, 1)}K`;
+  if (unit === "reps") return `${n(amount)}-Rep`;
   return `${n(amount)}-Cal`;
 }
 
@@ -198,6 +252,7 @@ function goalText(sportKey, amount) {
   const unit = goalSport(sportKey).unit;
   if (unit === "mi") return `${n(amount)} miles`;
   if (unit === "m") return `${n(amount)} meters (${approxDistance(amount)})`;
+  if (unit === "reps") return `${n(amount)} reps`;
   return `${n(amount)} calories`;
 }
 
@@ -282,20 +337,20 @@ export function getRunningGoalChallenge(id) {
   const sport = GOAL_SPORTS[sportKey];
   const amount = Number(amountText);
   if (period === "week") {
-    if (!sport.weekly.includes(amount) || !d) return null;
+    if (!(sport.weekly.includes(amount) || sport.retiredWeekly?.includes(amount)) || !d) return null;
     const start = { y: Number(y), m: Number(m), d: Number(d) };
     // Must be a real Monday.
     if (isoDay(weekStart(start)) !== `${y}-${m}-${d}`) return null;
     return build({ sport: sportKey, period, amount, start, end: addDays(start, 6) });
   }
-  if (!sport.monthly.includes(amount) || d) return null;
+  if (!(sport.monthly.includes(amount) || sport.retiredMonthly?.includes(amount)) || d) return null;
   const month = Number(m);
   if (month < 1 || month > 12) return null;
   const start = { y: Number(y), m: month, d: 1 };
   return build({ sport: sportKey, period, amount, start, end: { y: start.y, m: month, d: lastDayOfMonth(start.y, month) } });
 }
 
-const sportKeys = (sports) => sports || Object.keys(GOAL_SPORTS);
+const sportKeys = (sports) => (sports || Object.keys(GOAL_SPORTS)).filter((key) => GOAL_SPORTS[key]);
 
 function periodSet(monday, y, m, sports) {
   return sportKeys(sports).flatMap((sport) => [
@@ -324,6 +379,8 @@ export function nextRunningGoalChallenges(now = Date.now(), sports) {
 // `challenge` can't also join.
 export function sameSlotChallengeIds(challenge) {
   if (challenge?.kind !== "running-goal") return [];
+  // Custom challenges with tiers: the other tiers of the same challenge.
+  if (challenge.custom) return (challenge.tierIds || []).filter((id) => id !== challenge.id);
   const sport = GOAL_SPORTS[challenge.sport || "run"];
   if (!sport) return [];
   const weekly = challenge.period === "weekly";

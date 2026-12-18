@@ -55,6 +55,12 @@ export default function AdminLayout({ children }) {
             Reports
           </Link>
           <Link
+            href="/admin/challenges"
+            className={`text-xs font-semibold ${pathname === "/admin/challenges" ? "text-foreground" : "text-muted hover:text-foreground"}`}
+          >
+            Challenges
+          </Link>
+          <Link
             href="/admin/codes"
             className={`text-xs font-semibold ${pathname === "/admin/codes" ? "text-foreground" : "text-muted hover:text-foreground"}`}
           >
@@ -65,6 +71,12 @@ export default function AdminLayout({ children }) {
             className={`text-xs font-semibold ${pathname === "/admin/events" ? "text-foreground" : "text-muted hover:text-foreground"}`}
           >
             Events
+          </Link>
+          <Link
+            href="/admin/taper"
+            className={`text-xs font-semibold ${pathname === "/admin/taper" ? "text-foreground" : "text-muted hover:text-foreground"}`}
+          >
+            Taper
           </Link>
           <Link
             href="/admin/cardio"

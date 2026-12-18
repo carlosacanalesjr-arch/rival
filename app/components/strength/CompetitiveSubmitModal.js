@@ -5,6 +5,7 @@ import { AlertIcon } from "@/app/components/CategoryIcon";
 import { useAuth } from "@/app/lib/AuthContext";
 import { MAX_VIDEO_MB, MAX_VIDEO_SECONDS, VIDEO_RULES } from "@/app/lib/strengthChallenges";
 import { checkVideoFile, discardChallengeVideo, uploadChallengeVideo } from "@/app/lib/strengthClient";
+import { parseTime, unitInfo } from "@/app/lib/customChallenges";
 
 // Submit a result to a competitive Strength challenge: the push-up count plus a video, uploaded
 // straight to Supabase Storage, then sent to the result API (which checks the file is there).
@@ -12,7 +13,12 @@ import { checkVideoFile, discardChallengeVideo, uploadChallengeVideo } from "@/a
 export function VideoRules({ challenge }) {
   return (
     <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
-      <li>Set a {challenge.seconds}-second timer. Only reps finished before it ends count.</li>
+      {challenge.seconds ? (
+        <li>Set a {challenge.seconds}-second timer. Only reps finished before it ends count.</li>
+      ) : (
+        <li>Film the whole effort, start to finish, with nothing cut out.</li>
+      )}
+      {challenge.custom && challenge.videoMaxSeconds && <li>Videos can be up to {challenge.videoMaxSeconds} seconds long.</li>}
       {VIDEO_RULES.map((rule) => (
         <li key={rule}>{rule}</li>
       ))}
@@ -54,15 +60,29 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
   const [status, setStatus] = useState("form"); // "form" | "uploading" | "saving"
   const [error, setError] = useState(null);
 
-  const parsed = /^\d+$/.test(count.trim()) ? Number(count) : null;
-  const canSubmit = parsed != null && parsed <= 500 && Boolean(file) && agreed && status === "form";
+  // Custom challenges (Admin > Challenges): any unit, a time ("12:34"), and their own video length.
+  const timeMode = challenge.scoreFormat === "time";
+  const unit = challenge.custom && !timeMode ? unitInfo(challenge.unit) : null;
+  const maxScore = challenge.custom ? challenge.maxScore || 100_000 : 500;
+  const videoMax = challenge.custom ? Math.min(MAX_VIDEO_SECONDS, challenge.videoMaxSeconds || MAX_VIDEO_SECONDS) : MAX_VIDEO_SECONDS;
+  const parsed = timeMode
+    ? parseTime(count)
+    : unit?.decimals
+      ? /^\d+(\.\d{1,2})?$/.test(count.trim()) ? Number(count) : null
+      : /^\d+$/.test(count.trim()) ? Number(count) : null;
+  const canSubmit = parsed != null && (!timeMode || parsed > 0) && parsed <= maxScore && Boolean(file) && agreed && status === "form";
+  const countLabel = timeMode
+    ? "Your time (h:mm:ss or mm:ss)"
+    : unit
+      ? `${unit.label}${challenge.seconds ? ` in ${challenge.seconds} seconds` : ""}`
+      : `Push-ups in ${challenge.seconds} seconds`;
 
   const handleFile = async (e) => {
     const picked = e.target.files?.[0];
     e.target.value = "";
     if (!picked) return;
     setFileError(null);
-    const check = await checkVideoFile(picked);
+    const check = await checkVideoFile(picked, videoMax);
     if (check.error) {
       setFileError(check.error);
       return;
@@ -119,21 +139,21 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
 
         <div>
           <label className="text-xs font-medium text-muted" htmlFor="pushup-count">
-            Push-ups in {challenge.seconds} seconds
+            {countLabel}
           </label>
           <input
             id="pushup-count"
-            inputMode="numeric"
+            inputMode={timeMode ? "text" : unit?.decimals ? "decimal" : "numeric"}
             value={count}
             onChange={(e) => setCount(e.target.value)}
-            placeholder="e.g. 32"
+            placeholder={timeMode ? "e.g. 4:35" : "e.g. 32"}
             className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
           />
         </div>
 
         <div>
           <p className="text-xs font-medium text-muted">
-            Video <span className="text-muted-3">(required · up to {MAX_VIDEO_SECONDS} sec, {MAX_VIDEO_MB} MB)</span>
+            Video <span className="text-muted-3">(required · up to {videoMax} sec, {MAX_VIDEO_MB} MB)</span>
           </p>
           <input type="file" accept="video/mp4,video/quicktime,video/webm" id="result-video" className="hidden" onChange={handleFile} />
           {previewUrl ? (
@@ -156,13 +176,18 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
 
         <label className="flex items-start gap-2 text-meta text-muted">
           <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 accent-rival-red" />
-          My video follows the rules above and my count is accurate.
+          My video follows the rules above and my {timeMode ? "time" : "count"} is accurate.
         </label>
 
         <p className="flex items-start gap-1.5 text-meta text-muted-2">
           <AlertIcon size={12} className="mt-px text-amber-400" />
-          The top 3 are reviewed before placement points are paid. Invalid results are removed, lose every point earned
-          from this challenge, and cost 1 extra point. A new submission replaces your previous one.
+          {!challenge.custom || (challenge.reviewTop3 && challenge.placementsEnabled)
+            ? "The top 3 are reviewed before placement points are paid. "
+            : ""}
+          {!challenge.custom || challenge.pointsEnabled
+            ? "Invalid results are removed, lose every point earned from this challenge, and cost 1 extra point. "
+            : "Invalid results are removed. "}
+          A new submission replaces your previous one.
         </p>
 
         {error && <p className="text-center text-xs text-rival-red">{error}</p>}

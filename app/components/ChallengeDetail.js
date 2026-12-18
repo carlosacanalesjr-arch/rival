@@ -22,6 +22,7 @@ import { ChallengeStartLine, CompletionBanner } from "@/app/components/KairosCha
 import TrainingChallengeDetail from "@/app/components/strength/TrainingChallengeDetail";
 import CompetitiveSubmitModal, { VideoLightbox, VideoRules } from "@/app/components/strength/CompetitiveSubmitModal";
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
+import { customHowTo, customRules, formatChallengeScore, parseTime } from "@/app/lib/customChallenges";
 import {
   approxDistance,
   formatAmount,
@@ -107,6 +108,13 @@ function MedalIcon({ place, size = 20 }) {
 // the same table the server pays from (challengePoints.js), so the page can't drift from what
 // members actually earn.
 function PointsGuide({ challenge, runningGoal, competitive }) {
+  // Custom challenges (Admin > Challenges) can have points or places turned off.
+  if (challenge.custom && !challenge.pointsEnabled) {
+    return <p>This one is for the completion badge only. It doesn&apos;t earn points.</p>;
+  }
+  const places = !challenge.custom || challenge.placementsEnabled;
+  const disputesOn = !challenge.custom || challenge.disputesEnabled;
+  const reviewed = competitive && (!challenge.custom || challenge.reviewTop3);
   const rows = [
     {
       label: runningGoal
@@ -116,7 +124,7 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
           : "Finish the challenge",
       points: FINISH_POINTS,
     },
-    ...[1, 2, 3].map((place) => ({
+    ...(places ? [1, 2, 3] : []).map((place) => ({
       label: `${["1st", "2nd", "3rd"][place - 1]} place`,
       points: PLACEMENT_BONUS[place],
       place,
@@ -138,12 +146,16 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
         ))}
       </ul>
       <div className="mt-3 space-y-1 text-meta text-muted-2">
-        <p>You must finish the challenge to earn any points. Places are awarded when the challenge ends.</p>
         <p>
-          Place points are paid {DISPUTE_WINDOW_HOURS} hours after it ends, once any disputes are settled. In that time,
-          members who finished can dispute a result.
+          You must finish the challenge to earn any points.{places ? " Places are awarded when the challenge ends." : ""}
         </p>
-        {competitive && <p>The top 3 videos are reviewed before places are paid.</p>}
+        {places && disputesOn && (
+          <p>
+            Place points are paid {DISPUTE_WINDOW_HOURS} hours after it ends, once any disputes are settled. In that time,
+            members who finished can dispute a result.
+          </p>
+        )}
+        {reviewed && places && <p>The top 3 videos are reviewed before places are paid.</p>}
         {legacy && <p>You joined before this rule, so the points you already earned here stay yours.</p>}
       </div>
     </>
@@ -215,6 +227,9 @@ function StatusPill({ verification }) {
 // `countsToward(date)` lists the member's running challenges a run on that day counts toward.
 function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
   const runMode = challenge.kind === "running-goal";
+  // Custom challenges: no proof needed, or a time ("12:34") instead of a number.
+  const noProof = Boolean(challenge.custom && challenge.proofType === "none");
+  const timeMode = challenge.scoreFormat === "time";
   const sport = runMode ? goalSport(challenge) : null;
   const words = runMode ? goalWords(challenge.sport) : null;
   // Goal challenges: the day of the run, any day of the challenge up to today (Central), including
@@ -247,17 +262,28 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
       .catch(() => setPhotoError("Couldn't read that image. Try another one."));
   };
 
-  const parsed = parseFloat(value);
+  const parsed = timeMode ? (parseTime(value) ?? NaN) : parseFloat(value);
   const canSubmit =
     value.trim().length > 0 &&
     !Number.isNaN(parsed) &&
-    Boolean(photoUrl) &&
+    (!timeMode || parsed > 0) &&
+    (noProof || Boolean(photoUrl)) &&
     (!runMode ||
       (parsed > 0 && parsed <= sport.maxPerLog && Boolean(runDate) && runDate >= challenge.startDay && runDate <= lastRunDay));
 
   const runAnalysis = async (e) => {
     e.preventDefault();
     if (!canSubmit) return;
+    if (noProof) {
+      setSaving(true);
+      setSaveError(null);
+      const error = await onSubmit(parsed, { photoUrl: null, verification: "none", detectedValue: null }, runDate);
+      if (error) {
+        setSaveError(error);
+        setSaving(false);
+      }
+      return;
+    }
     setStep("analyzing");
     // TODO(real API): analyzePhoto is a mock — see app/lib/photoVerification.js for what a
     // real vision/OCR integration needs to replace here.
@@ -269,7 +295,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
   };
 
   const finalize = async () => {
-    const entered = parseFloat(value);
+    const entered = parsed;
     setSaving(true);
     setSaveError(null);
     const error = await onSubmit(
@@ -311,15 +337,15 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
           <form onSubmit={runAnalysis} className="mt-4 space-y-4">
             <div>
               <label className="text-xs font-medium text-muted" htmlFor="result-value">
-                {runMode ? words.amountLabel : `Your result (${challenge.unit})`}
+                {runMode ? words.amountLabel : timeMode ? "Your time (h:mm:ss or mm:ss)" : `Your result (${challenge.unit})`}
               </label>
               <input
                 id="result-value"
                 autoFocus
-                inputMode={runMode && sport.unit !== "mi" ? "numeric" : "decimal"}
+                inputMode={timeMode ? "text" : runMode && sport.unit !== "mi" ? "numeric" : "decimal"}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
-                placeholder={runMode ? words.placeholder : "e.g. 12.4"}
+                placeholder={runMode ? words.placeholder : timeMode ? "e.g. 24:35" : "e.g. 12.4"}
                 className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
               />
               {runMode && sport.unit === "m" && parsed > 0 && (
@@ -372,6 +398,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
               </div>
             )}
 
+            {!noProof && (
             <div>
               <p className="text-xs font-medium text-muted">
                 Proof photo <span className="text-muted-3">(required)</span>
@@ -401,6 +428,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
               )}
               {photoError && <p className="mt-1 text-xs text-rival-red">{photoError}</p>}
             </div>
+            )}
 
             <p className="flex items-start gap-1.5 text-meta text-muted-2">
               <AlertIcon size={12} className="mt-px text-amber-400" />
@@ -408,12 +436,13 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
               from this challenge, and cost 1 extra point.
             </p>
 
+            {noProof && saveError && <p className="text-center text-xs text-rival-red">{saveError}</p>}
             <button
               type="submit"
-              disabled={!canSubmit}
+              disabled={!canSubmit || saving}
               className="btn btn-primary w-full"
             >
-              {runMode ? `Log ${words.Noun}` : "Submit Result"}
+              {saving ? "Saving…" : runMode ? `Log ${words.Noun}` : "Submit Result"}
             </button>
           </form>
         )}
@@ -812,7 +841,9 @@ function RunSavedSheet({ challenge, saved, onClose }) {
   );
 }
 
-export default function ChallengeDetail({ id, openSubmit = false }) {
+// `preview`: a challenge object to show as members will see it (Admin > Challenges), with every
+// action turned off.
+export default function ChallengeDetail({ id, openSubmit = false, preview = null }) {
   const router = useRouter();
   const { challenges, loaded, leaveChallenge, submitResult, logRun, deleteRun } = useChallenges();
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
@@ -827,7 +858,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
   const [videoUrl, setVideoUrl] = useState(null);
   const [runSaved, setRunSaved] = useState(null); // { countedToward, earned, needsReview }
 
-  const challenge = challenges.find((c) => c.id === id);
+  const challenge = preview || challenges.find((c) => c.id === id);
   // Strength training challenges have no leaderboard.
   const board = useChallengeLeaderboard(id, Boolean(challenge?.joined) && !isTrainingChallenge(challenge));
   // After it ends: the dispute window and any dispute the member is part of (challengeDisputes.js).
@@ -847,7 +878,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
 
   // Categories that haven't launched (challengeCategories.js) are closed to members; trainer/admin
   // accounts can open them to set challenges up.
-  if (challenge && !canOpenChallenge(challenge, user?.isTrainer)) {
+  if (challenge && !preview && !canOpenChallenge(challenge, user?.isTrainer)) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center">
         <span className="rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-400">
@@ -879,13 +910,14 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
   }
 
   // Strength training challenges: personal, logged progress, no points or leaderboard.
-  if (isTrainingChallenge(challenge)) return <TrainingChallengeDetail challenge={challenge} openLog={openSubmit} />;
+  if (isTrainingChallenge(challenge)) return <TrainingChallengeDetail challenge={challenge} openLog={openSubmit} preview={Boolean(preview)} />;
 
   // Strength competitive challenges: video results, top 3 reviewed before placement points.
   const competitive = isCompetitiveStrength(challenge);
 
   // Join opens the join screen (JoinWelcomeSheet); "I agree, let's go" there is what joins.
   const handleJoin = () => {
+    if (preview) return;
     if (!user) return router.push("/login");
     setShowJoin(true);
   };
@@ -937,7 +969,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
       result.finished
         ? `${competitive ? "Video submitted" : "Result submitted"} · ${result.earned} pts earned`
         : result.earned
-          ? "Result submitted · +1 point"
+          ? `Result submitted · +${result.earned} point${result.earned === 1 ? "" : "s"}`
           : competitive
             ? "Video replaced"
             : "Result updated"
@@ -954,11 +986,15 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
     else showToast(`${words.Noun} deleted`, "neutral");
   };
 
-  const canAct = challenge.open && !challenge.disqualified;
+  const canAct = challenge.open && !challenge.disqualified && !challenge.paused && !preview;
+  const scoreText = (score) => formatChallengeScore(challenge, score);
+  const custom = Boolean(challenge.custom);
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border-subtle bg-background/90 px-4 py-3 backdrop-blur">
+    <div className={`flex flex-col bg-background ${preview ? "" : "min-h-screen"}`}>
+      <header
+        className={`${preview ? "hidden" : "sticky top-0 z-30 flex"} items-center gap-3 border-b border-border-subtle bg-background/90 px-4 py-3 backdrop-blur`}
+      >
         <button
           onClick={() => router.back()}
           aria-label="Back"
@@ -969,7 +1005,11 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
         <h1 className="truncate text-base font-bold text-foreground">{challenge.title}</h1>
       </header>
 
-      <main className="mx-auto w-full max-w-md flex-1 pb-32">
+      <main className={`mx-auto w-full max-w-md flex-1 ${preview ? "pb-4" : "pb-32"}`}>
+        {challenge.imageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element -- admin-uploaded image in the challenge-images bucket
+          <img src={challenge.imageUrl} alt="" className="aspect-[1200/630] w-full object-cover" />
+        )}
         <div className="px-4 pt-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-rival-red/10 px-3 py-1 text-meta font-semibold text-rival-red">
@@ -980,6 +1020,11 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
           </div>
           <h2 className="mt-4 text-display text-foreground">{challenge.title}</h2>
           <p className="mt-2 text-body text-muted">{challenge.summary}</p>
+          {challenge.paused && (
+            <p className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2 text-meta font-semibold text-amber-400">
+              This challenge is paused. Joining and new results are on hold for now.
+            </p>
+          )}
 
           {challenge.joined && (
             <div
@@ -999,9 +1044,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                   <div className="min-w-0">
                     <p className="text-label uppercase text-muted-2">Your result</p>
                     <p className="mt-1 text-subheading text-foreground">
-                      {challenge.myResult?.score != null
-                        ? `${challenge.myResult.score.toLocaleString()} ${challenge.unit}`
-                        : "Not submitted yet"}
+                      {challenge.myResult?.score != null ? scoreText(challenge.myResult.score) : "Not submitted yet"}
                     </p>
                     {competitive && challenge.myResult?.hasVideo && (
                       <p className="mt-1 text-meta text-muted-2">
@@ -1011,7 +1054,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                       </p>
                     )}
                   </div>
-                  <PointsStat challenge={challenge} />
+                  {(!custom || challenge.pointsEnabled) && <PointsStat challenge={challenge} />}
                 </div>
               )}
               {!challenge.disqualified && <PointsStatusLine challenge={challenge} />}
@@ -1076,6 +1119,8 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                     ...goalWords(challenge.sport).howTo,
                     `Your ${goalWords(challenge.sport).noun}s add up toward ${formatAmount(challenge.sport, challenge.goalAmount)}. Reach it before ${challenge.endDate} ends to earn the completion badge.`,
                   ]
+                : custom
+                  ? customHowTo(challenge)
                 : competitive
                   ? [
                       "Set up your phone so your whole body and the timer are in frame.",
@@ -1100,6 +1145,10 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
 
           <DetailSection title="Rules">
             <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
+              {custom ? (
+                customRules(challenge).map((rule) => <li key={rule}>{rule}</li>)
+              ) : (
+              <>
               {runningGoal ? (
                 <>
                   <li>
@@ -1129,6 +1178,8 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
               </li>
               {competitive && <li>The top 3 results are reviewed before placement points are paid.</li>}
               <li>Invalid results are removed and lose all points from this challenge, plus 1.</li>
+              </>
+              )}
             </ul>
           </DetailSection>
 
@@ -1261,8 +1312,14 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1">
                     <span className="text-right text-body font-semibold text-foreground">
-                      {entry.score.toLocaleString()}
-                      <span className="ml-1 text-meta font-normal text-muted-2">{challenge.unit}</span>
+                      {custom ? (
+                        scoreText(entry.score)
+                      ) : (
+                        <>
+                          {entry.score.toLocaleString()}
+                          <span className="ml-1 text-meta font-normal text-muted-2">{challenge.unit}</span>
+                        </>
+                      )}
                     </span>
                     {/* After it ends, finishers dispute a result (once per challenge) instead of flagging it. */}
                     {disputes.data?.canDispute && !entry.isSelf && !entry.noResult && !disputes.data.underReview?.includes(entry.id) ? (
@@ -1308,7 +1365,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             </button>
           </div>
         )}
-        <ChallengeStartLine challenge={challenge} />
+        {!preview && <ChallengeStartLine challenge={challenge} />}
       </main>
 
       {toast && (
@@ -1324,8 +1381,14 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
         </div>
       )}
 
-      <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-md border-t border-border-subtle bg-background/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur">
-        {!loaded ? (
+      <div
+        className={`${preview ? "sticky" : "fixed inset-x-0"} bottom-0 z-30 mx-auto w-full max-w-md border-t border-border-subtle bg-background/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur`}
+      >
+        {preview ? (
+          <button type="button" disabled className="btn btn-primary w-full">
+            {challenge.upcoming ? `Join · Starts ${challenge.startLabel}` : "Join Challenge"}
+          </button>
+        ) : !loaded ? (
           <div className="h-12" />
         ) : challenge.disqualified ? (
           <p className="py-3 text-center text-meta font-medium text-muted-2">Result removed after review</p>
@@ -1346,20 +1409,22 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
             <span className="btn btn-accent-outline pointer-events-none px-4">
               <CheckIcon size={16} /> Joined
             </span>
-            <button onClick={() => setShowModal(true)} className="btn btn-primary flex-1">
+            <button onClick={() => setShowModal(true)} disabled={challenge.paused} className="btn btn-primary flex-1">
               {runningGoal ? goalWords(challenge.sport).logLabel : "Submit Results"}
             </button>
           </div>
         ) : (
           <>
-            <button onClick={handleJoin} disabled={!challenge.joinable} className="btn btn-primary w-full">
+            <button onClick={handleJoin} disabled={!challenge.joinable || challenge.paused} className="btn btn-primary w-full">
               {!user
                 ? "Sign In to Join"
-                : challenge.joinable
+                : challenge.paused
+                  ? "Paused"
+                  : challenge.joinable
                     ? challenge.upcoming
                       ? `Join · Starts ${challenge.startLabel}`
                       : "Join Challenge"
-                    : runningGoal && isRunningGoalJoinClosed(challenge)
+                    : (runningGoal || custom) && isRunningGoalJoinClosed(challenge)
                       ? "Joining Closed"
                       : "Not Open Yet"}
             </button>
@@ -1385,7 +1450,7 @@ export default function ChallengeDetail({ id, openSubmit = false }) {
           onClose={() => setShowJoin(false)}
           onJoined={() => {
             setShowJoin(false);
-            showToast(`Joined · ${FINISH_POINTS} pts pending`);
+            showToast(custom && !challenge.pointsEnabled ? "Joined" : `Joined · ${FINISH_POINTS} pts pending`);
           }}
         />
       )}

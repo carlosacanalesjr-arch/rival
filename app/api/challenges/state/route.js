@@ -15,6 +15,7 @@ import { sendDueProgramLogReminders } from "@/app/lib/server/programChallengeSto
 import { deliverDisputeNotices, openJudgingCount, processDisputes } from "@/app/lib/server/disputeStore";
 import { refundExpiredCodes } from "@/app/lib/server/shopStore";
 import { deliverPointsNotices } from "@/app/lib/server/pointsCelebrations";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,7 @@ export const dynamic = "force-dynamic";
 // reminders, including "log the program workout you checked off today"), skipping any the caller
 // turned off in Settings.
 export async function GET(request) {
+  await loadChallengeDefinitions();
   // Disputes first (replace late judges, make votes final), so a challenge whose last dispute just
   // closed can be finalized in the same call.
   await processDisputes();

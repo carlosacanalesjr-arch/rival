@@ -1,11 +1,13 @@
 import { getVerifiedUser } from "@/app/lib/server/auth";
 import { castVote, DisputeError } from "@/app/lib/server/disputeStore";
 import { lockedResponse } from "@/app/lib/server/locks";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
 // A judge's vote: { vote: "valid" | "not_valid" }. Earns JUDGE_REWARD_POINTS.
 export async function POST(request, { params }) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in first" }, { status: 401 });
   const { vote } = (await request.json().catch(() => null)) || {};

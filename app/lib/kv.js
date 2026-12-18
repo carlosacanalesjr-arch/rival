@@ -113,3 +113,6 @@ export const POINTS_TIER_PROMPTS_KEY = "rival:points-tier-prompts";
 // AI lift coaching uses this month (lift analyzer, app/api/lift-analyzer/coach): a counter per
 // member per month ("2026-12"), expiring after the month is over.
 export const liftCoachUsageKey = (userId, month) => `rival:lift-coach-usage:${userId}:${month}`;
+// AI taper notes this month (event tapering, app/api/taper-note): a counter per member per month,
+// expiring after the month is over.
+export const taperNoteUsageKey = (userId, month) => `rival:taper-note-usage:${userId}:${month}`;

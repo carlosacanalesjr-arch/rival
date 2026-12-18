@@ -32,6 +32,7 @@ import {
   SUBMIT_POINTS,
   syncFinishPoints,
   usesFinishRule,
+  earnsNoPoints,
   FINISH_POINTS,
 } from "@/app/lib/server/challengeStore";
 import {
@@ -69,7 +70,14 @@ async function settle(challenge, p, runs) {
     score,
     // Leaderboard ties go to whoever got there first: the time of their latest run.
     submittedAt: latest?.at ?? null,
-    verification: runs.some((r) => r.verification !== "confirmed") ? "needs_review" : runs.length ? "confirmed" : null,
+    // "none": a custom challenge that needs no proof (Admin > Challenges).
+    verification: runs.some((r) => r.verification !== "confirmed" && r.verification !== "none")
+      ? "needs_review"
+      : !runs.length
+        ? null
+        : runs.every((r) => r.verification === "none")
+          ? "none"
+          : "confirmed",
     completedAt: reached ? p.completedAt || new Date().toISOString() : null,
   };
   await saveParticipant(updated);
@@ -104,7 +112,14 @@ export async function logRun(challenge, userId, { id, miles, date, photoUrl, ver
   if (runs.length >= MAX_RUNS_PER_CHALLENGE) throw new RunError("You've logged the most runs this challenge allows.");
 
   const run = { id: id || newRunId(), miles: roundAmount(challenge.sport, miles), date, verification, detectedValue, at: new Date().toISOString() };
-  await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, run.id)]: photoUrl });
+  // No photo when the challenge needs no proof (custom challenges, Admin > Challenges).
+  if (photoUrl) await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, run.id)]: photoUrl });
+
+  // Points off for this challenge: just the run.
+  if (earnsNoPoints(p)) {
+    const { updated, newlyReached } = await settle(challenge, p, [...runs, run]);
+    return { participant: updated, earned: 0, total: await getPointsTotal(userId), newlyReached };
+  }
 
   if (usesFinishRule(p)) {
     const { updated, newlyReached } = await settle(challenge, p, [...runs, run]);
@@ -147,6 +162,8 @@ export async function deleteRun(challenge, userId, runId) {
 // category they can use, the day inside the window, joined and not removed after review.
 // Returns [{ challenge, participant }].
 async function otherJoinedGoals(challenge, userId, date, isAdmin) {
+  // Custom goal challenges keep their sessions to themselves.
+  if (challenge.custom) return [];
   const candidates = currentRunningGoalChallenges(Date.now(), [challenge.sport || "run"]).filter(
     (c) => c.id !== challenge.id && isChallengeOpen(c) && canOpenChallenge(c, isAdmin) && isValidRunDate(c, date)
   );
@@ -185,9 +202,11 @@ export async function logRunToJoined(challenge, userId, run, { isAdmin = false }
 export async function deleteRunEverywhere(challenge, userId, runId, { isAdmin = false } = {}) {
   const { participant } = await deleteRun(challenge, userId, runId);
   const participants = [participant];
-  const candidates = currentRunningGoalChallenges(Date.now(), [challenge.sport || "run"]).filter(
-    (c) => c.id !== challenge.id && isChallengeOpen(c) && canOpenChallenge(c, isAdmin)
-  );
+  const candidates = challenge.custom
+    ? []
+    : currentRunningGoalChallenges(Date.now(), [challenge.sport || "run"]).filter(
+        (c) => c.id !== challenge.id && isChallengeOpen(c) && canOpenChallenge(c, isAdmin)
+      );
   if (candidates.length) {
     const records = await getRedis().hmget(PARTICIPANTS_KEY, ...candidates.map((c) => participantKey(c.id, userId)));
     for (const c of candidates) {

@@ -10,7 +10,8 @@ import { ChallengeStartLine, CompletionBanner } from "@/app/components/KairosCha
 import { MAX_PHOTO_BYTES, readPhoto } from "@/app/lib/readPhoto";
 import { endsInLabel } from "@/app/lib/challengeDates";
 import { challengeToday, formatRunDay } from "@/app/lib/runningGoals";
-import { formatLogValue, logPrompt } from "@/app/lib/strengthChallenges";
+import { formatLogValue, logPrompt, logUnitWord } from "@/app/lib/strengthChallenges";
+import { customRules } from "@/app/lib/customChallenges";
 import { useStrengthPlan } from "@/app/lib/strengthClient";
 import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
 
@@ -119,8 +120,18 @@ function LogModal({ challenge, onClose, onSave }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
-  const parsed = timed ? parseTime(value) : /^\d+$/.test(value.trim()) ? Number(value) : null;
-  const canSave = parsed != null && parsed > 0 && Boolean(photoUrl) && date >= challenge.startDay && date <= lastDay;
+  // Custom challenges (Admin > Challenges): decimals for miles, and maybe no photo.
+  const noProof = Boolean(challenge.custom && challenge.proofType === "none");
+  const decimals = challenge.logDecimals || 0;
+  const numberPattern = decimals ? /^\d+(\.\d{1,2})?$/ : /^\d+$/;
+  const parsed = timed ? parseTime(value) : numberPattern.test(value.trim()) ? Number(value) : null;
+  const canSave =
+    parsed != null &&
+    parsed > 0 &&
+    (!challenge.maxLogValue || parsed <= challenge.maxLogValue) &&
+    (noProof || Boolean(photoUrl)) &&
+    date >= challenge.startDay &&
+    date <= lastDay;
 
   const handleFile = (e) => {
     const file = e.target.files?.[0];
@@ -139,7 +150,7 @@ function LogModal({ challenge, onClose, onSave }) {
     if (!canSave) return;
     setSaving(true);
     setError(null);
-    const message = await onSave({ value: parsed, date, photoUrl });
+    const message = await onSave({ value: parsed, date, photoUrl: noProof ? null : photoUrl });
     if (message) {
       setError(message);
       setSaving(false);
@@ -167,7 +178,7 @@ function LogModal({ challenge, onClose, onSave }) {
           <input
             id="log-value"
             autoFocus
-            inputMode={timed ? "text" : "numeric"}
+            inputMode={timed ? "text" : decimals ? "decimal" : "numeric"}
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder={timed ? "mm:ss, e.g. 6:45" : "e.g. 50"}
@@ -191,6 +202,7 @@ function LogModal({ challenge, onClose, onSave }) {
           />
         </div>
 
+        {!noProof && (
         <div>
           <p className="text-xs font-medium text-muted">
             Photo <span className="text-muted-3">(required)</span>
@@ -214,6 +226,7 @@ function LogModal({ challenge, onClose, onSave }) {
           </label>
           {photoError && <p className="mt-1 text-xs text-rival-red">{photoError}</p>}
         </div>
+        )}
 
         {error && <p className="text-center text-xs text-rival-red">{error}</p>}
         <button type="submit" disabled={!canSave || saving} className="btn btn-primary w-full">
@@ -254,7 +267,8 @@ function LeaveModal({ onCancel, onLeave }) {
   );
 }
 
-export default function TrainingChallengeDetail({ challenge, openLog = false }) {
+// `preview`: shown in Admin > Challenges as members will see it, with every action off.
+export default function TrainingChallengeDetail({ challenge, openLog = false, preview = false }) {
   const router = useRouter();
   const { user } = useAuth();
   const { loaded, leaveChallenge, logTraining, deleteTrainingLog } = useChallenges();
@@ -276,6 +290,7 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
 
   // Join opens the join screen (JoinWelcomeSheet); "I agree, let's go" there is what joins.
   const handleJoin = () => {
+    if (preview) return;
     if (!user) return router.push("/login");
     setShowJoin(true);
   };
@@ -300,8 +315,16 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
     showToast("You left this challenge");
   };
 
-  const howTo =
-    target.kind === "once"
+  const custom = Boolean(challenge.custom);
+  const unitWord = logUnitWord(challenge);
+  const noProof = custom && challenge.proofType === "none";
+  const howTo = custom
+    ? [
+        `Log each session's ${unitWord}${noProof ? "" : " with a photo"}. Several logs on the same day add up.`,
+        `Your logs add up toward ${challenge.goal}.`,
+        `Reach it by ${challenge.endDate} to complete it and earn the badge.`,
+      ]
+    : target.kind === "once"
       ? [
           "Warm up, then follow the plan below.",
           challenge.log === "time" ? "Time yourself from the first rep to the last." : "Do the set and count your reps.",
@@ -320,15 +343,21 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
           ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border-subtle bg-background/90 px-4 py-3 backdrop-blur">
+    <div className={`flex flex-col bg-background ${preview ? "" : "min-h-screen"}`}>
+      <header
+        className={`${preview ? "hidden" : "sticky top-0 z-30 flex"} items-center gap-3 border-b border-border-subtle bg-background/90 px-4 py-3 backdrop-blur`}
+      >
         <button onClick={() => router.back()} aria-label="Back" className="text-foreground-secondary hover:text-foreground">
           <BackIcon />
         </button>
         <h1 className="truncate text-base font-bold text-foreground">{challenge.title}</h1>
       </header>
 
-      <main className="mx-auto w-full max-w-md flex-1 pb-32">
+      <main className={`mx-auto w-full max-w-md flex-1 ${preview ? "pb-4" : "pb-32"}`}>
+        {challenge.imageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element -- admin-uploaded image in the challenge-images bucket
+          <img src={challenge.imageUrl} alt="" className="aspect-[1200/630] w-full object-cover" />
+        )}
         <div className="px-4 pt-6">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-rival-red/10 px-3 py-1 text-meta font-semibold text-rival-red">
@@ -340,6 +369,11 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
           <h2 className="mt-4 text-display text-foreground">{challenge.title}</h2>
           <p className="mt-2 text-body text-muted">{challenge.summary}</p>
           <PersonalChallengeLabel className="mt-4" />
+          {challenge.paused && (
+            <p className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2 text-meta font-semibold text-amber-400">
+              This challenge is paused. Joining and logging are on hold for now.
+            </p>
+          )}
 
           {challenge.joined && (
             <div className="mt-6 rounded-2xl border border-border-subtle bg-surface p-4">
@@ -363,6 +397,7 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
                 <ul className="mt-4 divide-y divide-border-subtle border-t border-border-subtle">
                   {logs.map((log) => (
                     <li key={log.id} className="flex items-center gap-3 py-2.5">
+                      {log.photoUrl && (
                       <button
                         type="button"
                         onClick={() => setLightboxUrl(log.photoUrl)}
@@ -372,6 +407,7 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
                         {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
                         <img src={log.photoUrl} alt="" loading="lazy" className="h-9 w-9 object-cover" />
                       </button>
+                      )}
                       <span className="min-w-0 flex-1">
                         <span className="block text-body font-semibold text-foreground">{formatLogValue(challenge, log.value)}</span>
                         <span className="block text-meta text-muted-2">{formatRunDay(log.date)}</span>
@@ -401,9 +437,15 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
         </div>
 
         <div className="mt-10 space-y-10 px-4">
-          <Section title="The Plan">
-            <PlanTable plan={plan} loading={planLoading} />
-          </Section>
+          {custom ? (
+            <Section title="The Challenge">
+              <p>{challenge.description}</p>
+            </Section>
+          ) : (
+            <Section title="The Plan">
+              <PlanTable plan={plan} loading={planLoading} />
+            </Section>
+          )}
 
           <Section title="How It Works">
             <ol className="space-y-4">
@@ -436,12 +478,18 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
 
           <Section title="Rules">
             <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
+              {custom ? (
+                customRules(challenge).map((rule) => <li key={rule}>{rule}</li>)
+              ) : (
+              <>
               <li>
                 Runs {challenge.startDate} to {challenge.endDate}, Central time. Join any time before it ends; log any day in
                 that window, up to today.
               </li>
               <li>Every log needs a photo.</li>
               <li>This is a personal challenge: there are no points and no leaderboard. Only you see your logs.</li>
+              </>
+              )}
             </ul>
           </Section>
         </div>
@@ -456,7 +504,7 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
             </button>
           </div>
         )}
-        <ChallengeStartLine challenge={challenge} />
+        {!preview && <ChallengeStartLine challenge={challenge} />}
       </main>
 
       {toast && (
@@ -467,8 +515,14 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
         </div>
       )}
 
-      <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-md border-t border-border-subtle bg-background/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur">
-        {!loaded ? (
+      <div
+        className={`${preview ? "sticky" : "fixed inset-x-0"} bottom-0 z-30 mx-auto w-full max-w-md border-t border-border-subtle bg-background/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur`}
+      >
+        {preview ? (
+          <button type="button" disabled className="btn btn-primary w-full">
+            {challenge.upcoming ? `Join · Starts ${challenge.startLabel}` : "Join Challenge"}
+          </button>
+        ) : !loaded ? (
           <div className="h-12" />
         ) : challenge.ended ? (
           <p className="py-3 text-center text-meta font-medium text-muted-2">
@@ -483,16 +537,18 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
             {challenge.upcoming ? (
               <span className="btn btn-secondary pointer-events-none flex-1 text-muted">Starts {challenge.startLabel}</span>
             ) : (
-              <button onClick={() => setShowLog(true)} disabled={!challenge.open} className="btn btn-primary flex-1">
+              <button onClick={() => setShowLog(true)} disabled={!challenge.open || challenge.paused} className="btn btn-primary flex-1">
                 Log Progress
               </button>
             )}
           </div>
         ) : (
           <>
-            <button onClick={handleJoin} disabled={!challenge.joinable} className="btn btn-primary w-full">
+            <button onClick={handleJoin} disabled={!challenge.joinable || challenge.paused} className="btn btn-primary w-full">
               {!user
                 ? "Sign In to Join"
+                : challenge.paused
+                  ? "Paused"
                 : !challenge.joinable
                     ? "Joining Closed"
                     : challenge.upcoming
@@ -503,7 +559,7 @@ export default function TrainingChallengeDetail({ challenge, openLog = false }) 
         )}
       </div>
 
-      {showLog && challenge.joined && challenge.open && (
+      {showLog && challenge.joined && challenge.open && !challenge.paused && !preview && (
         <LogModal challenge={challenge} onClose={() => setShowLog(false)} onSave={handleSave} />
       )}
       {showJoin && !challenge.joined && (

@@ -9,6 +9,7 @@ import { FINISH_POINTS, PLACEMENT_BONUS } from "@/app/lib/challengePoints";
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import { formatAmount, goalSport, goalWords, sameSlotChallengeIds } from "@/app/lib/runningGoals";
 import CategoryIcon, { CheckIcon } from "@/app/components/CategoryIcon";
+import { customJoinRules } from "@/app/lib/customChallenges";
 
 // The join screen every Join button opens (challenge cards, challenge pages, the "compete while you
 // train" suggestion): the challenge, its dates and short rules, then "I agree, let's go", which is
@@ -19,6 +20,7 @@ const bonusLine = `${PLACEMENT_BONUS[1]} / ${PLACEMENT_BONUS[2]} / ${PLACEMENT_B
 
 // Short rules: how to log, the goal, the top-3 bonuses.
 export function joinRules(challenge) {
+  if (challenge.custom) return customJoinRules(challenge);
   if (challenge.kind === "running-goal") {
     return [
       challenge.sport && challenge.sport !== "run"
@@ -61,6 +63,9 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
   // One tier per activity per period (runningGoals.js): already in another tier of this sport's
   // week/month? Known here from the member's challenges, or from the server's answer.
   const [serverConflict, setServerConflict] = useState(null);
+  // Code-only custom challenges (Admin > Challenges): the join code, checked by the server.
+  const [code, setCode] = useState("");
+  const needsCode = Boolean(challenge.custom && challenge.joinRequiresCode);
   const siblingIds = sameSlotChallengeIds(challenge);
   const sibling = challenges.find((c) => siblingIds.includes(c.id) && c.joined);
   const conflict =
@@ -70,7 +75,7 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
   const switchTiers = async () => {
     setJoining(true);
     setError(null);
-    const result = await joinChallenge(challenge.id, source, conflict.challengeId);
+    const result = await joinChallenge(challenge.id, source, conflict.challengeId, code);
     if (result.needsLogin) return router.push("/login");
     setJoining(false);
     if (!result.ok) {
@@ -79,13 +84,14 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
     }
     onJoined?.(result);
   };
-  const training = isTrainingChallenge(challenge);
+  const training = isTrainingChallenge(challenge) || Boolean(challenge.custom && !challenge.pointsEnabled);
+  const slotWords = challenge.custom ? "goal level of this challenge" : `${challenge.period} challenge per activity`;
   const day = challenge.upcoming ? startDayLabel(challenge) : "today";
 
   const agree = async () => {
     setJoining(true);
     setError(null);
-    const result = await joinChallenge(challenge.id, source);
+    const result = await joinChallenge(challenge.id, source, null, code);
     if (result.needsLogin) return router.push("/login");
     setJoining(false);
     if (!result.ok) {
@@ -110,8 +116,8 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
           </h3>
           <p className="mt-2 text-sm text-muted">
             {conflict.canSwitch
-              ? `You can be in one ${challenge.period} challenge per activity. Switching moves you to the ${challenge.title}, with any pending points. You can switch until it starts.`
-              : `You can be in one ${challenge.period} challenge per activity, and it can't be switched once it starts.`}
+              ? `You can be in one ${slotWords}. Switching moves you to the ${challenge.title}, with any pending points. You can switch until it starts.`
+              : `You can be in one ${slotWords}, and it can't be switched once it starts.`}
           </p>
           {error && <p className="mt-3 text-center text-meta text-rival-red">{error}</p>}
           {conflict.canSwitch && (
@@ -164,9 +170,27 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
             : "You can leave anytime, but points are only kept if you finish the challenge."}
         </p>
 
+        {needsCode && (
+          <div className="mt-4">
+            <label htmlFor="join-code" className="text-xs font-medium text-muted">
+              Join code
+            </label>
+            <input
+              id="join-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              autoCapitalize="characters"
+              autoComplete="off"
+              placeholder="Enter the code you were given"
+              className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm uppercase tracking-wider text-foreground placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
+            />
+            <p className="mt-1 text-meta text-muted-2">This challenge is open to members with a code. Already used yours? Leave it blank.</p>
+          </div>
+        )}
+
         {error && <p className="mt-3 text-center text-meta text-rival-red">{error}</p>}
 
-        <button autoFocus onClick={agree} disabled={joining} className="btn btn-primary mt-4 w-full">
+        <button autoFocus={!needsCode} onClick={agree} disabled={joining} className="btn btn-primary mt-4 w-full">
           {joining ? "Joining…" : "I agree, let's go"}
         </button>
         <button onClick={onClose} className="btn btn-secondary mt-2 w-full">

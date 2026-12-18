@@ -1,6 +1,7 @@
 import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import { buildAnalytics } from "@/app/lib/server/challengeAnalytics";
 import { challengeToday } from "@/app/lib/runningGoals";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 // /admin/analytics data: GET ?from=YYYY-MM-DD&to=YYYY-MM-DD&granularity=week|month. Admin
 // (trainer) accounts only. Defaults to the last 90 days.
 export async function GET(request) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller?.isAdmin) return Response.json({ error: "Forbidden" }, { status: 403 });
   const params = new URL(request.url).searchParams;

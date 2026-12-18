@@ -535,6 +535,19 @@ export default function ProgramsScreen() {
 
         {activeTab === "My Programs" && (
           <div className="p-4">
+            <Link
+              href="/calendar"
+              className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface px-4 py-3 hover:bg-surface-raised"
+              data-testid="programs-calendar"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-foreground">My calendar &amp; events</p>
+                <p className="text-[11px] text-muted-2">Add a race or meet; your program tapers for it</p>
+              </div>
+              <span className="shrink-0 text-muted" aria-hidden>
+                →
+              </span>
+            </Link>
             {myPrograms.length === 0 ? (
               <div className="mt-8 flex flex-col items-center gap-3 text-center">
                 <p className="text-sm font-bold text-foreground">No programs yet</p>

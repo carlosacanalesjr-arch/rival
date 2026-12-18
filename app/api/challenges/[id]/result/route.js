@@ -11,12 +11,14 @@ import {
   SUBMIT_POINTS,
   syncFinishPoints,
   usesFinishRule,
+  earnsNoPoints,
 } from "@/app/lib/server/challengeStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { isCompetitiveStrength, isTrainingChallenge, MAX_VIDEO_SECONDS, VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
 import { checkUploadedVideo, isOwnVideoPath } from "@/app/lib/server/strengthStore";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +33,7 @@ const VERIFICATIONS = new Set(["confirmed", "needs_review"]);
 // Points: under the finish rule, submitting is finishing, so the pending points are paid now
 // (once). Older records: the first submission earns +1, resubmitting never earns again.
 export async function POST(request, { params }) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller) return Response.json({ error: "Sign in to submit results" }, { status: 401 });
 
@@ -44,27 +47,43 @@ export async function POST(request, { params }) {
   // Strength training challenges are logged instead (app/api/challenges/[id]/logs).
   if (isTrainingChallenge(challenge)) return Response.json({ error: "Log your progress instead." }, { status: 400 });
 
+  if (challenge.paused) return Response.json({ error: "This challenge is paused. Try again later." }, { status: 409 });
+
   const body = (await request.json().catch(() => null)) || {};
   const score = Number(body.score);
   if (!Number.isFinite(score) || score < 0) return Response.json({ error: "Enter a valid result" }, { status: 400 });
+  // Custom challenges (Admin > Challenges): time trials are seconds (fastest wins), the rest are in
+  // the challenge's unit, whole numbers except miles.
+  if (challenge.custom) {
+    const max = challenge.maxScore || 100_000;
+    if (score <= 0 || score > max) return Response.json({ error: "Enter a valid result" }, { status: 400 });
+    if (!challenge.lowerIsBetter && !challenge.scoreDecimals && !Number.isInteger(score)) {
+      return Response.json({ error: "Enter a whole number" }, { status: 400 });
+    }
+  }
 
   // Strength competitive challenges: a video the member already uploaded to their own folder in the
   // challenge-videos bucket, instead of a photo. Every result waits for an admin's review.
   const videoMode = isCompetitiveStrength(challenge);
   let video = null;
+  const maxVideoSeconds = challenge.videoMaxSeconds || MAX_VIDEO_SECONDS;
+  // No proof needed (custom challenges that ask for none).
+  const noProof = challenge.custom && challenge.proofType === "none";
   if (videoMode) {
-    if (!Number.isInteger(score) || score > 500) return Response.json({ error: "Enter your push-up count" }, { status: 400 });
+    if (!challenge.custom && (!Number.isInteger(score) || score > 500)) {
+      return Response.json({ error: "Enter your push-up count" }, { status: 400 });
+    }
     if (!isOwnVideoPath(body.videoPath, caller.userId, challenge.id)) {
       return Response.json({ error: "Attach your video" }, { status: 400 });
     }
     const seconds = Number(body.videoSeconds);
-    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > MAX_VIDEO_SECONDS + 1) {
-      return Response.json({ error: `Videos can be up to ${MAX_VIDEO_SECONDS} seconds long.` }, { status: 400 });
+    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > maxVideoSeconds + 1) {
+      return Response.json({ error: `Videos can be up to ${maxVideoSeconds} seconds long.` }, { status: 400 });
     }
     const problem = await checkUploadedVideo(getUserSupabase(request), body.videoPath);
     if (problem) return Response.json({ error: problem.error }, { status: problem.status });
     video = { videoPath: body.videoPath, videoSeconds: Math.round(seconds * 10) / 10 };
-  } else {
+  } else if (!noProof) {
     if (typeof body.photoUrl !== "string" || !PHOTO_PATTERN.test(body.photoUrl)) {
       return Response.json({ error: "Attach a PNG, JPEG, WebP, or GIF photo" }, { status: 400 });
     }
@@ -72,7 +91,13 @@ export async function POST(request, { params }) {
       return Response.json({ error: "Photo is too large. Try a smaller image." }, { status: 413 });
     }
   }
-  const verification = videoMode ? "needs_review" : VERIFICATIONS.has(body.verification) ? body.verification : "needs_review";
+  const verification = videoMode
+    ? "needs_review"
+    : noProof
+      ? "none"
+      : VERIFICATIONS.has(body.verification)
+        ? body.verification
+        : "needs_review";
   const detectedValue = !videoMode && Number.isFinite(Number(body.detectedValue)) ? Number(body.detectedValue) : null;
 
   // Under the user's lock: the "first submission?" check and the award must not interleave with
@@ -85,18 +110,19 @@ export async function POST(request, { params }) {
         return Response.json({ error: "Your result for this challenge was removed after review." }, { status: 409 });
       if (!isChallengeOpen(challenge)) return Response.json({ error: "This challenge has ended." }, { status: 409 });
 
-      if (!videoMode) {
+      if (!videoMode && !noProof) {
         await getRedis().hset(RESULT_PHOTOS_KEY, { [participantKey(challenge.id, caller.userId)]: body.photoUrl });
       }
       const previousVideo = video && p.videoPath && p.videoPath !== video.videoPath ? p.videoPath : null;
 
       const finishRule = usesFinishRule(p);
-      const firstSubmission = !finishRule && !p.points?.submit;
+      const firstSubmission = !finishRule && !earnsNoPoints(p) && !p.points?.submit;
       const updated = {
         ...p,
         score,
         verification,
         detectedValue,
+        ...(noProof ? { noProof: true } : {}),
         submittedAt: new Date().toISOString(),
         points: finishRule ? p.points : { ...p.points, submit: firstSubmission ? SUBMIT_POINTS : p.points.submit },
         // A new video needs a new review.

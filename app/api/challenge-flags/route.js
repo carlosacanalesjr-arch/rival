@@ -4,6 +4,7 @@ import { signVideoUrls } from "@/app/lib/server/strengthStore";
 import { withLock, lockedResponse } from "@/app/lib/server/locks";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
 import { getChallenge, getParticipant, userIdFromEntryId, realResultSnapshot } from "@/app/lib/server/challengeStore";
+import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ const MAX_NOTE_LENGTH = 500;
 //   (default)      — admin only: every open flagged result with all of its flags.
 // The caller is identified from their verified Supabase token (app/lib/server/auth.js).
 export async function GET(request) {
+  await loadChallengeDefinitions();
   const scope = new URL(request.url).searchParams.get("scope");
   const caller = await getVerifiedUser(request);
   const email = caller?.email ?? null;
@@ -57,6 +59,7 @@ export async function GET(request) {
 // Adding a flag is a read-modify-write of the result's record, so it runs under that result's
 // flag lock — two members flagging the same result at the same instant both land.
 export async function POST(request) {
+  await loadChallengeDefinitions();
   const caller = await getVerifiedUser(request);
   if (!caller?.email) return Response.json({ error: "Sign in to flag results" }, { status: 401 });
 
