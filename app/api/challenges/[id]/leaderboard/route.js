@@ -67,7 +67,12 @@ export async function GET(request, { params }) {
     ({ userId, submittedAt: _s, bonusEligible = true, ...e }) => ({
       ...e,
       proof: e.proof?.videoPath
-        ? { verification: e.proof.verification, reviewStatus: e.proof.reviewStatus, videoUrl: videos.get(e.proof.videoPath) || null }
+        ? {
+            verification: e.proof.verification,
+            reviewStatus: e.proof.reviewStatus,
+            videoUrl: videos.get(e.proof.videoPath) || null,
+            ...(e.proof.photoUrl ? { photoUrl: e.proof.photoUrl } : {}),
+          }
         : e.proof,
       avatarUrl: (userId && avatars.get(userId)) || null,
       isSelf: userId === caller.userId,
@@ -76,5 +81,7 @@ export async function GET(request, { params }) {
       pendingBonus: !finalized && ended && bonusEligible ? PLACEMENT_BONUS[e.rank] || 0 : 0,
     })
   );
-  return Response.json({ finalized, entries, payableAt: ended && !finalized ? placementsPayableAt(challenge) : null });
+  // Divisions (HYROX machine tests): `rank` is within the entry's division (Men / Women), and each
+  // entry carries only its division and age group, never a birth year.
+  return Response.json({ finalized, divisions: Boolean(challenge.divisions), entries, payableAt: ended && !finalized ? placementsPayableAt(challenge) : null });
 }

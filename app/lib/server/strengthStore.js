@@ -28,6 +28,7 @@ import {
   invalidateRealResult,
   realEntryId,
   getChallenge,
+  photoPath,
 } from "@/app/lib/server/challengeStore";
 import { withLock, withUserLock } from "@/app/lib/server/locks";
 import { resultKey } from "@/app/lib/challengeFlagReasons";
@@ -145,7 +146,8 @@ export async function signVideoUrls(supabase, paths, seconds = 60 * 60) {
 
 export const REVIEW_TOP_N = 3;
 
-// For every competitive Strength challenge: its current top 3 real results and their review state.
+// For every competitive Strength challenge (and HYROX machine test): its current top 3 real
+// results and their review state. Tests with divisions have a top 3 per division.
 export async function getReviewQueue() {
   const [participants, removed] = await Promise.all([getAllParticipants(), getRemovedSeedKeys()]);
   const items = [];
@@ -171,13 +173,20 @@ export async function getReviewQueue() {
         initials: p.initials,
         rank: entry.rank,
         score: p.score,
-        unit: challenge.custom ? challenge.unit : "push-ups",
+        unit: challenge.custom || challenge.hyroxTest ? challenge.unit : "push-ups",
         scoreFormat: challenge.scoreFormat || null,
         submittedAt: p.submittedAt,
         videoPath: p.videoPath || null,
         videoSeconds: p.videoSeconds ?? null,
         reviewStatus: p.reviewStatus ?? null,
         reviewedBy: p.reviewedBy ?? null,
+        // HYROX machine tests: the photo of the monitor, the one-time code that should be in the
+        // video, the division the rank is in, and any duplicate photo/video found.
+        photoUrl: p.photoProof ? photoPath(challenge.id, p.userId) : null,
+        proofCode: p.proofCode || null,
+        proofCodeIssuedAt: p.proofCodeIssuedAt || null,
+        division: p.division ? { sex: p.division.sex, ageGroup: p.division.ageGroup ?? null } : null,
+        duplicateMedia: p.duplicateMedia || null,
       });
     }
   }

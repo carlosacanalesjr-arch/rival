@@ -9,6 +9,7 @@ import CategoryIcon from "@/app/components/CategoryIcon";
 import { endsInLabel, isChallengeNotStarted } from "@/app/lib/challengeDates";
 import CardCarousel from "@/app/components/CardCarousel";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
+import { formatChallengeScore } from "@/app/lib/customChallenges";
 
 // Home's two challenge rows. Ended challenges never show here (the Challenges tab lists them
 // under Past Challenges).
@@ -30,7 +31,7 @@ function Progress({ c }) {
     : training
       ? training.label
       : c.myResult?.score != null
-        ? `${c.myResult.score.toLocaleString()} ${c.unit} submitted`
+        ? `${formatChallengeScore(c, c.myResult.score)} submitted`
         : "No result yet";
   const done = runningGoal || training ? c.completed : c.myResult?.score != null;
   return (

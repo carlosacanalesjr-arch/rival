@@ -12,6 +12,7 @@ import {
   syncFinishPoints,
   usesFinishRule,
   earnsNoPoints,
+  flagForReview,
 } from "@/app/lib/server/challengeStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
@@ -19,6 +20,8 @@ import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { isCompetitiveStrength, isTrainingChallenge, MAX_VIDEO_SECONDS, VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
 import { checkUploadedVideo, isOwnVideoPath } from "@/app/lib/server/strengthStore";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
+import { isHyroxTest, isProofCodeShape, isValidHyroxScore } from "@/app/lib/hyroxTests";
+import { checkProofCode, consumeProofCode, mediaFingerprints, readDivision, recordMedia } from "@/app/lib/server/hyroxStore";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +31,8 @@ const PHOTO_PATTERN = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/
 const MAX_PHOTO_CHARS = 1_400_000;
 const VERIFICATIONS = new Set(["confirmed", "needs_review"]);
 
-// Submit (or resubmit) a result: a photo, or a video for competitive Strength. One result per
+// Submit (or resubmit) a result: a photo, or a video for competitive Strength (HYROX machine tests:
+// both, plus the one-time code; see app/lib/hyroxTests.js). One result per
 // member per challenge; resubmitting (until it ends) replaces it and its photo/video.
 // Points: under the finish rule, submitting is finishing, so the pending points are paid now
 // (once). Older records: the first submission earns +1, resubmitting never earns again.
@@ -65,12 +69,21 @@ export async function POST(request, { params }) {
   // Strength competitive challenges: a video the member already uploaded to their own folder in the
   // challenge-videos bucket, instead of a photo. Every result waits for an admin's review.
   const videoMode = isCompetitiveStrength(challenge);
+  // HYROX machine tests (app/lib/hyroxTests.js): a video AND a photo of the final monitor screen,
+  // a 15–30 second video, the one-time code, and a division from the member's profile.
+  const hyrox = isHyroxTest(challenge);
+  const photoRequired = !videoMode || Boolean(challenge.photoRequired);
   let video = null;
   const maxVideoSeconds = challenge.videoMaxSeconds || MAX_VIDEO_SECONDS;
+  const minVideoSeconds = challenge.videoMinSeconds || 0;
   // No proof needed (custom challenges that ask for none).
   const noProof = challenge.custom && challenge.proofType === "none";
   if (videoMode) {
-    if (!challenge.custom && (!Number.isInteger(score) || score > 500)) {
+    if (hyrox) {
+      if (!isValidHyroxScore(challenge, score)) {
+        return Response.json({ error: challenge.lowerIsBetter ? "Enter your time as m:ss.t" : "Enter your meters" }, { status: 400 });
+      }
+    } else if (!challenge.custom && (!Number.isInteger(score) || score > 500)) {
       return Response.json({ error: "Enter your push-up count" }, { status: 400 });
     }
     if (!isOwnVideoPath(body.videoPath, caller.userId, challenge.id)) {
@@ -80,10 +93,14 @@ export async function POST(request, { params }) {
     if (!Number.isFinite(seconds) || seconds <= 0 || seconds > maxVideoSeconds + 1) {
       return Response.json({ error: `Videos can be up to ${maxVideoSeconds} seconds long.` }, { status: 400 });
     }
+    if (seconds < minVideoSeconds - 0.5) {
+      return Response.json({ error: `Videos need to be at least ${minVideoSeconds} seconds long.` }, { status: 400 });
+    }
     const problem = await checkUploadedVideo(getUserSupabase(request), body.videoPath);
     if (problem) return Response.json({ error: problem.error }, { status: problem.status });
     video = { videoPath: body.videoPath, videoSeconds: Math.round(seconds * 10) / 10 };
-  } else if (!noProof) {
+  }
+  if (photoRequired && !noProof) {
     if (typeof body.photoUrl !== "string" || !PHOTO_PATTERN.test(body.photoUrl)) {
       return Response.json({ error: "Attach a PNG, JPEG, WebP, or GIF photo" }, { status: 400 });
     }
@@ -98,19 +115,43 @@ export async function POST(request, { params }) {
       : VERIFICATIONS.has(body.verification)
         ? body.verification
         : "needs_review";
+  // The one-time code, checked now and again under the lock (it's used up when the result saves).
+  if (challenge.proofCode && !isProofCodeShape(body.proofCode)) {
+    return Response.json({ error: "Tap Submit result to get your code first." }, { status: 400 });
+  }
+  let division = null;
+  if (challenge.divisions) {
+    const read = await readDivision(getUserSupabase(request), caller.userId, Number(challenge.startDay.slice(0, 4)));
+    if (read.error) return Response.json({ error: read.error, needsProfile: Boolean(read.needsProfile) }, { status: read.status });
+    division = read.division;
+  }
+  const fingerprints = mediaFingerprints(body, photoRequired && !noProof ? body.photoUrl : null);
   const detectedValue = !videoMode && Number.isFinite(Number(body.detectedValue)) ? Number(body.detectedValue) : null;
 
   // Under the user's lock: the "first submission?" check and the award must not interleave with
   // a second submit (double point) or an admin invalidation (would undo the disqualification).
-  return lockedResponse(() =>
+  let duplicates = [];
+  const response = await lockedResponse(() =>
     withUserLock(caller.userId, async () => {
       const p = await getParticipant(challenge.id, caller.userId);
       if (!p) return Response.json({ error: "Join this challenge first" }, { status: 409 });
       if (p.disqualified)
         return Response.json({ error: "Your result for this challenge was removed after review." }, { status: 409 });
       if (!isChallengeOpen(challenge)) return Response.json({ error: "This challenge has ended." }, { status: 409 });
+      let proof = null;
+      if (challenge.proofCode) {
+        proof = await checkProofCode(challenge.id, caller.userId, body.proofCode);
+        if (!proof) {
+          return Response.json({ error: "That code has expired or was already used. Get a new code and film again.", codeExpired: true }, { status: 409 });
+        }
+      }
+      // Every result's photo/video fingerprints, so a file used again anywhere is caught.
+      duplicates = await recordMedia(challenge.id, caller.userId, fingerprints).catch((err) => {
+        console.error("Couldn't check for duplicate media", err);
+        return [];
+      });
 
-      if (!videoMode && !noProof) {
+      if (photoRequired && !noProof) {
         await getRedis().hset(RESULT_PHOTOS_KEY, { [participantKey(challenge.id, caller.userId)]: body.photoUrl });
       }
       const previousVideo = video && p.videoPath && p.videoPath !== video.videoPath ? p.videoPath : null;
@@ -123,12 +164,17 @@ export async function POST(request, { params }) {
         verification,
         detectedValue,
         ...(noProof ? { noProof: true } : {}),
+        ...(videoMode && photoRequired ? { photoProof: true } : {}),
+        ...(proof ? { proofCode: proof.code, proofCodeIssuedAt: new Date(proof.issuedAt).toISOString() } : {}),
+        ...(division ? { division } : {}),
+        ...(hyrox ? { duplicateMedia: duplicates.length ? duplicates : null } : {}),
         submittedAt: new Date().toISOString(),
         points: finishRule ? p.points : { ...p.points, submit: firstSubmission ? SUBMIT_POINTS : p.points.submit },
         // A new video needs a new review.
         ...(video ? { ...video, reviewStatus: null, reviewedBy: null, reviewedAt: null } : {}),
       };
       await saveParticipant(updated);
+      if (proof) await consumeProofCode(challenge.id, caller.userId);
       if (previousVideo) {
         getUserSupabase(request).storage.from(VIDEO_BUCKET).remove([previousVideo]).catch(() => {});
       }
@@ -154,4 +200,13 @@ export async function POST(request, { params }) {
       });
     }),
   );
+  // Same file or near-identical picture as another submission: into the review queue (outside the
+  // user's lock: flag → user is the lock order).
+  if (hyrox && duplicates.length && response.ok) {
+    const lines = duplicates.map((d) => `${d.media} ${d.match === "same file" ? "is the same file as" : "looks near-identical to"} the result of member ${d.userId.slice(0, 8)} in ${getChallenge(d.challengeId)?.title || d.challengeId}`);
+    await flagForReview(challenge, caller.userId, { reason: "Duplicate photo/video", note: lines.join("; ") }).catch((err) =>
+      console.error("Couldn't flag a duplicate", err)
+    );
+  }
+  return response;
 }

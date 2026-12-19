@@ -22,6 +22,8 @@ import { ChallengeStartLine, CompletionBanner } from "@/app/components/KairosCha
 import TrainingChallengeDetail from "@/app/components/strength/TrainingChallengeDetail";
 import CompetitiveSubmitModal, { VideoLightbox, VideoRules } from "@/app/components/strength/CompetitiveSubmitModal";
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
+import HyroxSubmitModal from "@/app/components/strength/HyroxSubmitModal";
+import { AGE_GROUPS, DIVISIONS, SETUP_TIPS, ageGroupLabel, divisionLabel, isHyroxTest } from "@/app/lib/hyroxTests";
 import { customHowTo, customRules, formatChallengeScore, parseTime } from "@/app/lib/customChallenges";
 import {
   approxDistance,
@@ -119,13 +121,15 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
     {
       label: runningGoal
         ? `Finish the challenge: reach the goal (${formatAmount(challenge.sport, challenge.goalAmount)})`
-        : competitive
+        : isHyroxTest(challenge)
+          ? "Finish the challenge: submit your result, photo and video"
+          : competitive
           ? "Finish the challenge: submit your video"
           : "Finish the challenge",
       points: FINISH_POINTS,
     },
     ...(places ? [1, 2, 3] : []).map((place) => ({
-      label: `${["1st", "2nd", "3rd"][place - 1]} place`,
+      label: `${["1st", "2nd", "3rd"][place - 1]} place${challenge.divisions ? " (in your division)" : ""}`,
       points: PLACEMENT_BONUS[place],
       place,
     })),
@@ -155,7 +159,11 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
             members who finished can dispute a result.
           </p>
         )}
-        {reviewed && places && <p>The top 3 videos are reviewed before places are paid.</p>}
+        {reviewed && places && (
+          <p>
+            The top 3 videos{challenge.divisions ? " in each division (Men and Women)" : ""} are reviewed before places are paid.
+          </p>
+        )}
         {legacy && <p>You joined before this rule, so the points you already earned here stay yours.</p>}
       </div>
     </>
@@ -173,6 +181,7 @@ function pointsStatus(challenge) {
     if (challenge.kind === "running-goal") {
       return `${pts(mine.pendingPoints)} pending — ${formatGoalProgress(challenge.sport, mine.score, challenge.goalAmount)} to go`;
     }
+    if (isHyroxTest(challenge)) return `${pts(mine.pendingPoints)} pending — submit your result, photo and video`;
     if (isCompetitiveStrength(challenge)) return `${pts(mine.pendingPoints)} pending — submit your video`;
     return `${pts(mine.pendingPoints)} pending — submit your result`;
   }
@@ -857,6 +866,9 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
   const [lightboxUrl, setLightboxUrl] = useState(null);
   const [videoUrl, setVideoUrl] = useState(null);
   const [runSaved, setRunSaved] = useState(null); // { countedToward, earned, needsReview }
+  // HYROX machine tests: the leaderboard's division tab (null: the member's own, else Men) and age group.
+  const [divisionTab, setDivisionTab] = useState(null);
+  const [ageGroupTab, setAgeGroupTab] = useState("all");
 
   const challenge = preview || challenges.find((c) => c.id === id);
   // Strength training challenges have no leaderboard.
@@ -914,6 +926,8 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
 
   // Strength competitive challenges: video results, top 3 reviewed before placement points.
   const competitive = isCompetitiveStrength(challenge);
+  // HYROX machine tests: competitive, plus a monitor photo, a one-time code and divisions.
+  const hyrox = isHyroxTest(challenge);
 
   // Join opens the join screen (JoinWelcomeSheet); "I agree, let's go" there is what joins.
   const handleJoin = () => {
@@ -989,6 +1003,15 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
   const canAct = challenge.open && !challenge.disqualified && !challenge.paused && !preview;
   const scoreText = (score) => formatChallengeScore(challenge, score);
   const custom = Boolean(challenge.custom);
+  // HYROX machine tests: one division (and optionally one age group) at a time. Ranks are within the
+  // division; with an age group picked, the number shown is the place within that age group.
+  const shownDivision = divisionTab || board.entries?.find((e) => e.isSelf)?.division?.sex || "male";
+  const boardEntries = hyrox
+    ? (board.entries || []).filter(
+        (e) => (e.division?.sex || null) === shownDivision && (ageGroupTab === "all" || e.division?.ageGroup === ageGroupTab)
+      )
+    : board.entries || [];
+  const shownRank = (entry, i) => (hyrox && ageGroupTab !== "all" ? i + 1 : entry.rank);
 
   return (
     <div className={`flex flex-col bg-background ${preview ? "" : "min-h-screen"}`}>
@@ -1050,7 +1073,18 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                       <p className="mt-1 text-meta text-muted-2">
                         {challenge.myResult.reviewStatus === "approved"
                           ? "Video approved"
-                          : "Video submitted · the top 3 are reviewed"}
+                          : `Video submitted · the top 3${hyrox ? " in each division" : ""} are reviewed`}
+                      </p>
+                    )}
+                    {hyrox && challenge.myResult?.score != null && (
+                      <p className="mt-1 text-meta text-muted-2">
+                        {[
+                          divisionLabel(challenge.myResult.division?.sex),
+                          ageGroupLabel(challenge.myResult.division?.ageGroup),
+                          challenge.myResult.proofCode ? `Code ${challenge.myResult.proofCode}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </p>
                     )}
                   </div>
@@ -1121,6 +1155,13 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                   ]
                 : custom
                   ? customHowTo(challenge)
+                : hyrox
+                  ? [
+                      `Set the monitor to ${challenge.lowerIsBetter ? "the distance" : "the time"} before you start, and set your phone up at the side so the monitor is readable.`,
+                      "Tap Submit Results to get your one-time code (valid 30 minutes). Show it on screen or say it in the video.",
+                      "Do the test. Film the end of the effort with you and the monitor both in view, and take a photo of the final screen.",
+                      `Enter your ${challenge.lowerIsBetter ? "time (m:ss.t)" : "meters"}, then attach the photo and the video.`,
+                    ]
                 : competitive
                   ? [
                       "Set up your phone so your whole body and the timer are in frame.",
@@ -1171,22 +1212,45 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                   ? `Every run you log adds to your total. Ranked by total miles. ${
                       challenge.period === "weekly" ? "A new week starts every Monday." : "A new month starts on the 1st."
                     }`
-                  : `Ranked by ${challenge.unit}. A new submission replaces your previous one.`}
+                  : hyrox
+                    ? `Ranked by ${challenge.lowerIsBetter ? "fastest time" : "most meters"}, in separate Men and Women divisions (with an optional age-group view). One result per test each month: a new submission replaces your previous one. You can take any number of different tests.`
+                    : `Ranked by ${challenge.unit}. A new submission replaces your previous one.`}
               </li>
               <li>
-                Every result needs {competitive ? "a video" : "photo proof"}, and any member can flag one that looks wrong.
+                Every result needs {hyrox ? "a photo of the final monitor screen, a video and your one-time code" : competitive ? "a video" : "photo proof"}, and any member can flag one that looks wrong.
               </li>
-              {competitive && <li>The top 3 results are reviewed before placement points are paid.</li>}
+              {hyrox && <li>Set your gender (and birth year, for age groups) in Settings. Leaderboards only show your division and age group.</li>}
+              {hyrox && <li>Photos and videos that were used before (by anyone) are flagged for review.</li>}
+              {competitive && <li>The top 3 results{hyrox ? " in each division" : ""} are reviewed before placement points are paid.</li>}
               <li>Invalid results are removed and lose all points from this challenge, plus 1.</li>
               </>
               )}
             </ul>
           </DetailSection>
 
-          {competitive && (
-            <DetailSection title="Video Rules">
-              <VideoRules challenge={challenge} />
-            </DetailSection>
+          {hyrox ? (
+            <>
+              <DetailSection title="Setup Tips">
+                <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
+                  {SETUP_TIPS.map((tip) => (
+                    <li key={tip}>{tip}</li>
+                  ))}
+                </ul>
+              </DetailSection>
+              <DetailSection title="Proof Rules">
+                <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
+                  {challenge.standard.map((rule) => (
+                    <li key={rule}>{rule}</li>
+                  ))}
+                </ul>
+              </DetailSection>
+            </>
+          ) : (
+            competitive && (
+              <DetailSection title="Video Rules">
+                <VideoRules challenge={challenge} />
+              </DetailSection>
+            )
           )}
 
           <DetailSection title="How to earn points">
@@ -1231,24 +1295,65 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
               {board.error}
             </p>
           ) : (
+            <>
+            {hyrox && (
+              <div className="mx-4 mt-4 space-y-2">
+                <div className="flex gap-2" role="tablist" aria-label="Division">
+                  {DIVISIONS.map((d) => (
+                    <button
+                      key={d.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={shownDivision === d.key}
+                      onClick={() => setDivisionTab(d.key)}
+                      className={`flex-1 rounded-full px-3 py-2 text-meta font-bold ${
+                        shownDivision === d.key ? "bg-rival-red text-white" : "bg-surface-raised text-muted hover:text-foreground"
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+                <label className="flex items-center justify-between gap-3 text-meta text-muted-2">
+                  Age group
+                  <select
+                    value={ageGroupTab}
+                    onChange={(e) => setAgeGroupTab(e.target.value)}
+                    className="rounded-lg border border-border-subtle bg-surface px-2 py-1.5 text-meta text-foreground"
+                  >
+                    <option value="all">All ages</option>
+                    {AGE_GROUPS.map((g) => (
+                      <option key={g.key} value={g.key}>
+                        {g.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {hyrox && boardEntries.length === 0 ? (
+              <p className="mx-4 mt-4 rounded-2xl border border-border-subtle bg-surface p-5 text-center text-meta text-muted-2">
+                No results in this {ageGroupTab === "all" ? "division" : "age group"} yet.
+              </p>
+            ) : (
             <ul className="mx-4 mt-4 divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface">
-              {board.entries.map((entry) => (
+              {boardEntries.map((entry, i) => (
                 <li
                   key={entry.id}
                   className={`flex items-center gap-3 px-4 py-3.5 ${entry.isSelf ? "bg-rival-red/5" : ""}`}
                 >
                   <span
                     className={`w-6 shrink-0 text-meta font-bold ${
-                      entry.rank === 1
+                      shownRank(entry, i) === 1
                         ? "text-yellow-400"
-                        : entry.rank === 2
+                        : shownRank(entry, i) === 2
                         ? "text-foreground-secondary"
-                        : entry.rank === 3
+                        : shownRank(entry, i) === 3
                         ? "text-orange-400"
                         : "text-muted-2"
                     }`}
                   >
-                    {entry.rank}
+                    {shownRank(entry, i)}
                   </span>
                   <LeaderboardAvatar entry={entry} />
                   <span className="min-w-0 flex-1">
@@ -1283,6 +1388,21 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                         ) : (
                           <span className="text-label text-muted-3">Video unavailable</span>
                         )}
+                        {/* HYROX machine tests: the photo of the final monitor screen too. */}
+                        {entry.proof.photoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setLightboxUrl(entry.proof.photoUrl)}
+                            className="overflow-hidden rounded-md border border-border-subtle"
+                            aria-label={`View ${entry.name}'s monitor photo`}
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
+                            <img src={entry.proof.photoUrl} alt="" loading="lazy" className="h-8 w-8 object-cover" />
+                          </button>
+                        )}
+                        {hyrox && entry.division?.ageGroup && (
+                          <span className="text-label text-muted-3">{ageGroupLabel(entry.division.ageGroup)}</span>
+                        )}
                         {entry.proof.reviewStatus === "approved" ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
                             <CheckIcon size={10} /> Approved
@@ -1312,7 +1432,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1">
                     <span className="text-right text-body font-semibold text-foreground">
-                      {custom ? (
+                      {custom || challenge.scoreFormat ? (
                         scoreText(entry.score)
                       ) : (
                         <>
@@ -1353,6 +1473,8 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                 </li>
               ))}
             </ul>
+            )}
+            </>
           )}
         </section>
         {challenge.joined && !challenge.ended && !challenge.disqualified && (
@@ -1395,7 +1517,9 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
         ) : challenge.ended ? (
           <p className="py-3 text-center text-meta font-medium text-muted-2">
             This challenge ended {challenge.endDate}
-            {challenge.myResult?.placement ? ` · You placed #${challenge.myResult.placement}` : ""}
+            {challenge.myResult?.placement
+              ? ` · You placed #${challenge.myResult.placement}${hyrox && challenge.myResult.division ? ` (${divisionLabel(challenge.myResult.division.sex)})` : ""}`
+              : ""}
           </p>
         ) : challenge.joined && challenge.upcoming ? (
           <div className="flex items-center gap-3">
@@ -1432,7 +1556,10 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
         )}
       </div>
 
-      {showModal && challenge.joined && canAct && competitive && (
+      {showModal && challenge.joined && canAct && hyrox && (
+        <HyroxSubmitModal challenge={challenge} onClose={() => setShowModal(false)} onSubmit={handleSubmitResult} />
+      )}
+      {showModal && challenge.joined && canAct && competitive && !hyrox && (
         <CompetitiveSubmitModal challenge={challenge} onClose={() => setShowModal(false)} onSubmit={handleSubmitResult} />
       )}
       {showModal && challenge.joined && canAct && !competitive && (

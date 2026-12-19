@@ -5,6 +5,7 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { strengthChallenges, isTrainingChallenge, COMPETITIVE_STRENGTH_TEMPLATES, formatDuration } from "@/app/lib/strengthChallenges";
 import { resetStrengthPlan, saveStrengthPlan, useAllStrengthPlans, useStrengthReviews } from "@/app/lib/strengthClient";
 import { isChallengeCategoryLaunched } from "@/app/lib/challengeCategories";
+import { ageGroupLabel, divisionLabel, formatTenths } from "@/app/lib/hyroxTests";
 
 // /admin/strength: the review queue for competitive Strength challenges (top 3 per challenge,
 // approve before placement points are paid) and the plan editor for training challenges.
@@ -27,7 +28,9 @@ function ReviewCard({ item, onDecide }) {
   return (
     <div className="rounded-xl border border-border-subtle bg-surface p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">{RANK_LABEL[item.rank]} place</span>
+        <span className="rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">
+          {RANK_LABEL[item.rank]} place{item.division ? ` · ${divisionLabel(item.division.sex) || "No division"}` : ""}
+        </span>
         <span
           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
             approved ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-400"
@@ -37,7 +40,14 @@ function ReviewCard({ item, onDecide }) {
         </span>
       </div>
       <p className="mt-2 text-sm font-bold text-foreground">
-        {item.name} · {item.scoreFormat === "time" ? formatDuration(item.score) : `${item.score} ${item.unit || "push-ups"}`}
+        {item.name} ·{" "}
+        {item.scoreFormat === "time"
+          ? formatDuration(item.score)
+          : item.scoreFormat === "time-tenths"
+            ? formatTenths(item.score)
+            : item.scoreFormat === "meters"
+              ? `${item.score.toLocaleString()} m`
+              : `${item.score} ${item.unit || "push-ups"}`}
       </p>
       <p className="text-[11px] text-muted-2">
         {item.challengeTitle} · {item.finalized ? `ended ${item.endDate}` : `ends ${item.endDate}`}
@@ -47,6 +57,30 @@ function ReviewCard({ item, onDecide }) {
         <video src={item.videoUrl} controls playsInline preload="metadata" className="mt-3 max-h-72 w-full rounded-lg border border-border-subtle bg-black" />
       ) : (
         <p className="mt-3 rounded-lg border border-dashed border-border-subtle p-3 text-center text-xs text-muted-2">Video unavailable.</p>
+      )}
+      {/* HYROX machine tests: the code to look for in the video, the monitor photo, duplicate checks. */}
+      {item.proofCode && (
+        <p className="mt-2 text-xs text-muted">
+          Code to look for in the video:{" "}
+          <span className="font-mono text-sm font-bold tracking-widest text-foreground">{item.proofCode}</span>
+          {item.proofCodeIssuedAt && <span className="text-muted-3"> · issued {new Date(item.proofCodeIssuedAt).toLocaleString()}</span>}
+          {item.division?.ageGroup && <span className="text-muted-3"> · {ageGroupLabel(item.division.ageGroup)}</span>}
+        </p>
+      )}
+      {item.photoUrl && (
+        <a href={item.photoUrl} target="_blank" rel="noreferrer" className="mt-2 block">
+          {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
+          <img src={item.photoUrl} alt="Monitor photo" className="max-h-48 w-full rounded-lg border border-border-subtle bg-background object-contain" />
+        </a>
+      )}
+      {item.duplicateMedia?.length > 0 && (
+        <ul className="mt-2 space-y-1 rounded-lg border border-amber-400/40 bg-amber-400/10 p-2 text-[11px] text-amber-300">
+          {item.duplicateMedia.map((d) => (
+            <li key={`${d.challengeId}:${d.userId}:${d.media}`}>
+              Duplicate {d.media}: {d.match} as member {d.userId.slice(0, 8)}&apos;s result in {d.challengeId}.
+            </li>
+          ))}
+        </ul>
       )}
       {error && <p className="mt-2 text-xs text-rival-red">{error}</p>}
       {!approved && (
@@ -87,7 +121,7 @@ function ReviewQueue() {
     <section>
       <h2 className="text-base font-extrabold text-foreground">Review Queue</h2>
       <p className="mt-1 text-sm text-muted-2">
-        The current top 3 in each competitive challenge. {waiting > 0 ? `${waiting} waiting.` : ""}
+        The current top 3 in each competitive challenge (HYROX machine tests: in each division). {waiting > 0 ? `${waiting} waiting.` : ""}
       </p>
       <div className="mt-3 space-y-3">
         {loading && <p className="rounded-xl border border-border-subtle bg-surface p-4 text-sm text-muted-2">Loading…</p>}

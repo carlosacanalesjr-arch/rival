@@ -57,6 +57,9 @@ function BackIcon() {
   );
 }
 
+// Birth years to pick from: 1920 up to 10 years ago, newest first.
+const BIRTH_YEARS = Array.from({ length: new Date().getFullYear() - 10 - 1920 + 1 }, (_, i) => String(new Date().getFullYear() - 10 - i));
+
 export default function SettingsScreen() {
   const router = useRouter();
   const { user } = useAuth();
@@ -68,6 +71,11 @@ export default function SettingsScreen() {
   const [sex, setSex] = useState("");
   // profiles.sex comes with 20261222000000_cardio_converter.sql: hidden until it's run.
   const [sexAvailable, setSexAvailable] = useState(true);
+  // Birth year, for HYROX machine test age groups. Kept in its own owner-only table
+  // (member_birth_years, supabase/migrations/20270102000000_hyrox_machine_tests.sql): leaderboards
+  // only ever show the age group. Hidden until that migration is run.
+  const [birthYear, setBirthYear] = useState("");
+  const [birthYearAvailable, setBirthYearAvailable] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
@@ -79,7 +87,11 @@ export default function SettingsScreen() {
     let cancelled = false;
     (async () => {
       const read = (columns) => supabase.from("profiles").select(columns).eq("id", user.id).single();
-      let [{ data, error: fetchError }, { data: authData }] = await Promise.all([read("sport_interests, sex"), supabase.auth.getUser()]);
+      let [{ data, error: fetchError }, { data: authData }, birth] = await Promise.all([
+        read("sport_interests, sex"),
+        supabase.auth.getUser(),
+        supabase.from("member_birth_years").select("birth_year").eq("user_id", user.id).maybeSingle(),
+      ]);
       if (isMissingColumnError(fetchError)) {
         ({ data, error: fetchError } = await read("sport_interests"));
         if (!cancelled) setSexAvailable(false);
@@ -95,6 +107,13 @@ export default function SettingsScreen() {
       } else {
         setSelected(data?.sport_interests || []);
         setSex(data?.sex ? data.sex.charAt(0).toUpperCase() + data.sex.slice(1) : "");
+      }
+      if (birth.error) {
+        setBirthYearAvailable(false);
+      } else {
+        // Not saved yet: start from the date of birth given at sign-up, if any (saved on Save).
+        const signupYear = String(authData?.user?.user_metadata?.dob || "").slice(0, 4);
+        setBirthYear(birth.data?.birth_year ? String(birth.data.birth_year) : /^\d{4}$/.test(signupYear) ? signupYear : "");
       }
       setPrimarySport(authData?.user?.user_metadata?.primarySport || "");
       setSkillLevel(authData?.user?.user_metadata?.skillLevel || "");
@@ -128,6 +147,16 @@ export default function SettingsScreen() {
       // Supabase dashboard) before it recognizes the new column.
       console.error("Failed to save sport_interests/sex:", updateError);
       setWarning("Some changes couldn't be saved right now, but your other changes were.");
+    }
+    if (birthYearAvailable) {
+      const year = Number(birthYear);
+      const { error: birthError } = birthYear
+        ? await supabase.from("member_birth_years").upsert({ user_id: user.id, birth_year: year })
+        : await supabase.from("member_birth_years").delete().eq("user_id", user.id);
+      if (birthError) {
+        console.error("Failed to save birth year:", birthError);
+        setWarning("Some changes couldn't be saved right now, but your other changes were.");
+      }
     }
     if (metadataError) {
       setError(metadataError.message || "Couldn't save your primary sport / skill level. Please try again.");
@@ -181,9 +210,32 @@ export default function SettingsScreen() {
                 <ChipGroup options={SKILL_LEVEL_OPTIONS} value={skillLevel} onChange={setSkillLevel} />
               </Field>
               {sexAvailable && (
-                <Field label="Sex">
+                <Field label="Gender">
                   <ChipGroup options={["Male", "Female"]} value={sex} onChange={setSex} />
-                  <p className="mt-1.5 text-[11px] text-muted-2">Used by the Cardio Converter to pick ratios.</p>
+                  <p className="mt-1.5 text-[11px] text-muted-2">
+                    Your division (Men or Women) on HYROX test leaderboards, and the Cardio Converter&apos;s ratios.
+                  </p>
+                </Field>
+              )}
+              {birthYearAvailable && (
+                <Field label="Birth year (optional)">
+                  <select
+                    value={birthYear}
+                    onChange={(e) => setBirthYear(e.target.value)}
+                    aria-label="Birth year"
+                    className="w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground"
+                  >
+                    <option value="">Not set</option>
+                    {BIRTH_YEARS.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1.5 text-[11px] text-muted-2">
+                    Puts you in an age group (under 30, 30–39, 40–49, 50+) on HYROX test leaderboards. Only the age group is shown, never
+                    your birth year.
+                  </p>
                 </Field>
               )}
             </div>

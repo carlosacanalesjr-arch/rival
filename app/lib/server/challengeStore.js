@@ -69,6 +69,8 @@ import {
 } from "@/app/lib/strengthChallenges";
 
 import { registeredChallenge, registeredChallenges, withControls } from "@/app/lib/challengeRegistry";
+import { formatChallengeScore } from "@/app/lib/customChallenges";
+import { getHyroxTestChallenge, isHyroxTestId } from "@/app/lib/hyroxTests";
 
 import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POINTS_MODEL } from "@/app/lib/challengePoints";
 
@@ -86,12 +88,12 @@ export const photoPath = (challengeId, userId) =>
 
 // Seeded challenges from mockData.js, a running mileage goal for any week/month
 // (app/lib/runningGoals.js builds those from their id), or a monthly competitive Strength challenge
-// (strengthChallenges.js, also built from its id).
+// (strengthChallenges.js, also built from its id), or a monthly HYROX machine test (hyroxTests.js).
 // Plus custom challenges from Admin > Challenges (customChallenges.js), once the route has loaded
 // them (loadChallengeDefinitions in customChallengeStore.js). The admin's pause / end-early
 // controls apply to the code-made ones here (custom ones carry their own).
 export function getChallenge(id) {
-  const builtIn = challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id);
+  const builtIn = challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id);
   return builtIn ? withControls(builtIn) : registeredChallenge(id);
 }
 
@@ -141,7 +143,7 @@ export const usesFinishRule = (p) => p?.pointsModel === FINISH_POINTS_MODEL;
 export function isFinished(challenge, p) {
   if (!p || p.disqualified) return false;
   if (challenge.kind === "running-goal" || isTrainingChallenge(challenge)) return Boolean(p.completedAt);
-  if (isCompetitiveStrength(challenge)) return Boolean(p.videoPath) && p.score != null;
+  if (isCompetitiveStrength(challenge)) return Boolean(p.videoPath) && p.score != null && (!challenge.photoRequired || Boolean(p.photoProof));
   return p.score != null;
 }
 
@@ -221,6 +223,10 @@ export function publicParticipation(p) {
       : {}),
     // Strength competitive challenges: the submitted video and the admin's review.
     ...(p.videoPath ? { hasVideo: true, videoSeconds: p.videoSeconds ?? null, reviewStatus: p.reviewStatus ?? null } : {}),
+    // HYROX machine tests: the photo of the monitor, the code used, and the division it counted in.
+    ...(p.photoProof ? { photoUrl: photoPath(p.challengeId, p.userId) } : {}),
+    ...(p.proofCode ? { proofCode: p.proofCode } : {}),
+    ...(p.division ? { division: { sex: p.division.sex, ageGroup: p.division.ageGroup ?? null } } : {}),
   };
 }
 
@@ -424,9 +430,16 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
         initials: p.initials,
         score: hasResult ? p.score : 0,
         submittedAt: (hasResult ? p.submittedAt : p.joinedAt) || "",
+        // HYROX machine tests: Men / Women, and an age group if the member gave a birth year.
+        ...(challenge.divisions ? { division: { sex: p.division?.sex || null, ageGroup: p.division?.ageGroup || null } } : {}),
         proof: hasResult
           ? p.videoPath
-            ? { videoPath: p.videoPath, verification: p.verification, reviewStatus: p.reviewStatus ?? null }
+            ? {
+                videoPath: p.videoPath,
+                verification: p.verification,
+                reviewStatus: p.reviewStatus ?? null,
+                ...(p.photoProof ? { photoUrl: photoPath(challenge.id, p.userId) } : {}),
+              }
             : challenge.proofType === "none" || p.noProof
               ? null
               : { photoUrl: photoPath(challenge.id, p.userId), verification: p.verification }
@@ -440,9 +453,17 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
   const better = challenge.lowerIsBetter
     ? (a, b) => (a.noResult ? 1 : 0) - (b.noResult ? 1 : 0) || a.score - b.score
     : (a, b) => b.score - a.score;
-  return [...seed, ...real]
-    .sort((a, b) => better(a, b) || a.submittedAt.localeCompare(b.submittedAt))
-    .map((e, i) => ({ ...e, rank: i + 1 }));
+  const sorted = [...seed, ...real].sort((a, b) => better(a, b) || a.submittedAt.localeCompare(b.submittedAt));
+  if (!challenge.divisions) return sorted.map((e, i) => ({ ...e, rank: i + 1 }));
+  // Divisions (HYROX machine tests): ranked within Men and within Women, so each division has its
+  // own 1st / 2nd / 3rd (placement points and the top-3 review). `overallRank` is across both.
+  const counts = new Map();
+  return sorted.map((e, i) => {
+    const group = e.division?.sex || "none";
+    const rank = (counts.get(group) || 0) + 1;
+    counts.set(group, rank);
+    return { ...e, rank, overallRank: i + 1 };
+  });
 }
 
 // Brings every real participant's placement bonus in line with the current leaderboard. Used
@@ -530,7 +551,7 @@ export async function finalizeEndedChallenges() {
   const participantKeys = (await redis.hkeys(PARTICIPANTS_KEY)) || [];
   // The same for the monthly competitive Strength challenges.
   const generatedIds = [
-    ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id))),
+    ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id) || isHyroxTestId(id))),
   ].filter((id) => !challenges.some((c) => c.id === id));
   const runningGoals = generatedIds.map(getChallenge).filter(Boolean);
   // Training challenges have no leaderboard, so nothing to finalize. Custom challenges come from
@@ -679,7 +700,12 @@ export function realResultSnapshot(challengeId, userId, p) {
     athleteName: p.name,
     athleteInitials: p.initials,
     score: p.score,
-    photoUrl: p.videoPath ? null : photoPath(challengeId, userId),
+    // Formatted the challenge's way ("7:32.3", "512 m"), for times and meters.
+    scoreText: getChallenge(challengeId)?.scoreFormat ? formatChallengeScore(getChallenge(challengeId), p.score) : null,
+    photoUrl: p.videoPath && !p.photoProof ? null : photoPath(challengeId, userId),
+    // HYROX machine tests: the one-time code that should be in the video, and any duplicate media.
+    proofCode: p.proofCode || null,
+    duplicateMedia: p.duplicateMedia || null,
     // Strength competitive: the result's video (the admin page gets a signed link to it).
     videoPath: p.videoPath || null,
     // Running goals: every logged run, so the admin can check each photo.
