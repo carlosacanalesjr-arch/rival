@@ -70,6 +70,7 @@ import {
 
 import { registeredChallenge, registeredChallenges, withControls } from "@/app/lib/challengeRegistry";
 import { formatChallengeScore } from "@/app/lib/customChallenges";
+import { DIVISION_AWARDS } from "@/app/lib/leaderboardDivisions";
 import { getHyroxTestChallenge, isHyroxTestId } from "@/app/lib/hyroxTests";
 
 import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POINTS_MODEL } from "@/app/lib/challengePoints";
@@ -223,7 +224,10 @@ export function publicParticipation(p) {
       : {}),
     // Strength competitive challenges: the submitted video and the admin's review.
     ...(p.videoPath ? { hasVideo: true, videoSeconds: p.videoSeconds ?? null, reviewStatus: p.reviewStatus ?? null } : {}),
-    // HYROX machine tests: the photo of the monitor, the code used, and the division it counted in.
+    // The code used and the proof kind (challengeProof.js), the monitor photo next to a video (HYROX
+    // machine tests), and the leaderboard division it shows in.
+    ...(p.proofKind ? { proofKind: p.proofKind } : {}),
+    ...(p.activityDate ? { activityDate: p.activityDate } : {}),
     ...(p.photoProof ? { photoUrl: photoPath(p.challengeId, p.userId) } : {}),
     ...(p.proofCode ? { proofCode: p.proofCode } : {}),
     ...(p.division ? { division: { sex: p.division.sex, ageGroup: p.division.ageGroup ?? null } } : {}),
@@ -430,8 +434,8 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
         initials: p.initials,
         score: hasResult ? p.score : 0,
         submittedAt: (hasResult ? p.submittedAt : p.joinedAt) || "",
-        // HYROX machine tests: Men / Women, and an age group if the member gave a birth year.
-        ...(challenge.divisions ? { division: { sex: p.division?.sex || null, ageGroup: p.division?.ageGroup || null } } : {}),
+        // Men / Women and age group, for the division views (display only; leaderboardDivisions.js).
+        division: { sex: p.division?.sex || null, ageGroup: p.division?.ageGroup || null },
         proof: hasResult
           ? p.videoPath
             ? {
@@ -454,15 +458,15 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
     ? (a, b) => (a.noResult ? 1 : 0) - (b.noResult ? 1 : 0) || a.score - b.score
     : (a, b) => b.score - a.score;
   const sorted = [...seed, ...real].sort((a, b) => better(a, b) || a.submittedAt.localeCompare(b.submittedAt));
-  if (!challenge.divisions) return sorted.map((e, i) => ({ ...e, rank: i + 1 }));
-  // Divisions (HYROX machine tests): ranked within Men and within Women, so each division has its
-  // own 1st / 2nd / 3rd (placement points and the top-3 review). `overallRank` is across both.
+  // `rank` is overall. `divisionRank` is the place within Men or Women (display only), and
+  // `awardRank` is what placement bonuses and the top-3 review go by: overall, unless
+  // DIVISION_AWARDS (leaderboardDivisions.js) is on. Members with no gender set have no division.
   const counts = new Map();
   return sorted.map((e, i) => {
-    const group = e.division?.sex || "none";
-    const rank = (counts.get(group) || 0) + 1;
-    counts.set(group, rank);
-    return { ...e, rank, overallRank: i + 1 };
+    const sex = e.division?.sex || null;
+    const divisionRank = sex ? (counts.get(sex) || 0) + 1 : null;
+    if (sex) counts.set(sex, divisionRank);
+    return { ...e, rank: i + 1, divisionRank, awardRank: DIVISION_AWARDS ? divisionRank : i + 1 };
   });
 }
 
@@ -506,7 +510,7 @@ async function recomputePlacementsLocked(challenge) {
   const [participants, removed] = await Promise.all([getAllParticipants(), getRemovedSeedKeys()]);
   const mine = participants.filter((p) => p.challengeId === challenge.id);
   const board = buildLeaderboard(challenge, mine, removed);
-  const rankByUser = new Map(board.filter((e) => e.userId).map((e) => [e.userId, e.rank]));
+  const rankByUser = new Map(board.filter((e) => e.userId).map((e) => [e.userId, e.awardRank]));
 
   for (const { userId } of mine) {
     await withUserLock(userId, async () => {
@@ -703,14 +707,37 @@ export function realResultSnapshot(challengeId, userId, p) {
     // Formatted the challenge's way ("7:32.3", "512 m"), for times and meters.
     scoreText: getChallenge(challengeId)?.scoreFormat ? formatChallengeScore(getChallenge(challengeId), p.score) : null,
     photoUrl: p.videoPath && !p.photoProof ? null : photoPath(challengeId, userId),
-    // HYROX machine tests: the one-time code that should be in the video, and any duplicate media.
+    // Anti-cheating (challengeProof.js): the one-time code to look for, what kind of proof it is,
+    // a screenshot's activity date, and any duplicate photo/video found.
     proofCode: p.proofCode || null,
+    proofKind: p.proofKind || null,
+    activityDate: p.activityDate || null,
     duplicateMedia: p.duplicateMedia || null,
     // Strength competitive: the result's video (the admin page gets a signed link to it).
     videoPath: p.videoPath || null,
     // Running goals: every logged run, so the admin can check each photo.
     runs: Array.isArray(p.runs)
-      ? p.runs.map((r) => ({ miles: r.miles, at: r.at, photoUrl: runPhotoPath(challengeId, userId, r.id) }))
+      ? p.runs.map((r) => ({
+          miles: r.miles,
+          at: r.at,
+          date: r.date || null,
+          photoUrl: runPhotoPath(challengeId, userId, r.id),
+          proofCode: r.proofCode || null,
+          proofKind: r.proofKind || null,
+          duplicateMedia: r.duplicateMedia || null,
+        }))
+      : null,
+    // Strength training: every log, the same way.
+    logs: Array.isArray(p.logs)
+      ? p.logs.map((l) => ({
+          value: l.value,
+          at: l.at,
+          date: l.date || null,
+          photoUrl: logPhotoPath(challengeId, userId, l.id),
+          proofCode: l.proofCode || null,
+          proofKind: l.proofKind || null,
+          duplicateMedia: l.duplicateMedia || null,
+        }))
       : null,
   };
 }

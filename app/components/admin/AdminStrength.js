@@ -5,7 +5,8 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { strengthChallenges, isTrainingChallenge, COMPETITIVE_STRENGTH_TEMPLATES, formatDuration } from "@/app/lib/strengthChallenges";
 import { resetStrengthPlan, saveStrengthPlan, useAllStrengthPlans, useStrengthReviews } from "@/app/lib/strengthClient";
 import { isChallengeCategoryLaunched } from "@/app/lib/challengeCategories";
-import { ageGroupLabel, divisionLabel, formatTenths } from "@/app/lib/hyroxTests";
+import { formatTenths } from "@/app/lib/hyroxTests";
+import { DIVISION_AWARDS, ageGroupLabel, divisionLabel } from "@/app/lib/leaderboardDivisions";
 
 // /admin/strength: the review queue for competitive Strength challenges (top 3 per challenge,
 // approve before placement points are paid) and the plan editor for training challenges.
@@ -29,7 +30,7 @@ function ReviewCard({ item, onDecide }) {
     <div className="rounded-xl border border-border-subtle bg-surface p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">
-          {RANK_LABEL[item.rank]} place{item.division ? ` · ${divisionLabel(item.division.sex) || "No division"}` : ""}
+          {RANK_LABEL[item.rank]} place{DIVISION_AWARDS ? " in division" : " overall"}{item.division?.sex ? ` · ${divisionLabel(item.division.sex)}` : ""}
         </span>
         <span
           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -121,7 +122,7 @@ function ReviewQueue() {
     <section>
       <h2 className="text-base font-extrabold text-foreground">Review Queue</h2>
       <p className="mt-1 text-sm text-muted-2">
-        The current top 3 in each competitive challenge (HYROX machine tests: in each division). {waiting > 0 ? `${waiting} waiting.` : ""}
+        The current top 3 overall in each competitive challenge. {waiting > 0 ? `${waiting} waiting.` : ""}
       </p>
       <div className="mt-3 space-y-3">
         {loading && <p className="rounded-xl border border-border-subtle bg-surface p-4 text-sm text-muted-2">Loading…</p>}

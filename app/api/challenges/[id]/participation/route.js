@@ -24,6 +24,8 @@ import { linkedProgram, recordSuggestionEvent } from "@/app/lib/server/programCh
 import { linkedChallengeCategory } from "@/app/lib/programChallenges";
 import { queuePendingPoints } from "@/app/lib/server/pointsCelebrations";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
+import { divisionFor, readProfileDivision } from "@/app/lib/server/divisionStore";
+import { challengeYear } from "@/app/lib/leaderboardDivisions";
 
 export const dynamic = "force-dynamic";
 
@@ -137,6 +139,9 @@ export async function POST(request, { params }) {
   // Joined from a program's "Want to compete while you train?" suggestion (analytics). Only kept
   // when that program really links to this challenge's category.
   const program = body.source?.type === "program_suggestion" ? linkedProgram(body.source.programId) : null;
+  // Leaderboard division (display only; app/lib/leaderboardDivisions.js), refreshed on every
+  // submission and Settings save.
+  const division = divisionFor(await readProfileDivision(getUserSupabase(request), caller.userId), challengeYear(challenge));
   const source =
     program && linkedChallengeCategory(program.category) === challenge.category
       ? { type: "program_suggestion", programId: program.id }
@@ -221,6 +226,7 @@ export async function POST(request, { params }) {
         initials: clean(body.initials, 3).toUpperCase() || "?",
         joinedAt: new Date().toISOString(),
         score: null,
+        division,
         points: { join: 0, submit: 0, finish: 0, placement: 0 },
         ...(isTrainingChallenge(challenge)
           ? {}

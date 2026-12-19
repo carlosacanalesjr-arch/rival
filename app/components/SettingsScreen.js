@@ -13,6 +13,7 @@ import { Field, ChipGroup } from "@/app/components/authFormKit";
 import { PRIMARY_SPORT_OPTIONS, SKILL_LEVEL_OPTIONS } from "@/app/lib/sportOptions";
 import { KAIROS_COPY } from "@/app/lib/kairosCopy";
 import { isMissingColumnError } from "@/app/lib/notificationPrefs";
+import { authFetch } from "@/app/lib/authFetch";
 
 const THEME_OPTIONS = [
   { value: "system", label: "System" },
@@ -158,6 +159,9 @@ export default function SettingsScreen() {
         setWarning("Some changes couldn't be saved right now, but your other changes were.");
       }
     }
+    // The Men / Women and age-group leaderboard views (display only) follow the new gender / birth
+    // year on every challenge that hasn't ended. Best effort: the next submission updates it anyway.
+    if (sexAvailable || birthYearAvailable) authFetch("/api/challenges/divisions", { method: "POST" }).catch(() => {});
     if (metadataError) {
       setError(metadataError.message || "Couldn't save your primary sport / skill level. Please try again.");
     } else {

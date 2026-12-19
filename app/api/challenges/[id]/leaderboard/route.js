@@ -15,6 +15,7 @@ import { signVideoUrls } from "@/app/lib/server/strengthStore";
 import { processDisputes } from "@/app/lib/server/disputeStore";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
+import { DIVISION_AWARDS } from "@/app/lib/leaderboardDivisions";
 
 export const dynamic = "force-dynamic";
 
@@ -76,12 +77,13 @@ export async function GET(request, { params }) {
         : e.proof,
       avatarUrl: (userId && avatars.get(userId)) || null,
       isSelf: userId === caller.userId,
-      bonus: finalized && bonusEligible ? PLACEMENT_BONUS[e.rank] || 0 : 0,
+      bonus: finalized && bonusEligible ? PLACEMENT_BONUS[e.awardRank] || 0 : 0,
       // Ended but not final yet (dispute window, or a dispute/appeal still open): what it would pay.
-      pendingBonus: !finalized && ended && bonusEligible ? PLACEMENT_BONUS[e.rank] || 0 : 0,
+      pendingBonus: !finalized && ended && bonusEligible ? PLACEMENT_BONUS[e.awardRank] || 0 : 0,
     })
   );
-  // Divisions (HYROX machine tests): `rank` is within the entry's division (Men / Women), and each
-  // entry carries only its division and age group, never a birth year.
-  return Response.json({ finalized, divisions: Boolean(challenge.divisions), entries, payableAt: ended && !finalized ? placementsPayableAt(challenge) : null });
+  // Every entry carries its division and age group for the Men / Women and age-group views (display
+  // only, never a birth year). `rank` is overall; bonuses go by `awardRank` (overall unless
+  // DIVISION_AWARDS is on, app/lib/leaderboardDivisions.js).
+  return Response.json({ finalized, divisionAwards: DIVISION_AWARDS, entries, payableAt: ended && !finalized ? placementsPayableAt(challenge) : null });
 }

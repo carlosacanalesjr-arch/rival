@@ -117,7 +117,7 @@ export const liftCoachUsageKey = (userId, month) => `rival:lift-coach-usage:${us
 // expiring after the month is over.
 export const taperNoteUsageKey = (userId, month) => `rival:taper-note-usage:${userId}:${month}`;
 
-// --- HYROX machine tests (see app/lib/server/hyroxStore.js)
+// --- Anti-cheating checks on every submission (see app/lib/server/proofStore.js)
 // The one-time code a member was shown when they tapped "Submit result": { code, issuedAt,
 // expiresAt }, expiring after PROOF_CODE_MINUTES (app/lib/hyroxTests.js).
 export const proofCodeKey = (challengeId, userId) => `rival:proof-code:${challengeId}:${userId}`;

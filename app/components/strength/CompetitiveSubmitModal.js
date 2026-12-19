@@ -6,9 +6,12 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { MAX_VIDEO_MB, MAX_VIDEO_SECONDS, VIDEO_RULES } from "@/app/lib/strengthChallenges";
 import { checkVideoFile, discardChallengeVideo, uploadChallengeVideo } from "@/app/lib/strengthClient";
 import { parseTime, unitInfo } from "@/app/lib/customChallenges";
+import { fileHash, videoDHash } from "@/app/lib/mediaFingerprint";
+import { ProofCodeCard, codeReady, useProofCode } from "@/app/components/ProofCode";
 
 // Submit a result to a competitive Strength challenge: the push-up count plus a video, uploaded
-// straight to Supabase Storage, then sent to the result API (which checks the file is there).
+// straight to Supabase Storage, then sent to the result API (which checks the file is there, the
+// one-time code shown or said in the video, and the duplicate check).
 
 export function VideoRules({ challenge }) {
   return (
@@ -59,6 +62,8 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
   const [agreed, setAgreed] = useState(false);
   const [status, setStatus] = useState("form"); // "form" | "uploading" | "saving"
   const [error, setError] = useState(null);
+  const [media, setMedia] = useState(null); // duplicate-check fingerprints of the chosen video
+  const proofCode = useProofCode(challenge.id);
 
   // Custom challenges (Admin > Challenges): any unit, a time ("12:34"), and their own video length.
   const timeMode = challenge.scoreFormat === "time";
@@ -70,7 +75,7 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
     : unit?.decimals
       ? /^\d+(\.\d{1,2})?$/.test(count.trim()) ? Number(count) : null
       : /^\d+$/.test(count.trim()) ? Number(count) : null;
-  const canSubmit = parsed != null && (!timeMode || parsed > 0) && parsed <= maxScore && Boolean(file) && agreed && status === "form";
+  const canSubmit = parsed != null && (!timeMode || parsed > 0) && parsed <= maxScore && Boolean(file) && media?.file === file && agreed && codeReady(proofCode, true) && status === "form";
   const countLabel = timeMode
     ? "Your time (h:mm:ss or mm:ss)"
     : unit
@@ -91,6 +96,11 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
     setFile(picked);
     setSeconds(check.seconds);
     setPreviewUrl(URL.createObjectURL(picked));
+    setMedia(null);
+    // Fingerprints in the background (best effort); submit waits for them.
+    Promise.all([fileHash(picked).catch(() => null), videoDHash(picked).catch(() => null)]).then(([hash, dhash]) =>
+      setMedia({ videoFileHash: hash || undefined, videoDHash: dhash || undefined, file: picked })
+    );
   };
 
   const submit = async (e) => {
@@ -105,7 +115,12 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
       return;
     }
     setStatus("saving");
-    const message = await onSubmit(parsed, { videoPath: upload.path, videoSeconds: seconds });
+    const message = await onSubmit(parsed, {
+      videoPath: upload.path,
+      videoSeconds: seconds,
+      proofCode: proofCode.code,
+      media: { videoFileHash: media.videoFileHash, videoDHash: media.videoDHash },
+    });
     if (message) {
       // Not saved: don't leave the file behind.
       discardChallengeVideo(upload.path);
@@ -136,6 +151,8 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
           <p className="mb-2 text-label uppercase text-muted-2">Video rules</p>
           <VideoRules challenge={challenge} />
         </div>
+
+        <ProofCodeCard proofCode={proofCode} use="video" />
 
         <div>
           <label className="text-xs font-medium text-muted" htmlFor="pushup-count">
@@ -176,7 +193,7 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
 
         <label className="flex items-start gap-2 text-meta text-muted">
           <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 accent-rival-red" />
-          My video follows the rules above and my {timeMode ? "time" : "count"} is accurate.
+          My video follows the rules above, shows or says my code, and my {timeMode ? "time" : "count"} is accurate.
         </label>
 
         <p className="flex items-start gap-1.5 text-meta text-muted-2">
@@ -187,7 +204,7 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
           {!challenge.custom || challenge.pointsEnabled
             ? "Invalid results are removed, lose every point earned from this challenge, and cost 1 extra point. "
             : "Invalid results are removed. "}
-          A new submission replaces your previous one.
+          Videos used before are flagged for review. A new submission replaces your previous one and needs a new code.
         </p>
 
         {error && <p className="text-center text-xs text-rival-red">{error}</p>}

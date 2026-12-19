@@ -4,41 +4,24 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertIcon } from "@/app/components/CategoryIcon";
 import { useAuth } from "@/app/lib/AuthContext";
-import { authFetch } from "@/app/lib/authFetch";
 import { supabase } from "@/app/lib/supabase";
 import { MAX_VIDEO_MB } from "@/app/lib/strengthChallenges";
 import { checkVideoFile, discardChallengeVideo, uploadChallengeVideo } from "@/app/lib/strengthClient";
 import { MAX_PHOTO_BYTES, readPhoto } from "@/app/lib/readPhoto";
 import { fileHash, imageDHash, videoDHash } from "@/app/lib/mediaFingerprint";
-import { SETUP_TIPS, VIDEO_MAX_SECONDS, VIDEO_MIN_SECONDS, divisionLabel, parseTenths } from "@/app/lib/hyroxTests";
+import { SETUP_TIPS, VIDEO_MAX_SECONDS, VIDEO_MIN_SECONDS, parseTenths } from "@/app/lib/hyroxTests";
+import { divisionLabel } from "@/app/lib/leaderboardDivisions";
+import { ProofCodeCard, codeReady, useProofCode } from "@/app/components/ProofCode";
 
 // Submit a HYROX machine test result (app/lib/hyroxTests.js): setup tips first, then the one-time
-// code (asked for as the form opens, valid 30 minutes), then the typed result, a photo of the final
+// code (asked for as the form opens, valid 30 minutes; app/components/ProofCode.js), then the typed result, a photo of the final
 // monitor screen and a 15–30 second video. The video is uploaded straight to Supabase Storage; the
-// result API checks the code, the files and the member's division.
-
-function useCountdown(expiresAt) {
-  const [left, setLeft] = useState(null);
-  useEffect(() => {
-    if (!expiresAt) return undefined;
-    const tick = () => setLeft(Math.max(0, Math.round((expiresAt - Date.now()) / 1000)));
-    const id = setInterval(tick, 1000);
-    const first = setTimeout(tick, 0);
-    return () => {
-      clearInterval(id);
-      clearTimeout(first);
-    };
-  }, [expiresAt]);
-  return left;
-}
-
-const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+// result API checks the code and the files (duplicate check).
 
 export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
   const { user } = useAuth();
   const forTime = challenge.lowerIsBetter;
-  const [code, setCode] = useState(null); // { code, expiresAt }
-  const [codeError, setCodeError] = useState(null);
+  const proofCode = useProofCode(challenge.id);
   const [gender, setGender] = useState(undefined); // undefined: loading; null: not set
   const [value, setValue] = useState("");
   const [photo, setPhoto] = useState(null); // { url, fileHash, dHash }
@@ -48,29 +31,8 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
   const [agreed, setAgreed] = useState(false);
   const [status, setStatus] = useState("form"); // "form" | "uploading" | "saving"
   const [error, setError] = useState(null);
-  const left = useCountdown(code?.expiresAt);
-  const expired = left === 0;
 
-  const getCode = (fresh) =>
-    authFetch(`/api/challenges/${challenge.id}/proof-code`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fresh }),
-    })
-      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
-      .then(({ ok, data }) => {
-        if (!ok) throw new Error(data.error || "Couldn't get your code. Try again.");
-        setCode({ code: data.code, expiresAt: data.expiresAt });
-        setCodeError(null);
-      })
-      .catch((err) => setCodeError(err.message || "Couldn't get your code. Try again."));
-
-  useEffect(() => {
-    getCode(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the form opens
-  }, []);
-
-  // Gender picks the division: without it the server refuses the result, so say so up front.
+  // Gender only picks the Men/Women leaderboard view (display only): optional, so just a hint.
   useEffect(() => {
     if (!user) return;
     supabase
@@ -88,7 +50,7 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
   const parsed = forTime ? parseTenths(value) : /^\d+$/.test(value.trim()) ? Number(value) : null;
   const inRange = parsed != null && parsed >= challenge.minScore && parsed <= challenge.maxScore;
   const canSubmit =
-    inRange && Boolean(photo) && Boolean(video?.hashed) && agreed && Boolean(code) && !expired && gender !== null && status === "form";
+    inRange && Boolean(photo) && Boolean(video?.hashed) && agreed && codeReady(proofCode, true) && status === "form";
 
   const handlePhoto = async (e) => {
     const file = e.target.files?.[0];
@@ -140,7 +102,8 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
       videoPath: upload.path,
       videoSeconds: video.seconds,
       photoUrl: photo.url,
-      proofCode: code.code,
+      proofKind: "display",
+      proofCode: proofCode.code,
       media: { photoFileHash: photo.fileHash, photoDHash: photo.dHash, videoFileHash: video.fileHash, videoDHash: video.dHash },
     });
     if (message) {
@@ -182,45 +145,16 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
           </ul>
         </div>
 
-        <div className="rounded-xl border border-rival-red/40 bg-rival-red/5 p-3 text-center" data-testid="proof-code">
-          <p className="text-label uppercase text-muted-2">Your code</p>
-          {code ? (
-            <>
-              <p className={`mt-1 font-mono text-4xl font-black tracking-[0.3em] ${expired ? "text-muted-3 line-through" : "text-foreground"}`}>
-                {code.code}
-              </p>
-              <p className="mt-1 text-meta text-muted">
-                {expired
-                  ? "This code has expired."
-                  : left == null
-                    ? "Valid for 30 minutes."
-                    : `Show it on screen or say it in your video. Valid for ${mmss(left)}.`}
-              </p>
-              {expired && (
-                <button type="button" onClick={() => getCode(true)} className="btn btn-secondary mt-2">
-                  Get a new code
-                </button>
-              )}
-            </>
-          ) : codeError ? (
-            <>
-              <p className="mt-1 text-xs text-rival-red">{codeError}</p>
-              <button type="button" onClick={() => getCode(false)} className="btn btn-secondary mt-2">
-                Try again
-              </button>
-            </>
-          ) : (
-            <p className="mt-1 text-xs text-muted-2">Getting your code…</p>
-          )}
-        </div>
+        <ProofCodeCard proofCode={proofCode} use="video" />
+        <p className="-mt-2 text-center text-meta text-muted-2">Have it in both: next to the monitor in the photo, and on screen or said out loud in the video.</p>
 
         {gender === null && (
-          <p className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-meta text-foreground">
-            Set your gender in{" "}
+          <p className="rounded-xl border border-border-subtle bg-background p-3 text-meta text-muted">
+            Optional: set your gender and birth year in{" "}
             <Link href="/settings" className="font-semibold text-rival-red underline">
               Settings
             </Link>{" "}
-            first: it picks your division (Men or Women). Add your birth year there too to show up in your age group.
+            to show up in the Men/Women and age-group leaderboard views.
           </p>
         )}
         {(gender === "male" || gender === "female") && (
@@ -300,7 +234,7 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
 
         <p className="flex items-start gap-1.5 text-meta text-muted-2">
           <AlertIcon size={12} className="mt-px text-amber-400" />
-          The top 3 in each division are reviewed before placement points are paid. Photos and videos used before are flagged for review.
+          The top 3 overall are reviewed before placement points are paid. Photos and videos used before are flagged for review.
           Invalid results are removed, lose every point earned from this challenge, and cost 1 extra point. A new submission replaces your
           previous one and needs a new code.
         </p>

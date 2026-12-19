@@ -6,7 +6,8 @@ import { useChallenges, useChallengeLeaderboard } from "@/app/lib/ChallengesCont
 import { analyzePhoto, valuesMatch } from "@/app/lib/photoVerification";
 import { formatCompactDistance } from "@/app/lib/formatDistance";
 import CategoryIcon, { CheckIcon, AlertIcon, FlagIcon } from "@/app/components/CategoryIcon";
-import { endsInLabel } from "@/app/lib/challengeDates";
+import { endsInLabel, isDayInChallenge } from "@/app/lib/challengeDates";
+import { ProofCodeCard, ProofKindPicker, codeReady, photoMedia, useProofCode } from "@/app/components/ProofCode";
 import { useAuth } from "@/app/lib/AuthContext";
 import { submitFlag, useMyFlags } from "@/app/lib/challengeFlags";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
@@ -23,7 +24,8 @@ import TrainingChallengeDetail from "@/app/components/strength/TrainingChallenge
 import CompetitiveSubmitModal, { VideoLightbox, VideoRules } from "@/app/components/strength/CompetitiveSubmitModal";
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import HyroxSubmitModal from "@/app/components/strength/HyroxSubmitModal";
-import { AGE_GROUPS, DIVISIONS, SETUP_TIPS, ageGroupLabel, divisionLabel, isHyroxTest } from "@/app/lib/hyroxTests";
+import { SETUP_TIPS, isHyroxTest } from "@/app/lib/hyroxTests";
+import { AGE_GROUPS, DIVISION_AWARDS, DIVISIONS, ageGroupLabel, divisionLabel } from "@/app/lib/leaderboardDivisions";
 import { customHowTo, customRules, formatChallengeScore, parseTime } from "@/app/lib/customChallenges";
 import {
   approxDistance,
@@ -129,7 +131,7 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
       points: FINISH_POINTS,
     },
     ...(places ? [1, 2, 3] : []).map((place) => ({
-      label: `${["1st", "2nd", "3rd"][place - 1]} place${challenge.divisions ? " (in your division)" : ""}`,
+      label: `${["1st", "2nd", "3rd"][place - 1]} place${DIVISION_AWARDS ? " (in your division)" : " overall"}`,
       points: PLACEMENT_BONUS[place],
       place,
     })),
@@ -161,7 +163,7 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
         )}
         {reviewed && places && (
           <p>
-            The top 3 videos{challenge.divisions ? " in each division (Men and Women)" : ""} are reviewed before places are paid.
+            The top 3 videos{DIVISION_AWARDS ? " in each division (Men and Women)" : " overall"} are reviewed before places are paid.
           </p>
         )}
         {legacy && <p>You joined before this rule, so the points you already earned here stay yours.</p>}
@@ -252,6 +254,13 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
   const [analysis, setAnalysis] = useState(null); // { detectedValue, verification }
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  // Anti-cheating checks (app/lib/challengeProof.js): Display photo (code in the photo) or App
+  // screenshot (activity date inside the challenge), plus the photo's duplicate-check fingerprints.
+  const proofCode = useProofCode(challenge.id, !noProof);
+  const [proofKind, setProofKind] = useState(null);
+  const [activityDate, setActivityDate] = useState("");
+  const [media, setMedia] = useState(null);
+  const today = challengeToday();
 
   const handleFile = (e) => {
     const file = e.target.files?.[0];
@@ -266,8 +275,12 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
       return;
     }
     setPhotoError(null);
+    setMedia(null);
     readPhoto(file)
-      .then(setPhotoUrl)
+      .then((url) => {
+        setPhotoUrl(url);
+        return photoMedia(file, url).then(setMedia);
+      })
       .catch(() => setPhotoError("Couldn't read that image. Try another one."));
   };
 
@@ -276,7 +289,12 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
     value.trim().length > 0 &&
     !Number.isNaN(parsed) &&
     (!timeMode || parsed > 0) &&
-    (noProof || Boolean(photoUrl)) &&
+    (noProof ||
+      (Boolean(photoUrl) &&
+        Boolean(media) &&
+        (proofKind === "display"
+          ? codeReady(proofCode, true)
+          : proofKind === "screenshot" && (runMode || isDayInChallenge(challenge, activityDate))))) &&
     (!runMode ||
       (parsed > 0 && parsed <= sport.maxPerLog && Boolean(runDate) && runDate >= challenge.startDay && runDate <= lastRunDay));
 
@@ -313,6 +331,10 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
         photoUrl,
         verification: analysis.verification,
         detectedValue: analysis.detectedValue,
+        proofKind,
+        ...(proofKind === "display" ? { proofCode: proofCode.code } : {}),
+        ...(proofKind === "screenshot" && !runMode ? { activityDate } : {}),
+        media: { photoFileHash: media?.photoFileHash, photoDHash: media?.photoDHash },
       },
       runDate
     );
@@ -365,7 +387,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
             {runMode && (
               <div>
                 <label className="text-xs font-medium text-muted" htmlFor="run-date">
-                  Day of the {words.noun}
+                  {proofKind === "screenshot" ? `Activity date (as shown in the screenshot)` : `Day of the ${words.noun}`}
                 </label>
                 <input
                   id="run-date"
@@ -407,6 +429,29 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
               </div>
             )}
 
+            {!noProof && <ProofKindPicker value={proofKind} onChange={setProofKind} />}
+            {!noProof && proofKind && <ProofCodeCard proofCode={proofCode} use={proofKind} />}
+            {!noProof && proofKind === "screenshot" && !runMode && (
+              <div>
+                <label className="text-xs font-medium text-muted" htmlFor="activity-date">
+                  Activity date (as shown in the screenshot)
+                </label>
+                <input
+                  id="activity-date"
+                  type="date"
+                  required
+                  min={challenge.startDay || undefined}
+                  max={challenge.endDay && challenge.endDay < today ? challenge.endDay : today}
+                  value={activityDate}
+                  onChange={(e) => setActivityDate(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground focus:border-rival-red focus:outline-none"
+                />
+                {activityDate && !isDayInChallenge(challenge, activityDate) && (
+                  <p className="mt-0.5 text-meta text-rival-red">The activity has to be inside the challenge dates.</p>
+                )}
+              </div>
+            )}
+
             {!noProof && (
             <div>
               <p className="text-xs font-medium text-muted">
@@ -415,7 +460,8 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
               <p className="mt-0.5 text-meta text-muted-2">
                 {runMode
                   ? words.proof
-                  : "A photo or screenshot of your app, watch, or machine display showing your result."}
+                  : "A photo or screenshot of your app, watch, or machine display showing your result."}{" "}
+                Photos used before (by anyone) are flagged for review.
               </p>
               <input type="file" accept="image/*" id="proof-photo" className="hidden" onChange={handleFile} />
               {photoUrl ? (
@@ -867,7 +913,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
   const [videoUrl, setVideoUrl] = useState(null);
   const [runSaved, setRunSaved] = useState(null); // { countedToward, earned, needsReview }
   // HYROX machine tests: the leaderboard's division tab (null: the member's own, else Men) and age group.
-  const [divisionTab, setDivisionTab] = useState(null);
+  const [divisionTab, setDivisionTab] = useState("all");
   const [ageGroupTab, setAgeGroupTab] = useState("all");
 
   const challenge = preview || challenges.find((c) => c.id === id);
@@ -926,6 +972,8 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
 
   // Strength competitive challenges: video results, top 3 reviewed before placement points.
   const competitive = isCompetitiveStrength(challenge);
+  const noProofChallenge = Boolean(challenge.custom && challenge.proofType === "none");
+  const placesPaid = !challenge.custom || (challenge.pointsEnabled && challenge.placementsEnabled);
   // HYROX machine tests: competitive, plus a monitor photo, a one-time code and divisions.
   const hyrox = isHyroxTest(challenge);
 
@@ -1003,15 +1051,18 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
   const canAct = challenge.open && !challenge.disqualified && !challenge.paused && !preview;
   const scoreText = (score) => formatChallengeScore(challenge, score);
   const custom = Boolean(challenge.custom);
-  // HYROX machine tests: one division (and optionally one age group) at a time. Ranks are within the
-  // division; with an age group picked, the number shown is the place within that age group.
-  const shownDivision = divisionTab || board.entries?.find((e) => e.isSelf)?.division?.sex || "male";
-  const boardEntries = hyrox
-    ? (board.entries || []).filter(
-        (e) => (e.division?.sex || null) === shownDivision && (ageGroupTab === "all" || e.division?.ageGroup === ageGroupTab)
-      )
-    : board.entries || [];
-  const shownRank = (entry, i) => (hyrox && ageGroupTab !== "all" ? i + 1 : entry.rank);
+  // Leaderboard views (app/lib/leaderboardDivisions.js): Overall, Men or Women, and an optional age
+  // group. Display only: places and their points go by the overall rank (unless DIVISION_AWARDS).
+  // In a filtered view the number shown is the place within that view.
+  const shownDivision = divisionTab;
+  const filtered = shownDivision !== "all" || ageGroupTab !== "all";
+  const boardEntries = (board.entries || []).filter(
+    (e) =>
+      (shownDivision === "all" || (e.division?.sex || null) === shownDivision) &&
+      (ageGroupTab === "all" || e.division?.ageGroup === ageGroupTab)
+  );
+  const shownRank = (entry, i) => (filtered ? i + 1 : entry.rank);
+  const awardRank = (entry) => entry.awardRank ?? entry.rank;
 
   return (
     <div className={`flex flex-col bg-background ${preview ? "" : "min-h-screen"}`}>
@@ -1073,10 +1124,10 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                       <p className="mt-1 text-meta text-muted-2">
                         {challenge.myResult.reviewStatus === "approved"
                           ? "Video approved"
-                          : `Video submitted · the top 3${hyrox ? " in each division" : ""} are reviewed`}
+                          : `Video submitted · the top 3${DIVISION_AWARDS ? " in each division" : " overall"} are reviewed`}
                       </p>
                     )}
-                    {hyrox && challenge.myResult?.score != null && (
+                    {challenge.myResult?.score != null && (challenge.myResult.proofCode || hyrox) && (
                       <p className="mt-1 text-meta text-muted-2">
                         {[
                           divisionLabel(challenge.myResult.division?.sex),
@@ -1213,18 +1264,27 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                       challenge.period === "weekly" ? "A new week starts every Monday." : "A new month starts on the 1st."
                     }`
                   : hyrox
-                    ? `Ranked by ${challenge.lowerIsBetter ? "fastest time" : "most meters"}, in separate Men and Women divisions (with an optional age-group view). One result per test each month: a new submission replaces your previous one. You can take any number of different tests.`
+                    ? `Ranked by ${challenge.lowerIsBetter ? "fastest time" : "most meters"}. One result per test each month: a new submission replaces your previous one. You can take any number of different tests.`
                     : `Ranked by ${challenge.unit}. A new submission replaces your previous one.`}
               </li>
               <li>
                 Every result needs {hyrox ? "a photo of the final monitor screen, a video and your one-time code" : competitive ? "a video" : "photo proof"}, and any member can flag one that looks wrong.
               </li>
-              {hyrox && <li>Set your gender (and birth year, for age groups) in Settings. Leaderboards only show your division and age group.</li>}
-              {hyrox && <li>Photos and videos that were used before (by anyone) are flagged for review.</li>}
-              {competitive && <li>The top 3 results{hyrox ? " in each division" : ""} are reviewed before placement points are paid.</li>}
+              {competitive && <li>The top 3 results{DIVISION_AWARDS ? " in each division" : " overall"} are reviewed before placement points are paid.</li>}
               <li>Invalid results are removed and lose all points from this challenge, plus 1.</li>
               </>
               )}
+              {!noProofChallenge && (
+                <li>
+                  {competitive
+                    ? "Tap Submit to get a one-time code (valid 30 minutes) and show it on screen or say it in your video."
+                    : "Tap Submit or Log to get a one-time code (valid 30 minutes). A display photo (watch, treadmill, machine monitor) must show the code in the same photo; an app screenshot needs no code, but its activity date has to be inside the challenge dates."}
+                </li>
+              )}
+              {!noProofChallenge && <li>Photos and videos that were used before (by anyone, in any challenge) are flagged for review.</li>}
+              <li>
+                The leaderboard has Overall, Men, Women and age-group views (set your gender and birth year in Settings to show up in them).{placesPaid ? ` Place points go to the top 3 ${DIVISION_AWARDS ? "in each division" : "overall"}.` : ""}
+              </li>
             </ul>
           </DetailSection>
 
@@ -1296,10 +1356,10 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
             </p>
           ) : (
             <>
-            {hyrox && (
+            {(
               <div className="mx-4 mt-4 space-y-2">
-                <div className="flex gap-2" role="tablist" aria-label="Division">
-                  {DIVISIONS.map((d) => (
+                <div className="flex gap-2" role="tablist" aria-label="Leaderboard view">
+                  {[{ key: "all", label: "Overall" }, ...DIVISIONS].map((d) => (
                     <button
                       key={d.key}
                       type="button"
@@ -1331,9 +1391,9 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                 </label>
               </div>
             )}
-            {hyrox && boardEntries.length === 0 ? (
+            {filtered && boardEntries.length === 0 ? (
               <p className="mx-4 mt-4 rounded-2xl border border-border-subtle bg-surface p-5 text-center text-meta text-muted-2">
-                No results in this {ageGroupTab === "all" ? "division" : "age group"} yet.
+                No results in this view yet.
               </p>
             ) : (
             <ul className="mx-4 mt-4 divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface">
@@ -1400,7 +1460,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                             <img src={entry.proof.photoUrl} alt="" loading="lazy" className="h-8 w-8 object-cover" />
                           </button>
                         )}
-                        {hyrox && entry.division?.ageGroup && (
+                        {entry.division?.ageGroup && (
                           <span className="text-label text-muted-3">{ageGroupLabel(entry.division.ageGroup)}</span>
                         )}
                         {entry.proof.reviewStatus === "approved" ? (
@@ -1408,7 +1468,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                             <CheckIcon size={10} /> Approved
                           </span>
                         ) : (
-                          entry.rank <= 3 && (
+                          awardRank(entry) <= 3 && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-400">
                               <AlertIcon size={10} /> In review
                             </span>
@@ -1518,7 +1578,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
           <p className="py-3 text-center text-meta font-medium text-muted-2">
             This challenge ended {challenge.endDate}
             {challenge.myResult?.placement
-              ? ` · You placed #${challenge.myResult.placement}${hyrox && challenge.myResult.division ? ` (${divisionLabel(challenge.myResult.division.sex)})` : ""}`
+              ? ` · You placed #${challenge.myResult.placement}${DIVISION_AWARDS && challenge.myResult.division ? ` (${divisionLabel(challenge.myResult.division.sex)})` : ""}`
               : ""}
           </p>
         ) : challenge.joined && challenge.upcoming ? (

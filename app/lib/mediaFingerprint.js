@@ -1,9 +1,9 @@
 "use client";
 
-// Fingerprints for duplicate photo/video detection (HYROX machine tests, app/lib/hyroxTests.js):
+// Fingerprints for duplicate photo/video detection on every submission (app/lib/challengeProof.js):
 // a SHA-256 of the file itself (the same file used again) and a 64-bit difference hash of the
 // picture (a near-identical image: re-saved, resized or screenshotted). The server checks them
-// against every other submission (app/lib/server/hyroxStore.js). Best effort: anything that can't
+// against every other submission (app/lib/server/proofStore.js). Best effort: anything that can't
 // be read is just left out.
 
 async function sha256Hex(buffer) {

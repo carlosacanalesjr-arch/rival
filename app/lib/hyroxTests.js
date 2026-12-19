@@ -11,12 +11,11 @@
 // points, top-3 video review at /admin/strength, disputes and invalid results are the same), plus:
 //   - a typed result: meters for a max-distance test, a time (m:ss.t) for a for-time test
 //   - a photo of the final monitor screen AND a video (VIDEO_MIN_SECONDS–VIDEO_MAX_SECONDS)
-//   - a one-time code (shown when they tap "Submit result", valid PROOF_CODE_MINUTES) that has to
-//     be on screen or said in the video; it's stored with the result for the reviewers
-//   - duplicate photo/video detection across all submissions (flags the result for review)
-//   - Men / Women divisions, each with its own ranking and its own 1st/2nd/3rd placement points,
-//     and an optional age-group filter. Gender and birth year come from the member's Settings;
-//     the leaderboard only ever shows the division and age group, never the birth year.
+//   - the one-time code every submission has (app/lib/challengeProof.js): here it has to be in the
+//     video AND in the monitor photo
+//   - the duplicate photo/video check every submission has (flagged for review, never rejected)
+//   - leaderboards with Overall, Men / Women and age-group views like every challenge
+//     (app/lib/leaderboardDivisions.js); placement points go to the top 3 overall
 //
 // To add or remove a test or a machine, add or remove a line below. A test's `key` and a machine's
 // `key` make up the challenge id ("hyrox-row-2000m-2027-01"): don't change a key once members have
@@ -47,37 +46,15 @@ export const HYROX_TESTS_FIRST_MONTH = "2027-01";
 // Proof rules.
 export const VIDEO_MIN_SECONDS = 15;
 export const VIDEO_MAX_SECONDS = 30;
-export const PROOF_CODE_MINUTES = 30;
 
 // Setup tips, shown before the submit form.
 export const SETUP_TIPS = [
   "Set the monitor to the test before you start: the time (30 seconds or 1 minute) for a max-distance test, or the distance for a for-time test.",
   "Film from the side, close enough that the monitor is readable.",
-  "Tap \"Submit result\" first to get your code, then show it on screen (paper or another phone) or say it in the video.",
+  "Tap \"Submit result\" first to get your code. Show it on screen (paper or another phone) or say it in the video, and keep it next to the monitor in the photo.",
   `The video is ${VIDEO_MIN_SECONDS}–${VIDEO_MAX_SECONDS} seconds and shows the end of the effort, with you and the monitor both in view.`,
-  "Take a photo of the final monitor screen as soon as you finish.",
+  "Take a photo of the final monitor screen, with your code next to it, as soon as you finish.",
 ];
-
-// Divisions. Gender values match profiles.sex.
-export const DIVISIONS = [
-  { key: "male", label: "Men" },
-  { key: "female", label: "Women" },
-];
-export const AGE_GROUPS = [
-  { key: "u30", label: "Under 30", min: 0, max: 29 },
-  { key: "30-39", label: "30–39", min: 30, max: 39 },
-  { key: "40-49", label: "40–49", min: 40, max: 49 },
-  { key: "50+", label: "50+", min: 50, max: 200 },
-];
-// Age for the season: how old the member turns in the challenge's year.
-export function ageGroupFor(birthYear, year) {
-  const by = Number(birthYear);
-  if (!Number.isInteger(by) || by < 1900) return null;
-  const age = year - by;
-  return AGE_GROUPS.find((g) => age >= g.min && age <= g.max)?.key || null;
-}
-export const divisionLabel = (sex) => DIVISIONS.find((d) => d.key === sex)?.label || null;
-export const ageGroupLabel = (key) => AGE_GROUPS.find((g) => g.key === key)?.label || null;
 
 // ---------------------------------------------------------------------------------------------
 // Everything below turns the lists above into challenges the rest of the app understands.
@@ -166,15 +143,13 @@ function testFor(machine, test, y, m) {
     videoMinSeconds: VIDEO_MIN_SECONDS,
     videoMaxSeconds: VIDEO_MAX_SECONDS,
     photoRequired: true,
-    proofCode: true,
-    divisions: true,
     standard: [
       forTime
         ? `The monitor is set to ${test.title} before you start; your time is the one it shows at the finish.`
         : `The monitor is set to ${test.seconds === 60 ? "1:00" : `0:${test.seconds}`} before you start; your result is the meters it shows when time runs out.`,
       "The photo shows the final monitor screen, readable.",
       `The video is ${VIDEO_MIN_SECONDS}–${VIDEO_MAX_SECONDS} seconds, one take, showing the end of the effort with you and the monitor both in view.`,
-      "Your one-time code is visible in the video or said out loud.",
+      "Your one-time code is visible in the photo and visible or said out loud in the video.",
     ],
     prize: "Leaderboard feature",
     participants: 0,
@@ -208,30 +183,3 @@ export function currentHyroxTestChallenges(now = Date.now()) {
     .flatMap(([yy, mm]) => HYROX_MACHINES.flatMap((machine) => HYROX_TESTS.map((test) => testFor(machine, test, yy, mm))))
     .filter(Boolean);
 }
-
-// --- one-time proof codes ---------------------------------------------------------------------
-
-// No 0/O, 1/I/L: easy to read off a video.
-const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-export function makeProofCode(randomBytes) {
-  return Array.from(randomBytes.slice(0, 4), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
-}
-export const isProofCodeShape = (code) => typeof code === "string" && /^[A-HJKMNP-Z2-9]{4}$/.test(code);
-
-// --- near-identical images --------------------------------------------------------------------
-
-// Difference hashes are 64-bit, as 16 hex characters.
-export const isDHash = (h) => typeof h === "string" && /^[0-9a-f]{16}$/.test(h);
-export function hammingDistance(a, b) {
-  let d = 0;
-  for (let i = 0; i < 16; i += 4) {
-    let x = parseInt(a.slice(i, i + 4), 16) ^ parseInt(b.slice(i, i + 4), 16);
-    while (x) {
-      d += x & 1;
-      x >>= 1;
-    }
-  }
-  return d;
-}
-// At most this many bits apart counts as the same picture.
-export const NEAR_DUPLICATE_BITS = 5;

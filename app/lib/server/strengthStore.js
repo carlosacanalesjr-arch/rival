@@ -73,14 +73,17 @@ async function settleLogs(challenge, p, logs) {
   return { updated, newlyCompleted };
 }
 
-export async function addTrainingLog(challenge, userId, { value, date, photoUrl }) {
-  const p = await getParticipant(challenge.id, userId);
+// `proof`: the anti-cheating fields kept on the log (app/lib/challengeProof.js). `division`: the
+// member's leaderboard division right now, saved on the record when given.
+export async function addTrainingLog(challenge, userId, { id, value, date, photoUrl, proof = {}, division }) {
+  const found = await getParticipant(challenge.id, userId);
+  const p = found && division !== undefined ? { ...found, division } : found;
   if (!p) throw new StrengthError("Join this challenge first");
   if (p.disqualified) throw new StrengthError("Your result for this challenge was removed after review.");
   const logs = Array.isArray(p.logs) ? p.logs : [];
   if (logs.length >= MAX_LOGS_PER_CHALLENGE) throw new StrengthError("You've logged the most this challenge allows.");
 
-  const log = { id: randomUUID().slice(0, 8), value, date, at: new Date().toISOString() };
+  const log = { id: id || randomUUID().slice(0, 8), value, date, ...proof, at: new Date().toISOString() };
   if (photoUrl) await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, log.id)]: photoUrl });
   return settleLogs(challenge, p, [...logs, log]);
 }
@@ -89,9 +92,10 @@ export async function deleteTrainingLog(challenge, userId, logId) {
   const p = await getParticipant(challenge.id, userId);
   if (!p) throw new StrengthError("Join this challenge first");
   const logs = Array.isArray(p.logs) ? p.logs : [];
-  if (!logs.some((l) => l.id === logId)) throw new StrengthError("Log not found.", 404);
+  const deleted = logs.find((l) => l.id === logId);
+  if (!deleted) throw new StrengthError("Log not found.", 404);
   await getRedis().hdel(RESULT_PHOTOS_KEY, runPhotoKey(challenge.id, userId, logId));
-  return settleLogs(challenge, p, logs.filter((l) => l.id !== logId));
+  return { ...(await settleLogs(challenge, p, logs.filter((l) => l.id !== logId))), log: deleted };
 }
 
 // --- competitive videos -----------------------------------------------------------------------
@@ -147,7 +151,7 @@ export async function signVideoUrls(supabase, paths, seconds = 60 * 60) {
 export const REVIEW_TOP_N = 3;
 
 // For every competitive Strength challenge (and HYROX machine test): its current top 3 real
-// results and their review state. Tests with divisions have a top 3 per division.
+// results (overall, or per division with DIVISION_AWARDS on) and their review state.
 export async function getReviewQueue() {
   const [participants, removed] = await Promise.all([getAllParticipants(), getRemovedSeedKeys()]);
   const items = [];
@@ -161,7 +165,9 @@ export async function getReviewQueue() {
     if (mine.length === 0) continue;
     const board = buildLeaderboard(challenge, mine, removed);
     const finalized = await isFinalized(challenge.id);
-    for (const entry of board.filter((e) => e.userId && !e.noResult && e.rank <= REVIEW_TOP_N)) {
+    // The ones that would earn placement points: the top 3 overall (or per division with
+    // DIVISION_AWARDS on, leaderboardDivisions.js).
+    for (const entry of board.filter((e) => e.userId && !e.noResult && e.awardRank != null && e.awardRank <= REVIEW_TOP_N)) {
       const p = mine.find((x) => x.userId === entry.userId);
       items.push({
         challengeId: challenge.id,
@@ -171,7 +177,8 @@ export async function getReviewQueue() {
         userId: entry.userId,
         name: p.name,
         initials: p.initials,
-        rank: entry.rank,
+        rank: entry.awardRank,
+        overallRank: entry.rank,
         score: p.score,
         unit: challenge.custom || challenge.hyroxTest ? challenge.unit : "push-ups",
         scoreFormat: challenge.scoreFormat || null,
@@ -186,6 +193,7 @@ export async function getReviewQueue() {
         proofCode: p.proofCode || null,
         proofCodeIssuedAt: p.proofCodeIssuedAt || null,
         division: p.division ? { sex: p.division.sex, ageGroup: p.division.ageGroup ?? null } : null,
+        proofKind: p.proofKind || null,
         duplicateMedia: p.duplicateMedia || null,
       });
     }
