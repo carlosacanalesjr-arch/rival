@@ -14,6 +14,7 @@ import { formatLogValue, logPrompt, logUnitWord } from "@/app/lib/strengthChalle
 import { customRules } from "@/app/lib/customChallenges";
 import { useStrengthPlan } from "@/app/lib/strengthClient";
 import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
+import { ProofCodeCard, ProofKindPicker, codeReady, photoMedia, useProofCode } from "@/app/components/ProofCode";
 
 // The detail page for a Strength training challenge (app/lib/strengthChallenges.js): personal, no
 // points and no leaderboard. Members follow the plan, log their number with a photo, and earn a
@@ -122,6 +123,11 @@ function LogModal({ challenge, onClose, onSave }) {
 
   // Custom challenges (Admin > Challenges): decimals for miles, and maybe no photo.
   const noProof = Boolean(challenge.custom && challenge.proofType === "none");
+  // Anti-cheating checks (app/lib/challengeProof.js): the one-time code for a display photo, the
+  // log's day as an app screenshot's activity date, and the photo's duplicate-check fingerprints.
+  const proofCode = useProofCode(challenge.id, !noProof);
+  const [proofKind, setProofKind] = useState(null);
+  const [media, setMedia] = useState(null);
   const decimals = challenge.logDecimals || 0;
   const numberPattern = decimals ? /^\d+(\.\d{1,2})?$/ : /^\d+$/;
   const parsed = timed ? parseTime(value) : numberPattern.test(value.trim()) ? Number(value) : null;
@@ -129,7 +135,8 @@ function LogModal({ challenge, onClose, onSave }) {
     parsed != null &&
     parsed > 0 &&
     (!challenge.maxLogValue || parsed <= challenge.maxLogValue) &&
-    (noProof || Boolean(photoUrl)) &&
+    (noProof ||
+      (Boolean(photoUrl) && Boolean(media) && (proofKind === "screenshot" || (proofKind === "display" && codeReady(proofCode, true))))) &&
     date >= challenge.startDay &&
     date <= lastDay;
 
@@ -140,8 +147,12 @@ function LogModal({ challenge, onClose, onSave }) {
     if (!file.type.startsWith("image/")) return setPhotoError("Choose an image file.");
     if (file.size > MAX_PHOTO_BYTES) return setPhotoError("Image is too large (max 15MB).");
     setPhotoError(null);
+    setMedia(null);
     readPhoto(file)
-      .then(setPhotoUrl)
+      .then((url) => {
+        setPhotoUrl(url);
+        return photoMedia(file, url).then(setMedia);
+      })
       .catch(() => setPhotoError("Couldn't read that image. Try another one."));
   };
 
@@ -150,7 +161,18 @@ function LogModal({ challenge, onClose, onSave }) {
     if (!canSave) return;
     setSaving(true);
     setError(null);
-    const message = await onSave({ value: parsed, date, photoUrl: noProof ? null : photoUrl });
+    const message = await onSave(
+      noProof
+        ? { value: parsed, date, photoUrl: null }
+        : {
+            value: parsed,
+            date,
+            photoUrl,
+            proofKind,
+            ...(proofKind === "display" ? { proofCode: proofCode.code } : {}),
+            media: { photoFileHash: media?.photoFileHash, photoDHash: media?.photoDHash },
+          }
+    );
     if (message) {
       setError(message);
       setSaving(false);
@@ -162,7 +184,7 @@ function LogModal({ challenge, onClose, onSave }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center">
-      <form onSubmit={submit} className="w-full max-w-md space-y-4 rounded-t-2xl border border-border-subtle bg-surface p-5 sm:rounded-2xl">
+      <form onSubmit={submit} className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl border border-border-subtle bg-surface p-5 sm:rounded-2xl">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-foreground">Log Progress</h3>
           <button type="button" onClick={onClose} aria-label="Close" className="text-muted hover:text-foreground">
@@ -188,7 +210,7 @@ function LogModal({ challenge, onClose, onSave }) {
 
         <div>
           <label className="text-xs font-medium text-muted" htmlFor="log-date">
-            Day you did it
+            {proofKind === "screenshot" ? "Activity date (as shown in the screenshot)" : "Day you did it"}
           </label>
           <input
             id="log-date"
@@ -202,13 +224,17 @@ function LogModal({ challenge, onClose, onSave }) {
           />
         </div>
 
+        {!noProof && <ProofKindPicker value={proofKind} onChange={setProofKind} />}
+        {!noProof && proofKind && <ProofCodeCard proofCode={proofCode} use={proofKind} />}
+
         {!noProof && (
         <div>
           <p className="text-xs font-medium text-muted">
             Photo <span className="text-muted-3">(required)</span>
           </p>
           <p className="mt-0.5 text-meta text-muted-2">
-            {timed ? "A screenshot of your timer showing your finishing time." : "A photo of your counter or timer, or a quick selfie after the set."}
+            {timed ? "A screenshot of your timer showing your finishing time." : "A photo of your counter or timer, or a quick selfie after the set."}{" "}
+            Photos used before (by anyone) are flagged for review.
           </p>
           <input type="file" accept="image/*" id="log-photo" className="hidden" onChange={handleFile} />
           <label
@@ -489,6 +515,15 @@ export default function TrainingChallengeDetail({ challenge, openLog = false, pr
               <li>Every log needs a photo.</li>
               <li>This is a personal challenge: there are no points and no leaderboard. Only you see your logs.</li>
               </>
+              )}
+              {!(custom && challenge.proofType === "none") && (
+                <>
+                  <li>
+                    Tap Log to get a one-time code (valid 30 minutes). A display photo must show the code in the same photo; an app
+                    screenshot needs no code, but its date is the day you log.
+                  </li>
+                  <li>Photos used before (by anyone, in any challenge) are flagged for review.</li>
+                </>
               )}
             </ul>
           </Section>

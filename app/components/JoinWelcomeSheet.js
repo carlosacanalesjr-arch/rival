@@ -31,6 +31,14 @@ export function joinRules(challenge) {
       `One ${challenge.period} ${goalSport(challenge)?.name || "Run"} challenge at a time. You can switch tiers until it starts.`,
     ];
   }
+  if (challenge.hyroxTest) {
+    return [
+      `Submit your ${challenge.lowerIsBetter ? "time" : "meters"} with a photo of the final monitor screen and a ${challenge.videoMinSeconds}–${challenge.videoMaxSeconds} second video showing your one-time code. You can replace it until ${challenge.endDate}.`,
+      `Goal: ${challenge.goal.toLowerCase()}. Submitting is finishing, and it earns ${FINISH_POINTS} points.`,
+      `Men and Women are ranked separately: the top 3 in each earn ${bonusLine} bonus points when it ends, once an admin approves their video. Set your gender in Settings.`,
+      "One result per test each month. Take as many different tests as you like.",
+    ];
+  }
   if (isCompetitiveStrength(challenge)) {
     return [
       `Film one set and submit your count with the video. You can replace it until ${challenge.endDate}.`,

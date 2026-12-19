@@ -22,6 +22,7 @@ import {
   isTrainingChallenge,
   trainingProgress,
 } from "@/app/lib/strengthChallenges";
+import { currentHyroxTestChallenges, getHyroxTestChallenge } from "@/app/lib/hyroxTests";
 import { applyGoalSportOverrides } from "@/app/lib/runningGoals";
 import { isCustomJoinable, isPublished, setChallengeData, withControls } from "@/app/lib/customChallenges";
 import { registeredChallenge, registeredChallenges } from "@/app/lib/challengeRegistry";
@@ -137,13 +138,14 @@ export function ChallengesProvider({ children }) {
       ...currentRunningGoalChallenges(),
       ...nextRunningGoalChallenges(),
       ...currentCompetitiveStrengthChallenges(),
+      ...currentHyroxTestChallenges(),
     ].map(withControls);
     const seeds = seedChallenges.map(withControls);
     const known = new Set([...seeds, ...current, ...custom].map((c) => c.id));
     const past = Object.keys(participations)
       .filter((id) => !known.has(id))
       .map((id) => {
-        const builtIn = getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id);
+        const builtIn = getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id);
         return builtIn ? withControls(builtIn) : registeredChallenge(id);
       })
       .filter(Boolean);

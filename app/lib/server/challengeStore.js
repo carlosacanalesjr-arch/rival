@@ -69,6 +69,9 @@ import {
 } from "@/app/lib/strengthChallenges";
 
 import { registeredChallenge, registeredChallenges, withControls } from "@/app/lib/challengeRegistry";
+import { formatChallengeScore } from "@/app/lib/customChallenges";
+import { DIVISION_AWARDS } from "@/app/lib/leaderboardDivisions";
+import { getHyroxTestChallenge, isHyroxTestId } from "@/app/lib/hyroxTests";
 
 import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POINTS_MODEL } from "@/app/lib/challengePoints";
 
@@ -86,12 +89,12 @@ export const photoPath = (challengeId, userId) =>
 
 // Seeded challenges from mockData.js, a running mileage goal for any week/month
 // (app/lib/runningGoals.js builds those from their id), or a monthly competitive Strength challenge
-// (strengthChallenges.js, also built from its id).
+// (strengthChallenges.js, also built from its id), or a monthly HYROX machine test (hyroxTests.js).
 // Plus custom challenges from Admin > Challenges (customChallenges.js), once the route has loaded
 // them (loadChallengeDefinitions in customChallengeStore.js). The admin's pause / end-early
 // controls apply to the code-made ones here (custom ones carry their own).
 export function getChallenge(id) {
-  const builtIn = challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id);
+  const builtIn = challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id);
   return builtIn ? withControls(builtIn) : registeredChallenge(id);
 }
 
@@ -141,7 +144,7 @@ export const usesFinishRule = (p) => p?.pointsModel === FINISH_POINTS_MODEL;
 export function isFinished(challenge, p) {
   if (!p || p.disqualified) return false;
   if (challenge.kind === "running-goal" || isTrainingChallenge(challenge)) return Boolean(p.completedAt);
-  if (isCompetitiveStrength(challenge)) return Boolean(p.videoPath) && p.score != null;
+  if (isCompetitiveStrength(challenge)) return Boolean(p.videoPath) && p.score != null && (!challenge.photoRequired || Boolean(p.photoProof));
   return p.score != null;
 }
 
@@ -221,6 +224,13 @@ export function publicParticipation(p) {
       : {}),
     // Strength competitive challenges: the submitted video and the admin's review.
     ...(p.videoPath ? { hasVideo: true, videoSeconds: p.videoSeconds ?? null, reviewStatus: p.reviewStatus ?? null } : {}),
+    // The code used and the proof kind (challengeProof.js), the monitor photo next to a video (HYROX
+    // machine tests), and the leaderboard division it shows in.
+    ...(p.proofKind ? { proofKind: p.proofKind } : {}),
+    ...(p.activityDate ? { activityDate: p.activityDate } : {}),
+    ...(p.photoProof ? { photoUrl: photoPath(p.challengeId, p.userId) } : {}),
+    ...(p.proofCode ? { proofCode: p.proofCode } : {}),
+    ...(p.division ? { division: { sex: p.division.sex, ageGroup: p.division.ageGroup ?? null } } : {}),
   };
 }
 
@@ -424,9 +434,16 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
         initials: p.initials,
         score: hasResult ? p.score : 0,
         submittedAt: (hasResult ? p.submittedAt : p.joinedAt) || "",
+        // Men / Women and age group, for the division views (display only; leaderboardDivisions.js).
+        division: { sex: p.division?.sex || null, ageGroup: p.division?.ageGroup || null },
         proof: hasResult
           ? p.videoPath
-            ? { videoPath: p.videoPath, verification: p.verification, reviewStatus: p.reviewStatus ?? null }
+            ? {
+                videoPath: p.videoPath,
+                verification: p.verification,
+                reviewStatus: p.reviewStatus ?? null,
+                ...(p.photoProof ? { photoUrl: photoPath(challenge.id, p.userId) } : {}),
+              }
             : challenge.proofType === "none" || p.noProof
               ? null
               : { photoUrl: photoPath(challenge.id, p.userId), verification: p.verification }
@@ -440,9 +457,17 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
   const better = challenge.lowerIsBetter
     ? (a, b) => (a.noResult ? 1 : 0) - (b.noResult ? 1 : 0) || a.score - b.score
     : (a, b) => b.score - a.score;
-  return [...seed, ...real]
-    .sort((a, b) => better(a, b) || a.submittedAt.localeCompare(b.submittedAt))
-    .map((e, i) => ({ ...e, rank: i + 1 }));
+  const sorted = [...seed, ...real].sort((a, b) => better(a, b) || a.submittedAt.localeCompare(b.submittedAt));
+  // `rank` is overall. `divisionRank` is the place within Men or Women (display only), and
+  // `awardRank` is what placement bonuses and the top-3 review go by: overall, unless
+  // DIVISION_AWARDS (leaderboardDivisions.js) is on. Members with no gender set have no division.
+  const counts = new Map();
+  return sorted.map((e, i) => {
+    const sex = e.division?.sex || null;
+    const divisionRank = sex ? (counts.get(sex) || 0) + 1 : null;
+    if (sex) counts.set(sex, divisionRank);
+    return { ...e, rank: i + 1, divisionRank, awardRank: DIVISION_AWARDS ? divisionRank : i + 1 };
+  });
 }
 
 // Brings every real participant's placement bonus in line with the current leaderboard. Used
@@ -485,7 +510,7 @@ async function recomputePlacementsLocked(challenge) {
   const [participants, removed] = await Promise.all([getAllParticipants(), getRemovedSeedKeys()]);
   const mine = participants.filter((p) => p.challengeId === challenge.id);
   const board = buildLeaderboard(challenge, mine, removed);
-  const rankByUser = new Map(board.filter((e) => e.userId).map((e) => [e.userId, e.rank]));
+  const rankByUser = new Map(board.filter((e) => e.userId).map((e) => [e.userId, e.awardRank]));
 
   for (const { userId } of mine) {
     await withUserLock(userId, async () => {
@@ -530,7 +555,7 @@ export async function finalizeEndedChallenges() {
   const participantKeys = (await redis.hkeys(PARTICIPANTS_KEY)) || [];
   // The same for the monthly competitive Strength challenges.
   const generatedIds = [
-    ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id))),
+    ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id) || isHyroxTestId(id))),
   ].filter((id) => !challenges.some((c) => c.id === id));
   const runningGoals = generatedIds.map(getChallenge).filter(Boolean);
   // Training challenges have no leaderboard, so nothing to finalize. Custom challenges come from
@@ -679,12 +704,40 @@ export function realResultSnapshot(challengeId, userId, p) {
     athleteName: p.name,
     athleteInitials: p.initials,
     score: p.score,
-    photoUrl: p.videoPath ? null : photoPath(challengeId, userId),
+    // Formatted the challenge's way ("7:32.3", "512 m"), for times and meters.
+    scoreText: getChallenge(challengeId)?.scoreFormat ? formatChallengeScore(getChallenge(challengeId), p.score) : null,
+    photoUrl: p.videoPath && !p.photoProof ? null : photoPath(challengeId, userId),
+    // Anti-cheating (challengeProof.js): the one-time code to look for, what kind of proof it is,
+    // a screenshot's activity date, and any duplicate photo/video found.
+    proofCode: p.proofCode || null,
+    proofKind: p.proofKind || null,
+    activityDate: p.activityDate || null,
+    duplicateMedia: p.duplicateMedia || null,
     // Strength competitive: the result's video (the admin page gets a signed link to it).
     videoPath: p.videoPath || null,
     // Running goals: every logged run, so the admin can check each photo.
     runs: Array.isArray(p.runs)
-      ? p.runs.map((r) => ({ miles: r.miles, at: r.at, photoUrl: runPhotoPath(challengeId, userId, r.id) }))
+      ? p.runs.map((r) => ({
+          miles: r.miles,
+          at: r.at,
+          date: r.date || null,
+          photoUrl: runPhotoPath(challengeId, userId, r.id),
+          proofCode: r.proofCode || null,
+          proofKind: r.proofKind || null,
+          duplicateMedia: r.duplicateMedia || null,
+        }))
+      : null,
+    // Strength training: every log, the same way.
+    logs: Array.isArray(p.logs)
+      ? p.logs.map((l) => ({
+          value: l.value,
+          at: l.at,
+          date: l.date || null,
+          photoUrl: logPhotoPath(challengeId, userId, l.id),
+          proofCode: l.proofCode || null,
+          proofKind: l.proofKind || null,
+          duplicateMedia: l.duplicateMedia || null,
+        }))
       : null,
   };
 }

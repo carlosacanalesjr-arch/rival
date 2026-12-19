@@ -1,4 +1,5 @@
-import { getVerifiedUser } from "@/app/lib/server/auth";
+import { randomUUID } from "node:crypto";
+import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import { getChallenge, publicParticipation } from "@/app/lib/server/challengeStore";
 import { addTrainingLog, deleteTrainingLog, StrengthError } from "@/app/lib/server/strengthStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
@@ -7,6 +8,20 @@ import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { isTrainingChallenge, logUnitWord, MAX_LOG_VALUE } from "@/app/lib/strengthChallenges";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
+import {
+  consumeProofCode,
+  describeDuplicates,
+  findDuplicates,
+  flagDuplicates,
+  forgetMedia,
+  logMediaKey,
+  mediaFingerprints,
+  readProof,
+  rememberMedia,
+  verifyProofCode,
+} from "@/app/lib/server/proofStore";
+import { divisionFor, readProfileDivision } from "@/app/lib/server/divisionStore";
+import { challengeYear } from "@/app/lib/leaderboardDivisions";
 
 export const dynamic = "force-dynamic";
 
@@ -73,16 +88,43 @@ export async function POST(request, { params }) {
     }
   }
 
-  return handled(() =>
+  // Anti-cheating (app/lib/challengeProof.js): a display photo needs the one-time code; an app
+  // screenshot's activity date is the log's day (already inside the challenge, checked above).
+  const checked = readProof(challenge, body, { photo: !noProof, activityDay: body.date });
+  if (checked.error) return Response.json({ error: checked.error }, { status: checked.status });
+  const logId = randomUUID().slice(0, 8);
+  const selfKey = logMediaKey(caller.userId, logId);
+  const fingerprints = mediaFingerprints(body, noProof ? null : body.photoUrl);
+  const division = divisionFor(await readProfileDivision(getUserSupabase(request), caller.userId), challengeYear(challenge));
+  let duplicates = [];
+
+  const saved = await handled(() =>
     withUserLock(caller.userId, async () => {
+      const proof = await verifyProofCode(challenge, caller.userId, checked.proof, body.proofCode);
+      if (proof.error) return Response.json({ error: proof.error, codeExpired: proof.codeExpired }, { status: proof.status });
+      duplicates = await describeDuplicates(await findDuplicates(selfKey, fingerprints)).catch((err) => {
+        console.error("Couldn't check for duplicate media", err);
+        return [];
+      });
+      const mediaKeys = fingerprints.exact.map(([kind, hash]) => `${kind}:${hash}`);
       const { updated, newlyCompleted } = await addTrainingLog(challenge, caller.userId, {
+        id: logId,
         value,
         date: body.date,
         photoUrl: noProof ? null : body.photoUrl,
+        proof: { ...proof.fields, ...(mediaKeys.length ? { mediaKeys } : {}), ...(duplicates.length ? { duplicateMedia: duplicates } : {}) },
+        division,
       });
+      if (proof.fields.proofCode) await consumeProofCode(challenge.id, caller.userId);
+      await rememberMedia(selfKey, { challengeId: challenge.id, userId: caller.userId, item: "log", itemId: logId, day: body.date }, fingerprints).catch(
+        (err) => console.error("Couldn't record media fingerprints", err)
+      );
       return Response.json({ participation: publicParticipation(updated), completed: newlyCompleted }, { status: 201 });
     })
   );
+  // Same file or near-identical picture as another submission: into the admin flags queue.
+  if (duplicates.length && saved.ok) await flagDuplicates(challenge, caller.userId, duplicates, { where: `Log on ${formatRunDay(body.date)}` });
+  return saved;
 }
 
 // Delete one of your logs: ?log=<id>.
@@ -95,7 +137,9 @@ export async function DELETE(request, { params }) {
 
   return handled(() =>
     withUserLock(caller.userId, async () => {
-      const { updated } = await deleteTrainingLog(challenge, caller.userId, logId);
+      const { updated, log } = await deleteTrainingLog(challenge, caller.userId, logId);
+      // A deleted log's photo no longer counts as used before.
+      await forgetMedia(logMediaKey(caller.userId, logId), log?.mediaKeys || []).catch(() => {});
       return Response.json({ participation: publicParticipation(updated) });
     })
   );

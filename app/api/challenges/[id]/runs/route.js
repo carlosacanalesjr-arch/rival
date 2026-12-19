@@ -1,4 +1,5 @@
-import { getVerifiedUser } from "@/app/lib/server/auth";
+import { randomUUID } from "node:crypto";
+import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import { flagForReview, getChallenge, publicParticipation } from "@/app/lib/server/challengeStore";
 import { deleteRunEverywhere, logRunToJoined, RunError } from "@/app/lib/server/runningGoalStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
@@ -6,6 +7,20 @@ import { formatAmount, formatRunDay, goalSport, goalWords, isValidRunDate } from
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
+import {
+  consumeProofCode,
+  describeDuplicates,
+  findDuplicates,
+  flagDuplicates,
+  forgetMedia,
+  mediaFingerprints,
+  readProof,
+  rememberMedia,
+  runMediaKey,
+  verifyProofCode,
+} from "@/app/lib/server/proofStore";
+import { divisionFor, readProfileDivision } from "@/app/lib/server/divisionStore";
+import { challengeYear } from "@/app/lib/leaderboardDivisions";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +97,15 @@ export async function POST(request, { params }) {
       return Response.json({ error: "Photo is too large. Try a smaller image." }, { status: 413 });
     }
   }
+  // Anti-cheating (app/lib/challengeProof.js): a display photo needs the one-time code; an app
+  // screenshot's activity date is the run's day (already inside the challenge, checked above).
+  const checked = readProof(challenge, body, { photo: !noProof, activityDay: body.date });
+  if (checked.error) return Response.json({ error: checked.error }, { status: checked.status });
+  const runId = randomUUID().slice(0, 8);
+  const selfKey = runMediaKey(caller.userId, runId);
+  const fingerprints = mediaFingerprints(body, noProof ? null : body.photoUrl);
+  const division = divisionFor(await readProfileDivision(getUserSupabase(request), caller.userId), challengeYear(challenge));
+  let duplicates = [];
   const needsReview = miles > sport.reviewOver;
   const verification = noProof
     ? "none"
@@ -93,14 +117,42 @@ export async function POST(request, { params }) {
   const detectedValue = Number.isFinite(Number(body.detectedValue)) ? Number(body.detectedValue) : null;
 
   return handled(async () => {
-    const outcome = await withUserLock(caller.userId, () =>
-      logRunToJoined(
+    const outcome = await withUserLock(caller.userId, async () => {
+      const proof = await verifyProofCode(challenge, caller.userId, checked.proof, body.proofCode);
+      if (proof.error) return { refused: proof };
+      duplicates = await describeDuplicates(await findDuplicates(selfKey, fingerprints)).catch((err) => {
+        console.error("Couldn't check for duplicate media", err);
+        return [];
+      });
+      const mediaKeys = fingerprints.exact.map(([kind, hash]) => `${kind}:${hash}`);
+      const logged = await logRunToJoined(
         challenge,
         caller.userId,
-        { miles, date: body.date, photoUrl: noProof ? null : body.photoUrl, verification, detectedValue },
+        {
+          id: runId,
+          miles,
+          date: body.date,
+          photoUrl: noProof ? null : body.photoUrl,
+          verification,
+          detectedValue,
+          proof: { ...proof.fields, ...(mediaKeys.length ? { mediaKeys } : {}), ...(duplicates.length ? { duplicateMedia: duplicates } : {}) },
+          division,
+        },
         { isAdmin: caller.isAdmin }
-      )
-    );
+      );
+      if (proof.fields.proofCode) await consumeProofCode(challenge.id, caller.userId);
+      await rememberMedia(selfKey, { challengeId: challenge.id, userId: caller.userId, item: "run", itemId: runId, day: body.date }, fingerprints).catch(
+        (err) => console.error("Couldn't record media fingerprints", err)
+      );
+      return logged;
+    });
+    if (outcome.refused) {
+      return Response.json({ error: outcome.refused.error, codeExpired: outcome.refused.codeExpired }, { status: outcome.refused.status });
+    }
+    // Same file or near-identical picture as another submission: into the admin flags queue.
+    if (duplicates.length) {
+      await flagDuplicates(challenge, caller.userId, duplicates, { where: `${words.Noun} on ${formatRunDay(body.date)}` });
+    }
     // After releasing the user lock (lock order: flag → user). Best effort: the run is saved
     // either way, and it's already marked "needs review".
     if (needsReview) {
@@ -138,7 +190,9 @@ export async function DELETE(request, { params }) {
 
   return handled(() =>
     withUserLock(caller.userId, async () => {
-      const { participants, total } = await deleteRunEverywhere(challenge, caller.userId, runId, { isAdmin: caller.isAdmin });
+      const { participants, total, run } = await deleteRunEverywhere(challenge, caller.userId, runId, { isAdmin: caller.isAdmin });
+      // A deleted run's photo no longer counts as used before.
+      await forgetMedia(runMediaKey(caller.userId, runId), run?.mediaKeys || []).catch(() => {});
       return Response.json({
         participation: publicParticipation(participants[0]),
         participations: Object.fromEntries(participants.map((p) => [p.challengeId, publicParticipation(p)])),

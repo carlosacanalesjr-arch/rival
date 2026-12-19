@@ -19,6 +19,7 @@
 import { CHALLENGE_CATEGORIES } from "@/app/lib/challengeCategories";
 import { centralInputToMs, zonedDate } from "@/app/lib/challengeTimeZone";
 import { replaceRegistry, withControls } from "@/app/lib/challengeRegistry";
+import { formatTenths } from "@/app/lib/hyroxTests";
 import { formatDuration, COMPETITIVE_KIND, TRAINING_KIND, MAX_VIDEO_SECONDS } from "@/app/lib/strengthChallenges";
 
 // ---------------------------------------------------------------------------------------------
@@ -290,6 +291,8 @@ export const tierId = (baseId, amount) => `${baseId}-${String(amount).replace(".
 export function formatChallengeScore(challenge, score) {
   if (score == null) return "";
   if (challenge?.scoreFormat === "time") return formatDuration(score);
+  if (challenge?.scoreFormat === "time-tenths") return formatTenths(score);
+  if (challenge?.scoreFormat === "meters") return `${Number(score).toLocaleString("en-US")} m`;
   if (challenge?.custom && challenge.unit && unitInfo(challenge.unit)) return formatUnitAmount(challenge.unit, score);
   return `${Number(score).toLocaleString()} ${challenge?.unit || ""}`.trim();
 }

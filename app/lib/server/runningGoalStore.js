@@ -104,14 +104,18 @@ async function settle(challenge, p, runs) {
 const newRunId = () => randomUUID().slice(0, 8);
 
 // Adds one run. Returns { participant, earned, total, newlyReached }.
-export async function logRun(challenge, userId, { id, miles, date, photoUrl, verification, detectedValue }) {
-  const p = await getParticipant(challenge.id, userId);
+// `proof`: the anti-cheating fields kept on the run (proofKind, proofCode, proofCodeIssuedAt,
+// mediaKeys, duplicateMedia; app/lib/challengeProof.js). `division`: the member's leaderboard
+// division right now (display only), saved on the record when given.
+export async function logRun(challenge, userId, { id, miles, date, photoUrl, verification, detectedValue, proof = {}, division }) {
+  const found = await getParticipant(challenge.id, userId);
+  const p = found && division !== undefined ? { ...found, division } : found;
   if (!p) throw new RunError("Join this challenge first");
   if (p.disqualified) throw new RunError("Your result for this challenge was removed after review.");
   const runs = Array.isArray(p.runs) ? p.runs : [];
   if (runs.length >= MAX_RUNS_PER_CHALLENGE) throw new RunError("You've logged the most runs this challenge allows.");
 
-  const run = { id: id || newRunId(), miles: roundAmount(challenge.sport, miles), date, verification, detectedValue, at: new Date().toISOString() };
+  const run = { id: id || newRunId(), miles: roundAmount(challenge.sport, miles), date, verification, detectedValue, ...proof, at: new Date().toISOString() };
   // No photo when the challenge needs no proof (custom challenges, Admin > Challenges).
   if (photoUrl) await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, run.id)]: photoUrl });
 
@@ -144,18 +148,20 @@ export async function logRun(challenge, userId, { id, miles, date, photoUrl, ver
 
 // Removes one of the member's own runs (e.g. a typo). Points don't change, except under the finish
 // rule when it drops the total below the goal.
+// Returns { participant, total, run } (`run`: the deleted one).
 export async function deleteRun(challenge, userId, runId) {
   const p = await getParticipant(challenge.id, userId);
   if (!p) throw new RunError("Join this challenge first");
   if (p.disqualified) throw new RunError("Your result for this challenge was removed after review.");
   const runs = Array.isArray(p.runs) ? p.runs : [];
-  if (!runs.some((r) => r.id === runId)) throw new RunError("Run not found.", 404);
+  const deleted = runs.find((r) => r.id === runId);
+  if (!deleted) throw new RunError("Run not found.", 404);
 
   await getRedis().hdel(RESULT_PHOTOS_KEY, runPhotoKey(challenge.id, userId, runId));
   const { updated } = await settle(challenge, p, runs.filter((r) => r.id !== runId));
   // Finish rule: dropping below the goal takes the finish points back to pending.
   const { participant } = await syncFinishPoints(challenge, updated);
-  return { participant, total: await getPointsTotal(userId) };
+  return { participant, total: await getPointsTotal(userId), run: deleted };
 }
 
 // The member's other running goals a run dated `date` can count toward right now: open, in a
@@ -179,7 +185,7 @@ async function otherJoinedGoals(challenge, userId, date, isAdmin) {
 // stop everything; another challenge that can't take the run is skipped.
 // Returns { results: [{ challenge, participant, earned, newlyReached }], total, earned }.
 export async function logRunToJoined(challenge, userId, run, { isAdmin = false } = {}) {
-  const id = newRunId();
+  const id = run.id || newRunId();
   const first = await logRun(challenge, userId, { ...run, id });
   const results = [{ challenge, ...first }];
   for (const other of await otherJoinedGoals(challenge, userId, run.date, isAdmin)) {
@@ -200,7 +206,7 @@ export async function logRunToJoined(challenge, userId, run, { isAdmin = false }
 // Deletes a run from `challenge` and from every other open running goal it was counted toward
 // (the same run id). Returns { participants: [record], total }.
 export async function deleteRunEverywhere(challenge, userId, runId, { isAdmin = false } = {}) {
-  const { participant } = await deleteRun(challenge, userId, runId);
+  const { participant, run } = await deleteRun(challenge, userId, runId);
   const participants = [participant];
   const candidates = challenge.custom
     ? []
@@ -215,5 +221,5 @@ export async function deleteRunEverywhere(challenge, userId, runId, { isAdmin = 
       participants.push((await deleteRun(c, userId, runId)).participant);
     }
   }
-  return { participants, total: await getPointsTotal(userId) };
+  return { participants, total: await getPointsTotal(userId), run };
 }

@@ -13,6 +13,7 @@ import ProfileAccessSection from "@/app/components/access/ProfileAccessSection";
 import { supabase } from "@/app/lib/supabase";
 import { getInitials } from "@/app/lib/initials";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
+import { formatChallengeScore } from "@/app/lib/customChallenges";
 import BadgeIcon from "@/app/components/BadgeIcon";
 import ReportIssueModal from "@/app/components/ReportIssueModal";
 import BottomNav from "@/app/components/BottomNav";
@@ -59,7 +60,7 @@ function challengeStatus(c) {
   if (c.upcoming) return `Starts ${c.startLabel}`;
   // Strength training challenges: their progress (logs add up; "score" isn't a result).
   if (c.trainingProgress) return `${c.trainingProgress.label}${c.completed ? " · Completed" : ""}${c.ended ? " · Ended" : ""}`;
-  if (c.myResult?.score != null) return `${c.myResult.score.toLocaleString()} ${c.unit}${c.ended ? " · Ended" : ""}`;
+  if (c.myResult?.score != null) return `${formatChallengeScore(c, c.myResult.score)}${c.ended ? " · Ended" : ""}`;
   return c.ended ? "Ended" : "Participating";
 }
 

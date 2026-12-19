@@ -13,6 +13,7 @@ import {
   normalizeDef,
   publishAtMs,
 } from "@/app/lib/customChallenges";
+import { currentHyroxTestChallenges } from "@/app/lib/hyroxTests";
 import { challengeControl, registeredChallenges } from "@/app/lib/challengeRegistry";
 import { challenges as seedChallenges } from "@/app/lib/mockData";
 import {
@@ -139,7 +140,7 @@ function autoChallenges(counts) {
   const seen = new Map();
   const add = (c) => c && !c.custom && !seen.has(c.id) && seen.set(c.id, c);
   for (const c of seedChallenges) add(getChallenge(c.id));
-  for (const c of [...currentRunningGoalChallenges(), ...nextRunningGoalChallenges(), ...currentCompetitiveStrengthChallenges()]) {
+  for (const c of [...currentRunningGoalChallenges(), ...nextRunningGoalChallenges(), ...currentCompetitiveStrengthChallenges(), ...currentHyroxTestChallenges()]) {
     add(getChallenge(c.id));
   }
   // Older (or retired-tier) challenges that still have members.

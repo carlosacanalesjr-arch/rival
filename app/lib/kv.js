@@ -116,3 +116,14 @@ export const liftCoachUsageKey = (userId, month) => `rival:lift-coach-usage:${us
 // AI taper notes this month (event tapering, app/api/taper-note): a counter per member per month,
 // expiring after the month is over.
 export const taperNoteUsageKey = (userId, month) => `rival:taper-note-usage:${userId}:${month}`;
+
+// --- Anti-cheating checks on every submission (see app/lib/server/proofStore.js)
+// The one-time code a member was shown when they tapped "Submit result": { code, issuedAt,
+// expiresAt }, expiring after PROOF_CODE_MINUTES (app/lib/hyroxTests.js).
+export const proofCodeKey = (challengeId, userId) => `rival:proof-code:${challengeId}:${userId}`;
+// "<kind>:<hash>" -> [{ challengeId, userId, at }]: every submission's exact photo/video hashes, so a
+// file used again (by anyone, in any challenge) is caught.
+export const MEDIA_HASHES_KEY = "rival:media-hashes";
+// "<challengeId>:<userId>" -> { challengeId, userId, photo, video, at }: each result's picture
+// fingerprints (64-bit difference hashes), compared for near-identical images.
+export const MEDIA_FINGERPRINTS_KEY = "rival:media-fingerprints";

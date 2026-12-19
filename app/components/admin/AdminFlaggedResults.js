@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useFlaggedResults, usePenaltyHistory } from "@/app/lib/challengeFlags";
+import ProofDetails from "@/app/components/disputes/ProofDetails";
+import { LogGrid } from "@/app/components/disputes/Evidence";
 
 function formatTimestamp(iso) {
   const date = new Date(iso);
@@ -59,9 +61,14 @@ function FlaggedResultCard({ result, priorPenalties, onReview }) {
           </p>
           <p className="truncate text-xs text-muted">{result.challengeTitle || result.challengeId}</p>
           <p className="mt-1 text-sm font-extrabold text-foreground">
-            {result.score?.toLocaleString?.() ?? result.score}
-            <span className="ml-1 text-[10px] font-normal text-muted-2">{result.unit}</span>
+            {result.scoreText || (
+              <>
+                {result.score?.toLocaleString?.() ?? result.score}
+                <span className="ml-1 text-[10px] font-normal text-muted-2">{result.unit}</span>
+              </>
+            )}
           </p>
+          <ProofDetails item={result} video={Boolean(result.videoPath)} />
         </div>
       </div>
 
@@ -82,9 +89,14 @@ function FlaggedResultCard({ result, priorPenalties, onReview }) {
                 <span className="mt-0.5 block text-center text-[10px] text-muted-2">
                   {run.miles.toLocaleString()} {result.unit || "mi"} · {new Date(run.at).toLocaleDateString()}
                 </span>
+                <ProofDetails item={run} compact />
               </a>
             ))}
           </div>
+        </div>
+      ) : result.logs?.length > 0 ? (
+        <div className="mt-1">
+          <LogGrid logs={result.logs} unit={result.unit} />
         </div>
       ) : result.videoPath ? (
         result.videoUrl ? (

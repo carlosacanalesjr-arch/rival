@@ -3,7 +3,7 @@
 // its startDate until midnight after its endDate, in CHALLENGE_TIME_ZONE (challengeTimeZone.js),
 // so the server and every member's device agree on it. Challenges that carry exact `startsAt` /
 // `endsAt` timestamps (ms) use those instead: the running mileage goals do (runningGoals.js).
-import { zonedMidnight } from "@/app/lib/challengeTimeZone";
+import { zonedDate, zonedMidnight } from "@/app/lib/challengeTimeZone";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -67,4 +67,20 @@ export function startDayLabel(challenge) {
   return challenge.period === "weekly"
     ? day.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })
     : day.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+// Whether an activity on `day` (YYYY-MM-DD, Central) falls inside the challenge: on or after the
+// day it starts, before it ends, and not in the future. Used for app screenshots' activity dates.
+export function isDayInChallenge(challenge, day, now = Date.now()) {
+  const m = typeof day === "string" && day.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const dayStart = zonedMidnight(Number(m[1]), Number(m[2]), Number(m[3]));
+  if (dayStart == null || dayStart > now) return false;
+  const start = challengeStartsAt(challenge);
+  const end = challengeEndsAt(challenge);
+  if (start != null) {
+    const s = zonedDate(start);
+    if (dayStart < zonedMidnight(s.y, s.m, s.d)) return false;
+  }
+  return end == null || dayStart < end;
 }
