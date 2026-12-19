@@ -24,6 +24,10 @@ import TrainingChallengeDetail from "@/app/components/strength/TrainingChallenge
 import CompetitiveSubmitModal, { VideoLightbox, VideoRules } from "@/app/components/strength/CompetitiveSubmitModal";
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import HyroxSubmitModal from "@/app/components/strength/HyroxSubmitModal";
+import MovementStandard from "@/app/components/strength/MovementStandard";
+import DownloadVideoButton from "@/app/components/strength/DownloadVideoButton";
+import { isDekaTest } from "@/app/lib/dekaTests";
+import { retentionRule } from "@/app/lib/videoRetention";
 import { SETUP_TIPS, isHyroxTest } from "@/app/lib/hyroxTests";
 import { AGE_GROUPS, DIVISION_AWARDS, DIVISIONS, ageGroupLabel, divisionLabel } from "@/app/lib/leaderboardDivisions";
 import { customHowTo, customRules, formatChallengeScore, parseTime } from "@/app/lib/customChallenges";
@@ -900,7 +904,7 @@ function RunSavedSheet({ challenge, saved, onClose }) {
 // action turned off.
 export default function ChallengeDetail({ id, openSubmit = false, preview = null }) {
   const router = useRouter();
-  const { challenges, loaded, leaveChallenge, submitResult, logRun, deleteRun } = useChallenges();
+  const { challenges, loaded, leaveChallenge, submitResult, logRun, deleteRun, videoRetentionDays } = useChallenges();
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [flagTarget, setFlagTarget] = useState(null);
   const { user } = useAuth();
@@ -1122,10 +1126,22 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                     </p>
                     {competitive && challenge.myResult?.hasVideo && (
                       <p className="mt-1 text-meta text-muted-2">
-                        {challenge.myResult.reviewStatus === "approved"
-                          ? "Video approved"
-                          : `Video submitted · the top 3${DIVISION_AWARDS ? " in each division" : " overall"} are reviewed`}
+                        {challenge.myResult.videoExpired
+                          ? "Video expired"
+                          : challenge.myResult.reviewStatus === "approved"
+                            ? "Video approved"
+                            : `Video submitted · the top 3${DIVISION_AWARDS ? " in each division" : " overall"} are reviewed`}
                       </p>
+                    )}
+                    {/* Video retention: after the 7-day notice, the date it goes and a download. */}
+                    {competitive && challenge.myResult?.videoDeleteAfter && !challenge.myResult.videoExpired && (
+                      <div className="mt-1 text-meta text-amber-400">
+                        Your video will be deleted on{" "}
+                        {new Date(challenge.myResult.videoDeleteAfter).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Chicago" })}.
+                        <div>
+                          <DownloadVideoButton challengeId={challenge.id} />
+                        </div>
+                      </div>
                     )}
                     {challenge.myResult?.score != null && (challenge.myResult.proofCode || hyrox) && (
                       <p className="mt-1 text-meta text-muted-2">
@@ -1213,6 +1229,13 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                       "Do the test. Film the end of the effort with you and the monitor both in view, and take a photo of the final screen.",
                       `Enter your ${challenge.lowerIsBetter ? "time (m:ss.t)" : "meters"}, then attach the photo and the video.`,
                     ]
+                : isDekaTest(challenge)
+                  ? [
+                      "Read the movement standard below before you record.",
+                      "Tap Submit Results to get your one-time code (valid 30 minutes).",
+                      `Set up your phone so your whole body, the ball and a ${challenge.seconds}-second timer are in frame, and show or say your code.`,
+                      `Film the full burst (at most ${challenge.videoMaxSeconds} seconds), then enter your rep count and attach the video.`,
+                    ]
                 : competitive
                   ? [
                       "Set up your phone so your whole body and the timer are in frame.",
@@ -1270,6 +1293,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
               <li>
                 Every result needs {hyrox ? "a photo of the final monitor screen, a video and your one-time code" : competitive ? "a video" : "photo proof"}, and any member can flag one that looks wrong.
               </li>
+              {competitive && <li>{retentionRule(videoRetentionDays)}</li>}
               {competitive && <li>The top 3 results{DIVISION_AWARDS ? " in each division" : " overall"} are reviewed before placement points are paid.</li>}
               <li>Invalid results are removed and lose all points from this challenge, plus 1.</li>
               </>
@@ -1307,9 +1331,16 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
             </>
           ) : (
             competitive && (
-              <DetailSection title="Video Rules">
-                <VideoRules challenge={challenge} />
-              </DetailSection>
+              <>
+                {isDekaTest(challenge) && (
+                  <DetailSection title="Movement Standard">
+                    <MovementStandard challenge={challenge} />
+                  </DetailSection>
+                )}
+                <DetailSection title="Video Rules">
+                  <VideoRules challenge={challenge} />
+                </DetailSection>
+              </>
             )
           )}
 
@@ -1446,7 +1477,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                             ▶ Watch
                           </button>
                         ) : (
-                          <span className="text-label text-muted-3">Video unavailable</span>
+                          <span className="text-label text-muted-3">{entry.proof.videoExpired ? "Video expired" : "Video unavailable"}</span>
                         )}
                         {/* HYROX machine tests: the photo of the final monitor screen too. */}
                         {entry.proof.photoUrl && (

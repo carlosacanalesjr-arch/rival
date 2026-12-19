@@ -23,6 +23,8 @@ import {
   trainingProgress,
 } from "@/app/lib/strengthChallenges";
 import { currentHyroxTestChallenges, getHyroxTestChallenge } from "@/app/lib/hyroxTests";
+import { DEFAULT_VIDEO_RETENTION_DAYS } from "@/app/lib/videoRetention";
+import { applyDekaOverrides, currentDekaTestChallenges, getDekaTestChallenge } from "@/app/lib/dekaTests";
 import { applyGoalSportOverrides } from "@/app/lib/runningGoals";
 import { isCustomJoinable, isPublished, setChallengeData, withControls } from "@/app/lib/customChallenges";
 import { registeredChallenge, registeredChallenges } from "@/app/lib/challengeRegistry";
@@ -49,6 +51,7 @@ async function loadChallengeData() {
     const byKey = Object.fromEntries(templates.map((r) => [r.key, r.data || {}]));
     applyGoalSportOverrides(byKey.goal_sports || {});
     applyCompetitiveOverrides(byKey.strength_competitive || {});
+    applyDekaOverrides(byKey.deka_tests || {});
   }
   // The trainer's account also reads drafts; they're filtered out below (isPublished).
   setChallengeData({ rows: rows || [], controls: controls || [] });
@@ -79,7 +82,7 @@ async function callApi(url, { method = "GET", body } = {}) {
   }
 }
 
-const EMPTY_STATE = { counts: {}, removed: [], me: null };
+const EMPTY_STATE = { counts: {}, removed: [], me: null, videoRetentionDays: DEFAULT_VIDEO_RETENTION_DAYS };
 
 export function ChallengesProvider({ children }) {
   const { user, initializing } = useAuth();
@@ -101,10 +104,16 @@ export function ChallengesProvider({ children }) {
     };
   }, [user, initializing]);
 
+  // After an admin edit (e.g. the DEKA movement standard): reload the definitions.
+  const reloadChallengeDefinitions = useCallback(async () => {
+    await loadChallengeData();
+    setRegistryLoads((n) => n + 1);
+  }, []);
+
   const refresh = useCallback(async () => {
     const result = await callApi("/api/challenges/state");
     if (result.ok) {
-      setServerState({ counts: result.counts || {}, removed: result.removed || [], me: result.me });
+      setServerState({ counts: result.counts || {}, removed: result.removed || [], me: result.me, videoRetentionDays: result.videoRetentionDays || DEFAULT_VIDEO_RETENTION_DAYS });
     }
     setLoaded(true);
   }, []);
@@ -114,7 +123,7 @@ export function ChallengesProvider({ children }) {
     let cancelled = false;
     callApi("/api/challenges/state").then((result) => {
       if (cancelled) return;
-      if (result.ok) setServerState({ counts: result.counts || {}, removed: result.removed || [], me: result.me });
+      if (result.ok) setServerState({ counts: result.counts || {}, removed: result.removed || [], me: result.me, videoRetentionDays: result.videoRetentionDays || DEFAULT_VIDEO_RETENTION_DAYS });
       setLoaded(true);
     });
     return () => {
@@ -139,13 +148,14 @@ export function ChallengesProvider({ children }) {
       ...nextRunningGoalChallenges(),
       ...currentCompetitiveStrengthChallenges(),
       ...currentHyroxTestChallenges(),
+      ...currentDekaTestChallenges(),
     ].map(withControls);
     const seeds = seedChallenges.map(withControls);
     const known = new Set([...seeds, ...current, ...custom].map((c) => c.id));
     const past = Object.keys(participations)
       .filter((id) => !known.has(id))
       .map((id) => {
-        const builtIn = getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id);
+        const builtIn = getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id) || getDekaTestChallenge(id);
         return builtIn ? withControls(builtIn) : registeredChallenge(id);
       })
       .filter(Boolean);
@@ -326,6 +336,8 @@ export function ChallengesProvider({ children }) {
         // Disputes the member was picked to judge and hasn't voted on (app/judging).
         judgingCount: serverState.me?.judging ?? 0,
         leaderboardVersion: version,
+        // Video retention (app/lib/videoRetention.js), from the admin's setting.
+        videoRetentionDays: serverState.videoRetentionDays,
         joinChallenge,
         leaveChallenge,
         submitResult,
@@ -334,6 +346,7 @@ export function ChallengesProvider({ children }) {
         logTraining,
         deleteTrainingLog,
         refresh,
+        reloadChallengeDefinitions,
         markNotificationsRead,
       }}
     >

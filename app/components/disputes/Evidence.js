@@ -42,7 +42,7 @@ export default function Evidence({ evidence, unit }) {
         </div>
       ) : evidence.logs?.length > 0 ? (
         <LogGrid logs={evidence.logs} unit={unit} />
-      ) : evidence.videoUrl !== undefined ? (
+      ) : evidence.videoUrl !== undefined || evidence.videoExpired ? (
         evidence.videoUrl ? (
           <>
             <video src={evidence.videoUrl} controls playsInline preload="metadata" className="mt-2 max-h-72 w-full rounded-lg border border-border-subtle bg-black" />
@@ -55,7 +55,9 @@ export default function Evidence({ evidence, unit }) {
             )}
           </>
         ) : (
-          <p className="mt-2 rounded-lg border border-dashed border-border-subtle p-3 text-center text-xs text-muted-2">Video unavailable.</p>
+          <p className="mt-2 rounded-lg border border-dashed border-border-subtle p-3 text-center text-xs text-muted-2">
+            {evidence.videoExpired ? "Video expired." : "Video unavailable."}
+          </p>
         )
       ) : evidence.photoUrl ? (
         <a href={evidence.photoUrl} target="_blank" rel="noreferrer" className="mt-2 block">

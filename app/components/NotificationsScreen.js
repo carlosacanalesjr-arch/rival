@@ -9,6 +9,7 @@ import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useNotifications } from "@/app/lib/challengeFlags";
 import { removeMyTag } from "@/app/lib/stories";
 import { POINTS_COPY } from "@/app/lib/pointsMessages";
+import DownloadVideoButton from "@/app/components/strength/DownloadVideoButton";
 
 // "Remove tag" on a story-tag notification. Removing a tag from an expired (already deleted)
 // story is a no-op, which is fine: the tag is gone either way.
@@ -94,6 +95,9 @@ export default function NotificationsScreen() {
                 >
                   {n.action.log ? n.action.label || "Log it" : "View challenge"}
                 </Link>
+              )}
+              {n.action?.type === "download_video" && typeof n.action.challengeId === "string" && user && (
+                <DownloadVideoButton challengeId={n.action.challengeId} />
               )}
               {n.action?.type === "open_judging" && (
                 <Link

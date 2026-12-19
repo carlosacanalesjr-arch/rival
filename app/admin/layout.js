@@ -102,6 +102,12 @@ export default function AdminLayout({ children }) {
           >
             Analytics
           </Link>
+          <Link
+            href="/admin/storage"
+            className={`text-xs font-semibold ${pathname === "/admin/storage" ? "text-foreground" : "text-muted hover:text-foreground"}`}
+          >
+            Storage
+          </Link>
           {isDisputeAdminEmail(user?.email) && (
             <Link
               href="/admin/disputes"

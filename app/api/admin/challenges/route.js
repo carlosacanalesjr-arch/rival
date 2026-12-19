@@ -14,6 +14,7 @@ import {
   publishAtMs,
 } from "@/app/lib/customChallenges";
 import { currentHyroxTestChallenges } from "@/app/lib/hyroxTests";
+import { cleanDekaSettings, currentDekaTestChallenges } from "@/app/lib/dekaTests";
 import { challengeControl, registeredChallenges } from "@/app/lib/challengeRegistry";
 import { challenges as seedChallenges } from "@/app/lib/mockData";
 import {
@@ -46,6 +47,7 @@ export const dynamic = "force-dynamic";
 //   delete     { id }  a custom challenge nobody has joined
 //   templates  { goalSports, competitive, confirmBreaking? }  edit the weekly/monthly templates
 //   codes      { id, count, code?, fields }  create join codes for a code-only challenge
+//   deka       { movementStandard }  the DEKA sit-up tests' movement standard (app/lib/dekaTests.js)
 //
 // Before the migration is run, GET still lists the code-made challenges (with `ready: false`) and
 // every POST answers 503 with what to run.
@@ -140,7 +142,7 @@ function autoChallenges(counts) {
   const seen = new Map();
   const add = (c) => c && !c.custom && !seen.has(c.id) && seen.set(c.id, c);
   for (const c of seedChallenges) add(getChallenge(c.id));
-  for (const c of [...currentRunningGoalChallenges(), ...nextRunningGoalChallenges(), ...currentCompetitiveStrengthChallenges(), ...currentHyroxTestChallenges()]) {
+  for (const c of [...currentRunningGoalChallenges(), ...nextRunningGoalChallenges(), ...currentCompetitiveStrengthChallenges(), ...currentHyroxTestChallenges(), ...currentDekaTestChallenges()]) {
     add(getChallenge(c.id));
   }
   // Older (or retired-tier) challenges that still have members.
@@ -439,6 +441,20 @@ async function saveTemplates(supabase, body) {
   return Response.json({ ok: true });
 }
 
+// The DEKA tests' movement standard. The "deka_tests" key needs
+// 20270103000000_deka_video_retention.sql (before it, the table's check refuses it).
+async function saveDekaSettings(supabase, body) {
+  const data = cleanDekaSettings(body);
+  const { error } = await supabase
+    .from("challenge_templates")
+    .upsert({ key: "deka_tests", data, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error?.code === "23514") {
+    return bad("Run supabase/migrations/20270103000000_deka_video_retention.sql in Supabase first.", { ready: false }, 503);
+  }
+  if (error) throw error;
+  return Response.json({ ok: true, ...data });
+}
+
 async function createCodes(supabase, body) {
   const id = body.id;
   if (!CUSTOM_ID_PATTERN.test(id || "")) return bad("Join codes are for custom challenges.");
@@ -489,6 +505,9 @@ export async function POST(request) {
         break;
       case "codes":
         return await createCodes(supabase, body);
+      case "deka":
+        response = await saveDekaSettings(supabase, body);
+        break;
       default:
         return bad("Unknown action.");
     }

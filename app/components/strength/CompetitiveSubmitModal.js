@@ -7,6 +7,8 @@ import { MAX_VIDEO_MB, MAX_VIDEO_SECONDS, VIDEO_RULES } from "@/app/lib/strength
 import { checkVideoFile, discardChallengeVideo, uploadChallengeVideo } from "@/app/lib/strengthClient";
 import { parseTime, unitInfo } from "@/app/lib/customChallenges";
 import { fileHash, videoDHash } from "@/app/lib/mediaFingerprint";
+import { isDekaTest } from "@/app/lib/dekaTests";
+import MovementStandard from "@/app/components/strength/MovementStandard";
 import { ProofCodeCard, codeReady, useProofCode } from "@/app/components/ProofCode";
 
 // Submit a result to a competitive Strength challenge: the push-up count plus a video, uploaded
@@ -22,7 +24,8 @@ export function VideoRules({ challenge }) {
         <li>Film the whole effort, start to finish, with nothing cut out.</li>
       )}
       {challenge.custom && challenge.videoMaxSeconds && <li>Videos can be up to {challenge.videoMaxSeconds} seconds long.</li>}
-      {VIDEO_RULES.map((rule) => (
+      {/* Tests with their own video limit (DEKA) say it in their standard instead. */}
+      {(challenge.custom || !challenge.videoMaxSeconds ? VIDEO_RULES : VIDEO_RULES.slice(0, -1)).map((rule) => (
         <li key={rule}>{rule}</li>
       ))}
       {(challenge.standard || []).map((rule) => (
@@ -60,7 +63,8 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
   const [previewUrl, setPreviewUrl] = useState(null);
   const [fileError, setFileError] = useState(null);
   const [agreed, setAgreed] = useState(false);
-  const [status, setStatus] = useState("form"); // "form" | "uploading" | "saving"
+  const [status, setStatus] = useState("form"); // "form" | "compressing" | "uploading" | "saving"
+  const [compressPct, setCompressPct] = useState(0);
   const [error, setError] = useState(null);
   const [media, setMedia] = useState(null); // duplicate-check fingerprints of the chosen video
   const proofCode = useProofCode(challenge.id);
@@ -68,8 +72,8 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
   // Custom challenges (Admin > Challenges): any unit, a time ("12:34"), and their own video length.
   const timeMode = challenge.scoreFormat === "time";
   const unit = challenge.custom && !timeMode ? unitInfo(challenge.unit) : null;
-  const maxScore = challenge.custom ? challenge.maxScore || 100_000 : 500;
-  const videoMax = challenge.custom ? Math.min(MAX_VIDEO_SECONDS, challenge.videoMaxSeconds || MAX_VIDEO_SECONDS) : MAX_VIDEO_SECONDS;
+  const maxScore = challenge.custom ? challenge.maxScore || 100_000 : challenge.maxScore || 500;
+  const videoMax = Math.min(MAX_VIDEO_SECONDS, challenge.videoMaxSeconds || MAX_VIDEO_SECONDS);
   const parsed = timeMode
     ? parseTime(count)
     : unit?.decimals
@@ -80,7 +84,9 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
     ? "Your time (h:mm:ss or mm:ss)"
     : unit
       ? `${unit.label}${challenge.seconds ? ` in ${challenge.seconds} seconds` : ""}`
-      : `Push-ups in ${challenge.seconds} seconds`;
+      : isDekaTest(challenge)
+        ? `Reps in ${challenge.seconds} seconds`
+        : `Push-ups in ${challenge.seconds} seconds`;
 
   const handleFile = async (e) => {
     const picked = e.target.files?.[0];
@@ -107,8 +113,14 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
     e.preventDefault();
     if (!canSubmit || !user) return;
     setError(null);
-    setStatus("uploading");
-    const upload = await uploadChallengeVideo(user.id, challenge.id, file);
+    setStatus("compressing");
+    setCompressPct(0);
+    const upload = await uploadChallengeVideo(user.id, challenge.id, file, {
+      onStage: (stage, p) => {
+        setStatus(stage);
+        if (stage === "compressing") setCompressPct(Math.round((p || 0) * 100));
+      },
+    });
     if (upload.error) {
       setError(upload.error);
       setStatus("form");
@@ -146,6 +158,13 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
           </button>
         </div>
         <p className="-mt-3 text-xs text-muted-2">{challenge.title}</p>
+
+        {isDekaTest(challenge) && (
+          <div className="rounded-xl border border-border-subtle bg-background p-3 text-meta text-muted">
+            <p className="mb-2 text-label uppercase text-muted-2">Movement standard</p>
+            <MovementStandard challenge={challenge} compact />
+          </div>
+        )}
 
         <div className="rounded-xl border border-border-subtle bg-background p-3 text-meta text-muted">
           <p className="mb-2 text-label uppercase text-muted-2">Video rules</p>
@@ -210,7 +229,7 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
         {error && <p className="text-center text-xs text-rival-red">{error}</p>}
 
         <button type="submit" disabled={!canSubmit} className="btn btn-primary w-full">
-          {status === "uploading" ? "Uploading video…" : status === "saving" ? "Saving…" : "Submit Result"}
+          {status === "compressing" ? `Compressing video… ${compressPct}%` : status === "uploading" ? "Uploading video…" : status === "saving" ? "Saving…" : "Submit Result"}
         </button>
       </form>
     </div>
