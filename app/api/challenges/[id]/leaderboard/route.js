@@ -67,8 +67,9 @@ export async function GET(request, { params }) {
   const entries = board.map(
     ({ userId, submittedAt: _s, bonusEligible = true, ...e }) => ({
       ...e,
-      proof: e.proof?.videoPath
+      proof: e.proof?.videoPath || e.proof?.videoExpired
         ? {
+            ...(e.proof.videoExpired ? { videoExpired: true } : {}),
             verification: e.proof.verification,
             reviewStatus: e.proof.reviewStatus,
             videoUrl: videos.get(e.proof.videoPath) || null,

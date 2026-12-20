@@ -127,3 +127,9 @@ export const MEDIA_HASHES_KEY = "rival:media-hashes";
 // "<challengeId>:<userId>" -> { challengeId, userId, photo, video, at }: each result's picture
 // fingerprints (64-bit difference hashes), compared for near-identical images.
 export const MEDIA_FINGERPRINTS_KEY = "rival:media-fingerprints";
+
+// --- Challenge video retention (see app/lib/server/videoRetentionStore.js)
+// The admin's retention setting (days after results are final), set at /admin/storage.
+export const VIDEO_RETENTION_DAYS_KEY = "rival:video-retention-days";
+// The last run of the retention job: { at, noticed, deleted, held, errors }.
+export const VIDEO_RETENTION_LAST_RUN_KEY = "rival:video-retention-last-run";

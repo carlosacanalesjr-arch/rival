@@ -98,7 +98,7 @@ function FlaggedResultCard({ result, priorPenalties, onReview }) {
         <div className="mt-1">
           <LogGrid logs={result.logs} unit={result.unit} />
         </div>
-      ) : result.videoPath ? (
+      ) : result.videoPath || result.videoExpired ? (
         result.videoUrl ? (
           <video
             src={result.videoUrl}
@@ -109,7 +109,7 @@ function FlaggedResultCard({ result, priorPenalties, onReview }) {
           />
         ) : (
           <p className="mt-3 rounded-lg border border-dashed border-border-subtle p-3 text-center text-xs text-muted-2">
-            Video unavailable.
+            {result.videoExpired ? "Video expired." : "Video unavailable."}
           </p>
         )
       ) : result.photoUrl ? (

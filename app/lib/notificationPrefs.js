@@ -9,6 +9,7 @@ export const NOTIFICATION_PREF_DEFAULTS = {
   challengeJoinReminder: true,
   challengeDisputeUpdates: true,
   pointsUpdates: true,
+  videoDeletionNotices: true,
 };
 
 // Settings rows, in the order they're shown.
@@ -42,6 +43,14 @@ export const NOTIFICATION_PREF_OPTIONS = [
     label: "Points updates",
     description: "Each time you earn points (finishing a challenge, a placement bonus, a program, judging), saved here so you can see it later.",
     // Added by 20261228000000_points_updates.sql (hidden and on until it's run).
+    addedLater: true,
+  },
+  {
+    key: "videoDeletionNotices",
+    column: "video_deletion_notices",
+    label: "Video deletion notices",
+    description: "A reminder 7 days before one of your challenge videos is deleted, with a button to download it.",
+    // Added by 20270103000000_deka_video_retention.sql (hidden and on until it's run).
     addedLater: true,
   },
 ];

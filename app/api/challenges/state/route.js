@@ -13,6 +13,8 @@ import {
 import { getNotificationPrefs } from "@/app/lib/server/notificationPrefs";
 import { sendDueProgramLogReminders } from "@/app/lib/server/programChallengeStore";
 import { deliverDisputeNotices, openJudgingCount, processDisputes } from "@/app/lib/server/disputeStore";
+import { getRetentionDays } from "@/app/lib/server/videoRetentionStore";
+import { DEFAULT_VIDEO_RETENTION_DAYS } from "@/app/lib/videoRetention";
 import { refundExpiredCodes } from "@/app/lib/server/shopStore";
 import { deliverPointsNotices } from "@/app/lib/server/pointsCelebrations";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
@@ -74,5 +76,7 @@ export async function GET(request) {
     me = { participations, points: lifetime, spendable, unread, judging };
   }
 
-  return Response.json({ counts, removed: removed || [], me });
+  // The admin's video retention setting (days after results are final), for the challenge rules.
+  const videoRetentionDays = await getRetentionDays().catch(() => DEFAULT_VIDEO_RETENTION_DAYS);
+  return Response.json({ counts, removed: removed || [], me, videoRetentionDays });
 }

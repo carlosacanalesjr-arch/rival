@@ -20,6 +20,7 @@ import { isCompetitiveStrength, isTrainingChallenge, MAX_VIDEO_SECONDS, VIDEO_BU
 import { checkUploadedVideo, isOwnVideoPath } from "@/app/lib/server/strengthStore";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 import { isHyroxTest, isValidHyroxScore } from "@/app/lib/hyroxTests";
+import { isDekaTest, isValidDekaScore } from "@/app/lib/dekaTests";
 import {
   consumeProofCode,
   describeDuplicates,
@@ -94,6 +95,10 @@ export async function POST(request, { params }) {
     if (hyrox) {
       if (!isValidHyroxScore(challenge, score)) {
         return Response.json({ error: challenge.lowerIsBetter ? "Enter your time as m:ss.t" : "Enter your meters" }, { status: 400 });
+      }
+    } else if (isDekaTest(challenge)) {
+      if (!isValidDekaScore(challenge, score)) {
+        return Response.json({ error: `Enter your rep count (${challenge.minScore}–${challenge.maxScore}).` }, { status: 400 });
       }
     } else if (!challenge.custom && (!Number.isInteger(score) || score > 500)) {
       return Response.json({ error: "Enter your push-up count" }, { status: 400 });

@@ -10,6 +10,11 @@ import { supabase } from "@/app/lib/supabase";
 import { authFetch } from "@/app/lib/authFetch";
 import { isMissingTableError } from "@/app/lib/notificationPrefs";
 import { MAX_VIDEO_BYTES, MAX_VIDEO_MB, MAX_VIDEO_SECONDS, VIDEO_BUCKET, VIDEO_TYPES } from "@/app/lib/strengthChallenges";
+import { canCompressVideo, compressChallengeVideo } from "@/app/lib/videoCompression";
+
+// When the browser can compress (app/lib/videoCompression.js), a bigger original is allowed: it's
+// shrunk to ~720p before upload, and the upload itself still has to fit MAX_VIDEO_MB.
+const MAX_ORIGINAL_MB = 400;
 
 const PLANS_TABLE = "strength_challenge_plans";
 const MAX_FIELD = 60;
@@ -141,7 +146,9 @@ export function readVideoDuration(file) {
 export async function checkVideoFile(file, maxSeconds = MAX_VIDEO_SECONDS) {
   const limit = Math.min(MAX_VIDEO_SECONDS, maxSeconds || MAX_VIDEO_SECONDS);
   if (!VIDEO_TYPES[file.type]) return { error: "Choose an MP4, MOV or WebM video." };
-  if (file.size > MAX_VIDEO_BYTES) {
+  const maxBytes = canCompressVideo() ? MAX_ORIGINAL_MB * 1024 * 1024 : MAX_VIDEO_BYTES;
+  if (file.size > maxBytes) {
+    if (maxBytes > MAX_VIDEO_BYTES) return { error: `That video is ${Math.ceil(file.size / 1024 / 1024)} MB. Trim it or film in 1080p or 720p.` };
     return { error: `That video is ${Math.ceil(file.size / 1024 / 1024)} MB. The limit is ${MAX_VIDEO_MB} MB: film in 1080p or 720p, or trim it.` };
   }
   let seconds;
@@ -157,7 +164,15 @@ export async function checkVideoFile(file, maxSeconds = MAX_VIDEO_SECONDS) {
 }
 
 // Uploads to `<user id>/<challenge id>/<random>.<ext>`. Returns { path } or { error }.
-export async function uploadChallengeVideo(userId, challengeId, file) {
+// The video is compressed first (about 720p) when the browser can; `onStage("compressing", 0..1)`
+// then `onStage("uploading")` report progress.
+export async function uploadChallengeVideo(userId, challengeId, original, { onStage } = {}) {
+  onStage?.("compressing", 0);
+  const { file } = await compressChallengeVideo(original, { onProgress: (p) => onStage?.("compressing", p) });
+  onStage?.("uploading");
+  if (file.size > MAX_VIDEO_BYTES) {
+    return { error: `That video is still over ${MAX_VIDEO_MB} MB after compressing. Trim it or film in 720p.` };
+  }
   const path = `${userId}/${challengeId}/${crypto.randomUUID()}.${VIDEO_TYPES[file.type]}`;
   const { error } = await supabase.storage
     .from(VIDEO_BUCKET)

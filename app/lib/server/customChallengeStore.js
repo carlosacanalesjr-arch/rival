@@ -12,6 +12,7 @@ import { createClient } from "@supabase/supabase-js";
 import { setChallengeData } from "@/app/lib/customChallenges";
 import { applyGoalSportOverrides } from "@/app/lib/runningGoals";
 import { applyCompetitiveOverrides } from "@/app/lib/strengthChallenges";
+import { applyDekaOverrides } from "@/app/lib/dekaTests";
 
 const TTL_MS = 15_000;
 const MISSING = new Set(["PGRST205", "PGRST202", "42P01", "42883"]);
@@ -45,6 +46,7 @@ export const templatesFromRows = (rows) => Object.fromEntries((rows || []).map((
 export function applyTemplates(templates) {
   applyGoalSportOverrides(templates?.goal_sports || {});
   applyCompetitiveOverrides(templates?.strength_competitive || {});
+  applyDekaOverrides(templates?.deka_tests || {});
 }
 
 async function load() {

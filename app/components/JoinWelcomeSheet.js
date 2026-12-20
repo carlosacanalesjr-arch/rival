@@ -1,5 +1,6 @@
 "use client";
 
+import { retentionRule } from "@/app/lib/videoRetention";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useChallenges } from "@/app/lib/ChallengesContext";
@@ -19,7 +20,13 @@ import { customJoinRules } from "@/app/lib/customChallenges";
 const bonusLine = `${PLACEMENT_BONUS[1]} / ${PLACEMENT_BONUS[2]} / ${PLACEMENT_BONUS[3]}`;
 
 // Short rules: how to log, the goal, the top-3 bonuses.
-export function joinRules(challenge) {
+export function joinRules(challenge, { retentionDays } = {}) {
+  const rules = baseJoinRules(challenge);
+  // Every challenge with result videos: when they're deleted (app/lib/videoRetention.js).
+  return isCompetitiveStrength(challenge) ? [...rules, retentionRule(retentionDays)] : rules;
+}
+
+function baseJoinRules(challenge) {
   if (challenge.custom) return customJoinRules(challenge);
   if (challenge.kind === "running-goal") {
     return [
@@ -35,8 +42,15 @@ export function joinRules(challenge) {
     return [
       `Submit your ${challenge.lowerIsBetter ? "time" : "meters"} with a photo of the final monitor screen and a ${challenge.videoMinSeconds}–${challenge.videoMaxSeconds} second video showing your one-time code. You can replace it until ${challenge.endDate}.`,
       `Goal: ${challenge.goal.toLowerCase()}. Submitting is finishing, and it earns ${FINISH_POINTS} points.`,
-      `Men and Women are ranked separately: the top 3 in each earn ${bonusLine} bonus points when it ends, once an admin approves their video. Set your gender in Settings.`,
+      `Top 3 overall earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
       "One result per test each month. Take as many different tests as you like.",
+    ];
+  }
+  if (challenge.dekaTest) {
+    return [
+      `Read the movement standard, then film the full burst (at most ${challenge.videoMaxSeconds} seconds) showing or saying your one-time code, and submit your rep count. You can replace it until ${challenge.endDate}.`,
+      `Goal: ${challenge.goal.toLowerCase()}. Submitting your video is finishing, and it earns ${FINISH_POINTS} points.`,
+      `Top 3 overall earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
     ];
   }
   if (isCompetitiveStrength(challenge)) {
@@ -65,7 +79,7 @@ const datesOf = (c) => c.dateRange || `${c.startDate} – ${c.endDate}`;
 // `source`: where the join came from, for analytics (e.g. a program's suggestion).
 export default function JoinWelcomeSheet({ challenge, source = null, onClose, onJoined }) {
   const router = useRouter();
-  const { joinChallenge, challenges } = useChallenges();
+  const { joinChallenge, challenges, videoRetentionDays } = useChallenges();
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState(null);
   // One tier per activity per period (runningGoals.js): already in another tier of this sport's
@@ -164,7 +178,7 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
         <p className="mt-1 text-meta text-muted">{datesOf(challenge)}</p>
 
         <ul className="mt-4 space-y-2.5">
-          {joinRules(challenge).map((rule) => (
+          {joinRules(challenge, { retentionDays: videoRetentionDays }).map((rule) => (
             <li key={rule} className="flex gap-2 text-body text-foreground-secondary">
               <CheckIcon size={14} className="mt-1 shrink-0 text-rival-red" />
               <span>{rule}</span>

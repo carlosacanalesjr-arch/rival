@@ -29,7 +29,8 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
   const [video, setVideo] = useState(null); // { file, seconds, previewUrl, fileHash, dHash }
   const [videoError, setVideoError] = useState(null);
   const [agreed, setAgreed] = useState(false);
-  const [status, setStatus] = useState("form"); // "form" | "uploading" | "saving"
+  const [status, setStatus] = useState("form"); // "form" | "compressing" | "uploading" | "saving"
+  const [compressPct, setCompressPct] = useState(0);
   const [error, setError] = useState(null);
 
   // Gender only picks the Men/Women leaderboard view (display only): optional, so just a hint.
@@ -90,8 +91,14 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
     e.preventDefault();
     if (!canSubmit || !user) return;
     setError(null);
-    setStatus("uploading");
-    const upload = await uploadChallengeVideo(user.id, challenge.id, video.file);
+    setStatus("compressing");
+    setCompressPct(0);
+    const upload = await uploadChallengeVideo(user.id, challenge.id, video.file, {
+      onStage: (stage, p) => {
+        setStatus(stage);
+        if (stage === "compressing") setCompressPct(Math.round((p || 0) * 100));
+      },
+    });
     if (upload.error) {
       setError(upload.error);
       setStatus("form");
@@ -242,7 +249,7 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
         {error && <p className="text-center text-xs text-rival-red">{error}</p>}
 
         <button type="submit" disabled={!canSubmit} className="btn btn-primary w-full">
-          {status === "uploading" ? "Uploading video…" : status === "saving" ? "Saving…" : "Submit Result"}
+          {status === "compressing" ? `Compressing video… ${compressPct}%` : status === "uploading" ? "Uploading video…" : status === "saving" ? "Saving…" : "Submit Result"}
         </button>
       </form>
     </div>

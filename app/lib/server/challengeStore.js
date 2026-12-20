@@ -72,6 +72,7 @@ import { registeredChallenge, registeredChallenges, withControls } from "@/app/l
 import { formatChallengeScore } from "@/app/lib/customChallenges";
 import { DIVISION_AWARDS } from "@/app/lib/leaderboardDivisions";
 import { getHyroxTestChallenge, isHyroxTestId } from "@/app/lib/hyroxTests";
+import { getDekaTestChallenge, isDekaTestId } from "@/app/lib/dekaTests";
 
 import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POINTS_MODEL } from "@/app/lib/challengePoints";
 
@@ -94,7 +95,7 @@ export const photoPath = (challengeId, userId) =>
 // them (loadChallengeDefinitions in customChallengeStore.js). The admin's pause / end-early
 // controls apply to the code-made ones here (custom ones carry their own).
 export function getChallenge(id) {
-  const builtIn = challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id);
+  const builtIn = challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id) || getDekaTestChallenge(id);
   return builtIn ? withControls(builtIn) : registeredChallenge(id);
 }
 
@@ -224,6 +225,8 @@ export function publicParticipation(p) {
       : {}),
     // Strength competitive challenges: the submitted video and the admin's review.
     ...(p.videoPath ? { hasVideo: true, videoSeconds: p.videoSeconds ?? null, reviewStatus: p.reviewStatus ?? null } : {}),
+    // Video retention (videoRetention.js): when it's due to be deleted (after the notice), or gone.
+    ...(p.videoExpiredAt ? { videoExpired: true } : p.videoDeleteAfter ? { videoDeleteAfter: p.videoDeleteAfter } : {}),
     // The code used and the proof kind (challengeProof.js), the monitor photo next to a video (HYROX
     // machine tests), and the leaderboard division it shows in.
     ...(p.proofKind ? { proofKind: p.proofKind } : {}),
@@ -439,7 +442,8 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
         proof: hasResult
           ? p.videoPath
             ? {
-                videoPath: p.videoPath,
+                videoPath: p.videoExpiredAt ? null : p.videoPath,
+                ...(p.videoExpiredAt ? { videoExpired: true } : {}),
                 verification: p.verification,
                 reviewStatus: p.reviewStatus ?? null,
                 ...(p.photoProof ? { photoUrl: photoPath(challenge.id, p.userId) } : {}),
@@ -555,7 +559,7 @@ export async function finalizeEndedChallenges() {
   const participantKeys = (await redis.hkeys(PARTICIPANTS_KEY)) || [];
   // The same for the monthly competitive Strength challenges.
   const generatedIds = [
-    ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id) || isHyroxTestId(id))),
+    ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id) || isHyroxTestId(id) || isDekaTestId(id))),
   ].filter((id) => !challenges.some((c) => c.id === id));
   const runningGoals = generatedIds.map(getChallenge).filter(Boolean);
   // Training challenges have no leaderboard, so nothing to finalize. Custom challenges come from
@@ -714,7 +718,8 @@ export function realResultSnapshot(challengeId, userId, p) {
     activityDate: p.activityDate || null,
     duplicateMedia: p.duplicateMedia || null,
     // Strength competitive: the result's video (the admin page gets a signed link to it).
-    videoPath: p.videoPath || null,
+    videoPath: p.videoExpiredAt ? null : p.videoPath || null,
+    videoExpired: Boolean(p.videoExpiredAt),
     // Running goals: every logged run, so the admin can check each photo.
     runs: Array.isArray(p.runs)
       ? p.runs.map((r) => ({

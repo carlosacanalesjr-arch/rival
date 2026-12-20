@@ -57,7 +57,7 @@ function ReviewCard({ item, onDecide }) {
       {item.videoUrl ? (
         <video src={item.videoUrl} controls playsInline preload="metadata" className="mt-3 max-h-72 w-full rounded-lg border border-border-subtle bg-black" />
       ) : (
-        <p className="mt-3 rounded-lg border border-dashed border-border-subtle p-3 text-center text-xs text-muted-2">Video unavailable.</p>
+        <p className="mt-3 rounded-lg border border-dashed border-border-subtle p-3 text-center text-xs text-muted-2">{item.videoExpired ? "Video expired." : "Video unavailable."}</p>
       )}
       {/* HYROX machine tests: the code to look for in the video, the monitor photo, duplicate checks. */}
       {item.proofCode && (
