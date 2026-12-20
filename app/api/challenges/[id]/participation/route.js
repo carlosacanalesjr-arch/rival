@@ -158,7 +158,25 @@ export async function POST(request, { params }) {
       if (existing?.disqualified) {
         return Response.json({ error: "Your result for this challenge was removed after review." }, { status: 409 });
       }
-      if (existing) return Response.json({ participation: publicParticipation(existing) });
+      // Competition divisions (HYROX Wall Balls: Open / Pro, app/lib/hyroxWallBalls.js): picked
+      // when joining, and can be switched until the first result is in.
+      const divisionKeys = (challenge.competitionDivisions || []).map((d) => d.key);
+      const pickedDivision = divisionKeys.includes(body.competitionDivision) ? body.competitionDivision : null;
+      if (existing) {
+        if (pickedDivision && pickedDivision !== existing.competitionDivision) {
+          if (existing.score != null) {
+            return Response.json({ error: "You can't change your division after submitting a result." }, { status: 409 });
+          }
+          const updated = { ...existing, competitionDivision: pickedDivision };
+          await saveParticipant(updated);
+          return Response.json({ participation: publicParticipation(updated) });
+        }
+        return Response.json({ participation: publicParticipation(existing) });
+      }
+      if (divisionKeys.length && !pickedDivision) {
+        const names = (challenge.competitionDivisions || []).map((d) => d.label).join(" or ");
+        return Response.json({ error: `Pick your division: ${names}.`, needsDivision: true }, { status: 400 });
+      }
       if (challenge.custom && challenge.maxParticipants) {
         const tierIds = new Set(challenge.tierIds || [challenge.id]);
         const taken = (await getAllParticipants()).filter(
@@ -227,6 +245,7 @@ export async function POST(request, { params }) {
         joinedAt: new Date().toISOString(),
         score: null,
         division,
+        ...(pickedDivision ? { competitionDivision: pickedDivision } : {}),
         points: { join: 0, submit: 0, finish: 0, placement: 0 },
         ...(isTrainingChallenge(challenge)
           ? {}

@@ -38,6 +38,9 @@ from (values
   (26, '20261231000000_member_events.sql',              to_regclass('public.member_events') is not null),
   (27, '20270101000000_challenge_builder.sql',          to_regclass('public.custom_challenges') is not null),
   (28, '20270102000000_hyrox_machine_tests.sql',        to_regclass('public.member_birth_years') is not null),
-  (29, '20270103000000_deka_video_retention.sql',       to_regprocedure('public.admin_storage_usage()') is not null)
+  (29, '20270103000000_deka_video_retention.sql',       to_regprocedure('public.admin_storage_usage()') is not null),
+  (30, '20270104000000_wall_balls_dead_ball.sql',       exists (select 1 from pg_constraint
+                                                         where conname = 'challenge_templates_key_check'
+                                                           and pg_get_constraintdef(oid) like '%hyrox_wall_balls%'))
 ) as m(n, migration, applied)
 order by n;

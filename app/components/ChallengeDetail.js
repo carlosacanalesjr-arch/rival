@@ -25,8 +25,11 @@ import CompetitiveSubmitModal, { VideoLightbox, VideoRules } from "@/app/compone
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import HyroxSubmitModal from "@/app/components/strength/HyroxSubmitModal";
 import MovementStandard from "@/app/components/strength/MovementStandard";
+import EquipmentStandard, { hasEquipmentStandard } from "@/app/components/strength/EquipmentStandard";
+import { wallBallDivisionLabel } from "@/app/lib/hyroxWallBalls";
 import DownloadVideoButton from "@/app/components/strength/DownloadVideoButton";
 import { isDekaTest } from "@/app/lib/dekaTests";
+import { ATTEMPTS_RULE } from "@/app/lib/challengeAttempts";
 import { retentionRule } from "@/app/lib/videoRetention";
 import { SETUP_TIPS, isHyroxTest } from "@/app/lib/hyroxTests";
 import { AGE_GROUPS, DIVISION_AWARDS, DIVISIONS, ageGroupLabel, divisionLabel } from "@/app/lib/leaderboardDivisions";
@@ -135,7 +138,7 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
       points: FINISH_POINTS,
     },
     ...(places ? [1, 2, 3] : []).map((place) => ({
-      label: `${["1st", "2nd", "3rd"][place - 1]} place${DIVISION_AWARDS ? " (in your division)" : " overall"}`,
+      label: `${["1st", "2nd", "3rd"][place - 1]} place${challenge.awardsByCompetitionDivision ? " in your division" : DIVISION_AWARDS ? " (in your division)" : " overall"}`,
       points: PLACEMENT_BONUS[place],
       place,
     })),
@@ -167,7 +170,7 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
         )}
         {reviewed && places && (
           <p>
-            The top 3 videos{DIVISION_AWARDS ? " in each division (Men and Women)" : " overall"} are reviewed before places are paid.
+            The top 3 videos{topThreeScope(challenge, true)} are reviewed before places are paid.
           </p>
         )}
         {legacy && <p>You joined before this rule, so the points you already earned here stay yours.</p>}
@@ -900,6 +903,53 @@ function RunSavedSheet({ challenge, saved, onClose }) {
   );
 }
 
+// HYROX Wall Balls: the member's division (Open / Pro), switchable until their first result.
+function CompetitionDivisionLine({ challenge, canChange, onError }) {
+  const { joinChallenge } = useChallenges();
+  const [busy, setBusy] = useState(false);
+  const current = challenge.myResult?.competitionDivision || null;
+  const change = async (key) => {
+    if (key === current) return;
+    setBusy(true);
+    const result = await joinChallenge(challenge.id, null, null, null, { competitionDivision: key });
+    setBusy(false);
+    if (!result.ok) onError(result.error);
+  };
+  return (
+    <div className="mt-1 flex items-center gap-2 text-meta text-muted-2" data-testid="my-competition-division">
+      <span>Division:</span>
+      {canChange ? (
+        <select
+          value={current || ""}
+          disabled={busy}
+          onChange={(e) => change(e.target.value)}
+          aria-label="Your division"
+          className="rounded-lg border border-border-subtle bg-surface px-2 py-1 text-meta font-semibold text-foreground"
+        >
+          {!current && <option value="">Pick one</option>}
+          {challenge.competitionDivisions.map((d) => (
+            <option key={d.key} value={d.key}>
+              {d.label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span className="font-semibold text-foreground">{wallBallDivisionLabel(current) || "—"}</span>
+      )}
+    </div>
+  );
+}
+
+// Who the top-3 places (and their video review) go to: per competition division (HYROX Wall
+// Balls, app/lib/hyroxWallBalls.js), per Men / Women (DIVISION_AWARDS), or overall.
+function topThreeScope(challenge, long = false) {
+  if (challenge?.competitionDivisions && challenge.awardsByCompetitionDivision) {
+    return ` in each division (${challenge.competitionDivisions.map((d) => d.label).join(" and ")})`;
+  }
+  if (DIVISION_AWARDS) return long ? " in each division (Men and Women)" : " in each division";
+  return " overall";
+}
+
 // `preview`: a challenge object to show as members will see it (Admin > Challenges), with every
 // action turned off.
 export default function ChallengeDetail({ id, openSubmit = false, preview = null }) {
@@ -919,6 +969,8 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
   // HYROX machine tests: the leaderboard's division tab (null: the member's own, else Men) and age group.
   const [divisionTab, setDivisionTab] = useState("all");
   const [ageGroupTab, setAgeGroupTab] = useState("all");
+  // HYROX Wall Balls: which competition division's leaderboard (Open / Pro); null: the member's own.
+  const [compTab, setCompTab] = useState(null);
 
   const challenge = preview || challenges.find((c) => c.id === id);
   // Strength training challenges have no leaderboard.
@@ -927,9 +979,9 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
   const disputes = useChallengeDisputes(id, Boolean(challenge?.joined && challenge?.ended) && !isTrainingChallenge(challenge));
   const [disputeTarget, setDisputeTarget] = useState(null);
 
-  const showToast = (text, tone = "red") => {
+  const showToast = (text, tone = "red", ms = 2500) => {
     setToast({ text, tone });
-    setTimeout(() => setToast(null), 2500);
+    setTimeout(() => setToast(null), ms);
   };
 
   // Drop `?submit=1` once it's been consumed so a refresh or back-navigation doesn't pop the
@@ -1031,6 +1083,13 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
     const result = await submitResult(challenge.id, value, proof);
     if (!result.ok) return result.error;
     setShowModal(false);
+    // Competitive attempts (challengeAttempts.js): say whether it beat the best.
+    if (competitive && result.improved === false) {
+      return showToast(`Your best stays: ${scoreText(result.best)}. This attempt (${scoreText(result.attemptScore)}) didn't beat it, so its video was deleted.`, "neutral", 6000);
+    }
+    if (competitive && result.improved && result.previousBest != null) {
+      return showToast(`New best: ${scoreText(value)} (was ${scoreText(result.previousBest)}). Your previous video was deleted.`, "neutral", 6000);
+    }
     showToast(
       result.finished
         ? `${competitive ? "Video submitted" : "Result submitted"} · ${result.earned} pts earned`
@@ -1060,12 +1119,17 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
   // In a filtered view the number shown is the place within that view.
   const shownDivision = divisionTab;
   const filtered = shownDivision !== "all" || ageGroupTab !== "all";
+  // Competition divisions (HYROX Wall Balls): each has its own leaderboard; the Men / Women and age
+  // views filter within it.
+  const compDivisions = challenge.competitionDivisions || null;
+  const shownComp = compDivisions ? compTab || challenge.myResult?.competitionDivision || compDivisions[0].key : null;
   const boardEntries = (board.entries || []).filter(
     (e) =>
+      (!shownComp || e.competitionDivision === shownComp) &&
       (shownDivision === "all" || (e.division?.sex || null) === shownDivision) &&
       (ageGroupTab === "all" || e.division?.ageGroup === ageGroupTab)
   );
-  const shownRank = (entry, i) => (filtered ? i + 1 : entry.rank);
+  const shownRank = (entry, i) => (filtered ? i + 1 : shownComp ? entry.competitionRank : entry.rank);
   const awardRank = (entry) => entry.awardRank ?? entry.rank;
 
   return (
@@ -1120,17 +1184,23 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
               ) : (
                 <div className="flex items-center justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="text-label uppercase text-muted-2">Your result</p>
-                    <p className="mt-1 text-subheading text-foreground">
+                    <p className="text-label uppercase text-muted-2">{competitive && challenge.myResult?.score != null ? "Your best" : "Your result"}</p>
+                    <p className="mt-1 text-subheading text-foreground" data-testid="my-result">
                       {challenge.myResult?.score != null ? scoreText(challenge.myResult.score) : "Not submitted yet"}
                     </p>
+                    {competitive && challenge.myResult?.attempts > 0 && (
+                      <p className="mt-1 text-meta text-muted-2" data-testid="my-attempts">
+                        Attempts: {challenge.myResult.attempts}
+                        {challenge.open ? " · only your best counts" : ""}
+                      </p>
+                    )}
                     {competitive && challenge.myResult?.hasVideo && (
                       <p className="mt-1 text-meta text-muted-2">
                         {challenge.myResult.videoExpired
                           ? "Video expired"
                           : challenge.myResult.reviewStatus === "approved"
                             ? "Video approved"
-                            : `Video submitted · the top 3${DIVISION_AWARDS ? " in each division" : " overall"} are reviewed`}
+                            : `Video submitted · the top 3${topThreeScope(challenge)} are reviewed`}
                       </p>
                     )}
                     {/* Video retention: after the 7-day notice, the date it goes and a download. */}
@@ -1142,6 +1212,9 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                           <DownloadVideoButton challengeId={challenge.id} />
                         </div>
                       </div>
+                    )}
+                    {compDivisions && challenge.myResult && (
+                      <CompetitionDivisionLine challenge={challenge} canChange={canAct && challenge.myResult.score == null} onError={(m) => showToast(m, "neutral")} />
                     )}
                     {challenge.myResult?.score != null && (challenge.myResult.proofCode || hyrox) && (
                       <p className="mt-1 text-meta text-muted-2">
@@ -1229,6 +1302,16 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                       "Do the test. Film the end of the effort with you and the monitor both in view, and take a photo of the final screen.",
                       `Enter your ${challenge.lowerIsBetter ? "time (m:ss.t)" : "meters"}, then attach the photo and the video.`,
                     ]
+                : challenge.weightLabelInVideo
+                  ? [
+                      challenge.competitionDivisions
+                        ? "Check your division's ball and target, and read the movement standard below."
+                        : "Check the ball weight and read the movement standard below.",
+                      "Tap Submit Results to get your one-time code (valid 30 minutes).",
+                      "Start filming on the ball's weight label, so it's readable.",
+                      `Do the full set with a ${challenge.seconds === 60 ? "1-minute" : `${challenge.seconds}-second`} timer, your whole body and the ball in frame${challenge.competitionDivisions ? " and the target" : ""}.`,
+                      `End by showing or saying your code (at most ${challenge.videoMaxSeconds} seconds in all), then enter your rep count and attach the video.`,
+                    ]
                 : isDekaTest(challenge)
                   ? [
                       "Read the movement standard below before you record.",
@@ -1287,14 +1370,16 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                       challenge.period === "weekly" ? "A new week starts every Monday." : "A new month starts on the 1st."
                     }`
                   : hyrox
-                    ? `Ranked by ${challenge.lowerIsBetter ? "fastest time" : "most meters"}. One result per test each month: a new submission replaces your previous one. You can take any number of different tests.`
-                    : `Ranked by ${challenge.unit}. A new submission replaces your previous one.`}
+                    ? `Ranked by ${challenge.lowerIsBetter ? "fastest time" : "most meters"}. ${ATTEMPTS_RULE} You can take any number of different tests.`
+                    : competitive
+                      ? `Ranked by ${challenge.lowerIsBetter ? "fastest time" : challenge.unit}. ${ATTEMPTS_RULE}`
+                      : `Ranked by ${challenge.unit}. A new submission replaces your previous one.`}
               </li>
               <li>
                 Every result needs {hyrox ? "a photo of the final monitor screen, a video and your one-time code" : competitive ? "a video" : "photo proof"}, and any member can flag one that looks wrong.
               </li>
               {competitive && <li>{retentionRule(videoRetentionDays)}</li>}
-              {competitive && <li>The top 3 results{DIVISION_AWARDS ? " in each division" : " overall"} are reviewed before placement points are paid.</li>}
+              {competitive && <li>The top 3 results{topThreeScope(challenge)} are reviewed before placement points are paid.</li>}
               <li>Invalid results are removed and lose all points from this challenge, plus 1.</li>
               </>
               )}
@@ -1307,7 +1392,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
               )}
               {!noProofChallenge && <li>Photos and videos that were used before (by anyone, in any challenge) are flagged for review.</li>}
               <li>
-                The leaderboard has Overall, Men, Women and age-group views (set your gender and birth year in Settings to show up in them).{placesPaid ? ` Place points go to the top 3 ${DIVISION_AWARDS ? "in each division" : "overall"}.` : ""}
+                The leaderboard has Overall, Men, Women and age-group views (set your gender and birth year in Settings to show up in them).{placesPaid ? ` Place points go to the top 3${topThreeScope(challenge)}.` : ""}
               </li>
             </ul>
           </DetailSection>
@@ -1332,7 +1417,12 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
           ) : (
             competitive && (
               <>
-                {isDekaTest(challenge) && (
+                {hasEquipmentStandard(challenge) && (
+                  <DetailSection title={challenge.competitionDivisions ? "Division Standards" : "Equipment"}>
+                    <EquipmentStandard challenge={challenge} division={challenge.myResult?.competitionDivision} />
+                  </DetailSection>
+                )}
+                {challenge.settingsGroup && (
                   <DetailSection title="Movement Standard">
                     <MovementStandard challenge={challenge} />
                   </DetailSection>
@@ -1389,6 +1479,24 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
             <>
             {(
               <div className="mx-4 mt-4 space-y-2">
+                {compDivisions && (
+                  <div className="flex gap-1 rounded-full bg-surface-raised p-1" role="tablist" aria-label="Division">
+                    {compDivisions.map((d) => (
+                      <button
+                        key={d.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={shownComp === d.key}
+                        onClick={() => setCompTab(d.key)}
+                        className={`flex-1 rounded-full px-3 py-1.5 text-meta font-bold ${
+                          shownComp === d.key ? "bg-foreground text-background" : "text-muted hover:text-foreground"
+                        }`}
+                      >
+                        {d.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="flex gap-2" role="tablist" aria-label="Leaderboard view">
                   {[{ key: "all", label: "Overall" }, ...DIVISIONS].map((d) => (
                     <button
@@ -1609,7 +1717,13 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
           <p className="py-3 text-center text-meta font-medium text-muted-2">
             This challenge ended {challenge.endDate}
             {challenge.myResult?.placement
-              ? ` · You placed #${challenge.myResult.placement}${DIVISION_AWARDS && challenge.myResult.division ? ` (${divisionLabel(challenge.myResult.division.sex)})` : ""}`
+              ? ` · You placed #${challenge.myResult.placement}${
+                  challenge.awardsByCompetitionDivision && challenge.myResult.competitionDivision
+                    ? ` (${wallBallDivisionLabel(challenge.myResult.competitionDivision)})`
+                    : DIVISION_AWARDS && challenge.myResult.division
+                      ? ` (${divisionLabel(challenge.myResult.division.sex)})`
+                      : ""
+                }`
               : ""}
           </p>
         ) : challenge.joined && challenge.upcoming ? (
@@ -1625,7 +1739,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
               <CheckIcon size={16} /> Joined
             </span>
             <button onClick={() => setShowModal(true)} disabled={challenge.paused} className="btn btn-primary flex-1">
-              {runningGoal ? goalWords(challenge.sport).logLabel : "Submit Results"}
+              {runningGoal ? goalWords(challenge.sport).logLabel : competitive && challenge.myResult?.score != null ? "Beat your best" : "Submit Results"}
             </button>
           </div>
         ) : (

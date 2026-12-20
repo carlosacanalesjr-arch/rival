@@ -180,7 +180,7 @@ export async function getReviewQueue() {
         rank: entry.awardRank,
         overallRank: entry.rank,
         score: p.score,
-        unit: challenge.custom || challenge.hyroxTest ? challenge.unit : "push-ups",
+        unit: challenge.custom || challenge.hyroxTest || challenge.dekaTest || challenge.wallBallTest ? challenge.unit : "push-ups",
         scoreFormat: challenge.scoreFormat || null,
         submittedAt: p.submittedAt,
         videoPath: p.videoExpiredAt ? null : p.videoPath || null,
@@ -194,6 +194,9 @@ export async function getReviewQueue() {
         proofCode: p.proofCode || null,
         proofCodeIssuedAt: p.proofCodeIssuedAt || null,
         division: p.division ? { sex: p.division.sex, ageGroup: p.division.ageGroup ?? null } : null,
+        // Open / Pro (HYROX Wall Balls): with per-division places, `rank` is the place in it.
+        competitionDivision: p.competitionDivision || null,
+        perCompetitionDivision: Boolean(challenge.competitionDivisions && challenge.awardsByCompetitionDivision),
         proofKind: p.proofKind || null,
         duplicateMedia: p.duplicateMedia || null,
       });

@@ -913,6 +913,116 @@ function Templates({ templates, onSaved }) {
   );
 }
 
+// HYROX Wall Balls (division ball weights and targets) and DEKA (movement standards, Dead Ball
+// weights): saved straight away with the "test-settings" action, merged into what's saved, so the
+// challenge pages' movement standard editors and this form never overwrite each other.
+const WALL_BALL_DIVS = [
+  ["open", "Open"],
+  ["pro", "Pro"],
+];
+const DIV_FIELDS = [
+  ["weightMen", "Ball (men)", "e.g. 6 kg"],
+  ["weightWomen", "Ball (women)", "e.g. 4 kg"],
+  ["targetMen", "Target (men)", "e.g. 3.0 m"],
+  ["targetWomen", "Target (women)", "e.g. 2.7 m"],
+];
+
+function TestSettings({ tests, onSaved }) {
+  const [wall, setWall] = useState(() => tests?.hyrox_wall_balls || { movementStandard: "", divisions: {} });
+  const [dead, setDead] = useState(() => tests?.deka_tests?.movements?.["dead-ball"] || { movementStandard: "", weightMen: "", weightWomen: "" });
+  const [busy, setBusy] = useState(null);
+  const [message, setMessage] = useState(null);
+
+  async function save(which) {
+    setBusy(which);
+    setMessage(null);
+    const body =
+      which === "wall"
+        ? { action: "test-settings", key: "hyrox_wall_balls", patch: wall }
+        : { action: "test-settings", key: "deka_tests", group: "dead-ball", patch: dead };
+    const result = await api(body);
+    setBusy(null);
+    if (!result.ok) return setMessage({ which, error: result.data.error || "Couldn't save." });
+    setMessage({ which, ok: "Saved. Members see it on their next load." });
+    onSaved();
+  }
+  const note = (which) =>
+    message?.which === which ? (
+      <p className={`text-xs ${message.error ? "text-rival-red" : "text-emerald-400"}`}>{message.error || message.ok}</p>
+    ) : null;
+
+  return (
+    <div className="space-y-4" data-testid="test-settings">
+      <section className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3">
+        <p className="text-sm font-bold text-foreground">HYROX · Wall Balls (30 seconds, 1 minute)</p>
+        <p className="text-[11px] text-muted-2">Each division&apos;s ball and target, shown before members record. Tests are listed in app/lib/hyroxWallBalls.js.</p>
+        {WALL_BALL_DIVS.map(([key, label]) => (
+          <div key={key} className="grid grid-cols-2 gap-2">
+            <p className="col-span-2 text-xs font-bold text-foreground">{label}</p>
+            {DIV_FIELDS.map(([field, fieldLabel, placeholder]) => (
+              <label key={field}>
+                <span className="text-[11px] text-muted-2">{fieldLabel}</span>
+                <input
+                  className={inputCls}
+                  maxLength={40}
+                  placeholder={placeholder}
+                  aria-label={`${label} ${fieldLabel}`}
+                  value={wall.divisions?.[key]?.[field] || ""}
+                  onChange={(e) =>
+                    setWall((w) => ({ ...w, divisions: { ...w.divisions, [key]: { ...(w.divisions?.[key] || {}), [field]: e.target.value } } }))
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        ))}
+        <label className="block">
+          <span className="text-[11px] text-muted-2">Movement standard (optional)</span>
+          <textarea
+            className={`${inputCls} min-h-20`}
+            maxLength={2000}
+            aria-label="Wall Balls movement standard"
+            value={wall.movementStandard || ""}
+            onChange={(e) => setWall((w) => ({ ...w, movementStandard: e.target.value }))}
+          />
+        </label>
+        {note("wall")}
+        <button type="button" onClick={() => save("wall")} disabled={busy === "wall"} className="btn btn-primary w-full">
+          {busy === "wall" ? "Saving…" : "Save Wall Balls"}
+        </button>
+      </section>
+
+      <section className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3">
+        <p className="text-sm font-bold text-foreground">DEKA · Dead Ball Over the Shoulder (30 seconds, 1 minute)</p>
+        <div className="grid grid-cols-2 gap-2">
+          <label>
+            <span className="text-[11px] text-muted-2">Ball (men)</span>
+            <input className={inputCls} maxLength={40} placeholder="e.g. 40 kg" aria-label="Dead Ball weight men" value={dead.weightMen || ""} onChange={(e) => setDead((d) => ({ ...d, weightMen: e.target.value }))} />
+          </label>
+          <label>
+            <span className="text-[11px] text-muted-2">Ball (women)</span>
+            <input className={inputCls} maxLength={40} placeholder="e.g. 20 kg" aria-label="Dead Ball weight women" value={dead.weightWomen || ""} onChange={(e) => setDead((d) => ({ ...d, weightWomen: e.target.value }))} />
+          </label>
+        </div>
+        <label className="block">
+          <span className="text-[11px] text-muted-2">Movement standard</span>
+          <textarea
+            className={`${inputCls} min-h-20`}
+            maxLength={2000}
+            aria-label="Dead Ball movement standard"
+            value={dead.movementStandard || ""}
+            onChange={(e) => setDead((d) => ({ ...d, movementStandard: e.target.value }))}
+          />
+        </label>
+        {note("dead")}
+        <button type="button" onClick={() => save("dead")} disabled={busy === "dead"} className="btn btn-primary w-full">
+          {busy === "dead" ? "Saving…" : "Save Dead Ball"}
+        </button>
+      </section>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 export default function AdminChallenges() {
   const [tab, setTab] = useState("manage");
@@ -1008,7 +1118,12 @@ export default function AdminChallenges() {
           }}
         />
       )}
-      {tab === "templates" && <Templates key={data.now} templates={data.templates} onSaved={refresh} />}
+      {tab === "templates" && (
+        <>
+          <TestSettings key="test-settings" tests={data.templates.tests} onSaved={refresh} />
+          <Templates key={data.now} templates={data.templates} onSaved={refresh} />
+        </>
+      )}
     </div>
   );
 }

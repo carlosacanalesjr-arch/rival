@@ -20,6 +20,7 @@ import { CHALLENGE_CATEGORIES } from "@/app/lib/challengeCategories";
 import { centralInputToMs, zonedDate } from "@/app/lib/challengeTimeZone";
 import { replaceRegistry, withControls } from "@/app/lib/challengeRegistry";
 import { formatTenths } from "@/app/lib/hyroxTests";
+import { ATTEMPTS_RULE } from "@/app/lib/challengeAttempts";
 import { formatDuration, COMPETITIVE_KIND, TRAINING_KIND, MAX_VIDEO_SECONDS } from "@/app/lib/strengthChallenges";
 
 // ---------------------------------------------------------------------------------------------
@@ -562,7 +563,7 @@ export function customHowTo(challenge) {
           ? "Time your effort from start to finish."
           : "Time your effort, then take a photo or screenshot that shows your time.",
       `Tap Submit Results and enter your time as h:mm:ss or mm:ss${video ? ", and attach the video" : none ? "" : ", and attach the photo"}.`,
-      "A new submission replaces your previous one. Fastest time wins.",
+      video ? "Only your best attempt counts. Fastest time wins." : "A new submission replaces your previous one. Fastest time wins.",
     ];
   }
   return [
@@ -591,9 +592,9 @@ export function customRules(challenge) {
     rules.push(`Every session you log adds to your total. Ranked by total ${u.word}.`);
     if (challenge.tierIds?.length > 1) rules.push("You can be in one goal level at a time. Switch any time before it starts.");
   } else if (challenge.lowerIsBetter) {
-    rules.push("Ranked by time, fastest first. A new submission replaces your previous one.");
+    rules.push(`Ranked by time, fastest first. ${challenge.kind === COMPETITIVE_KIND ? ATTEMPTS_RULE : "A new submission replaces your previous one."}`);
   } else if (challenge.kind !== TRAINING_KIND) {
-    rules.push(`Ranked by ${unitInfo(challenge.unit).word}, most first. A new submission replaces your previous one.`);
+    rules.push(`Ranked by ${unitInfo(challenge.unit).word}, most first. ${challenge.kind === COMPETITIVE_KIND ? ATTEMPTS_RULE : "A new submission replaces your previous one."}`);
   }
   if (challenge.proofType === "none") rules.push("No proof needed. Any member can still flag a result that looks wrong.");
   else rules.push(`Every result needs ${challenge.proofType === "video" ? "a video" : "photo proof"}, and any member can flag one that looks wrong.`);
@@ -622,7 +623,7 @@ export function customJoinRules(challenge) {
     return rules;
   } else {
     rules.push(
-      `Submit your ${challenge.lowerIsBetter ? "time" : "result"}${video ? " with a video" : none ? "" : " with a photo that shows it"}. You can replace it until ${challenge.endDate}.`,
+      `Submit your ${challenge.lowerIsBetter ? "time" : "result"}${video ? " with a video" : none ? "" : " with a photo that shows it"}.${video ? "" : ` You can replace it until ${challenge.endDate}.`}`,
     );
     rules.push(`Goal: ${challenge.goal}.${points ? " Submitting is finishing, and it earns points." : ""}`);
   }

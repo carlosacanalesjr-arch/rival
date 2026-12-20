@@ -6,8 +6,12 @@ import { authFetch } from "@/app/lib/authFetch";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { MOVEMENT_STANDARD_MAX } from "@/app/lib/dekaTests";
 
-// The DEKA tests' movement standard (app/lib/dekaTests.js): written by the admin right here on the
-// challenge page, shown to members before they record. One text for every DEKA test.
+const GROUP_NAMES = { "situp-throws": "DEKA sit-up throws", "dead-ball": "Dead Ball Over the Shoulder", "wall-balls": "Wall Balls" };
+
+// A test's movement standard (DEKA tests, app/lib/dekaTests.js; HYROX Wall Balls,
+// app/lib/hyroxWallBalls.js): written by the admin right here on the challenge page (or in Admin >
+// Challenges > Templates), shown to members before they record. One text per movement, shared by
+// its tests (`challenge.settingsKey` / `settingsGroup` say where it's saved).
 export default function MovementStandard({ challenge, compact = false }) {
   const { user } = useAuth();
   const { reloadChallengeDefinitions } = useChallenges();
@@ -25,7 +29,12 @@ export default function MovementStandard({ challenge, compact = false }) {
       const res = await authFetch("/api/admin/challenges", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "deka", movementStandard: draft }),
+        body: JSON.stringify({
+          action: "test-settings",
+          key: challenge.settingsKey,
+          group: challenge.settingsGroup,
+          patch: { movementStandard: draft },
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Couldn't save. Try again.");
@@ -51,7 +60,7 @@ export default function MovementStandard({ challenge, compact = false }) {
           className="w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
         />
         <p className="mt-1 text-meta text-muted-3">
-          Shown on every DEKA sit-up test and in the submit form. {draft.length}/{MOVEMENT_STANDARD_MAX}
+          Shown on every {GROUP_NAMES[challenge.settingsGroup] || "matching"} test and in the submit form. {draft.length}/{MOVEMENT_STANDARD_MAX}
         </p>
         {error && <p className="mt-1 text-xs text-rival-red">{error}</p>}
         <div className="mt-2 flex gap-2">
