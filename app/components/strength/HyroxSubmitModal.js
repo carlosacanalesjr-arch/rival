@@ -12,6 +12,8 @@ import { fileHash, imageDHash, videoDHash } from "@/app/lib/mediaFingerprint";
 import { SETUP_TIPS, VIDEO_MAX_SECONDS, VIDEO_MIN_SECONDS, parseTenths } from "@/app/lib/hyroxTests";
 import { divisionLabel } from "@/app/lib/leaderboardDivisions";
 import { ProofCodeCard, codeReady, useProofCode } from "@/app/components/ProofCode";
+import AttemptConfirm, { BestSoFar } from "@/app/components/strength/AttemptConfirm";
+import { formatChallengeScore } from "@/app/lib/customChallenges";
 
 // Submit a HYROX machine test result (app/lib/hyroxTests.js): setup tips first, then the one-time
 // code (asked for as the form opens, valid 30 minutes; app/components/ProofCode.js), then the typed result, a photo of the final
@@ -31,6 +33,9 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
   const [agreed, setAgreed] = useState(false);
   const [status, setStatus] = useState("form"); // "form" | "compressing" | "uploading" | "saving"
   const [compressPct, setCompressPct] = useState(0);
+  // Every attempt after the first asks first: only the best counts (challengeAttempts.js).
+  const [confirming, setConfirming] = useState(false);
+  const hasBest = challenge.myResult?.score != null;
   const [error, setError] = useState(null);
 
   // Gender only picks the Men/Women leaderboard view (display only): optional, so just a hint.
@@ -87,8 +92,15 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
     );
   };
 
-  const submit = async (e) => {
+  const submit = (e) => {
     e.preventDefault();
+    if (!canSubmit || !user) return;
+    if (hasBest) setConfirming(true);
+    else send();
+  };
+
+  const send = async () => {
+    setConfirming(false);
     if (!canSubmit || !user) return;
     setError(null);
     setStatus("compressing");
@@ -134,7 +146,7 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
         className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl border border-border-subtle bg-surface p-5 sm:rounded-2xl"
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-foreground">Submit Result</h3>
+          <h3 className="text-base font-bold text-foreground">{hasBest ? "New Attempt" : "Submit Result"}</h3>
           <button type="button" onClick={onClose} aria-label="Close" className="text-muted hover:text-foreground">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" />
@@ -142,6 +154,7 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
           </button>
         </div>
         <p className="-mt-3 text-xs text-muted-2">{challenge.title}</p>
+        <BestSoFar challenge={challenge} format={(v) => formatChallengeScore(challenge, v)} />
 
         <div className="rounded-xl border border-border-subtle bg-background p-3 text-meta text-muted">
           <p className="mb-2 text-label uppercase text-muted-2">Setup tips</p>
@@ -242,16 +255,17 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
         <p className="flex items-start gap-1.5 text-meta text-muted-2">
           <AlertIcon size={12} className="mt-px text-amber-400" />
           The top 3 overall are reviewed before placement points are paid. Photos and videos used before are flagged for review.
-          Invalid results are removed, lose every point earned from this challenge, and cost 1 extra point. A new submission replaces your
-          previous one and needs a new code.
+          Invalid results are removed, lose every point earned from this challenge, and cost 1 extra point. Only your best
+          attempt counts, and each attempt needs a new code.
         </p>
 
         {error && <p className="text-center text-xs text-rival-red">{error}</p>}
 
         <button type="submit" disabled={!canSubmit} className="btn btn-primary w-full">
-          {status === "compressing" ? `Compressing video… ${compressPct}%` : status === "uploading" ? "Uploading video…" : status === "saving" ? "Saving…" : "Submit Result"}
+          {status === "compressing" ? `Compressing video… ${compressPct}%` : status === "uploading" ? "Uploading video…" : status === "saving" ? "Saving…" : hasBest ? "Submit Attempt" : "Submit Result"}
         </button>
       </form>
+      {confirming && <AttemptConfirm onConfirm={send} onCancel={() => setConfirming(false)} />}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import { setChallengeData } from "@/app/lib/customChallenges";
 import { applyGoalSportOverrides } from "@/app/lib/runningGoals";
 import { applyCompetitiveOverrides } from "@/app/lib/strengthChallenges";
 import { applyDekaOverrides } from "@/app/lib/dekaTests";
+import { applyWallBallOverrides } from "@/app/lib/hyroxWallBalls";
 
 const TTL_MS = 15_000;
 const MISSING = new Set(["PGRST205", "PGRST202", "42P01", "42883"]);
@@ -47,6 +48,7 @@ export function applyTemplates(templates) {
   applyGoalSportOverrides(templates?.goal_sports || {});
   applyCompetitiveOverrides(templates?.strength_competitive || {});
   applyDekaOverrides(templates?.deka_tests || {});
+  applyWallBallOverrides(templates?.hyrox_wall_balls || {});
 }
 
 async function load() {

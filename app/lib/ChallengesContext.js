@@ -25,6 +25,7 @@ import {
 import { currentHyroxTestChallenges, getHyroxTestChallenge } from "@/app/lib/hyroxTests";
 import { DEFAULT_VIDEO_RETENTION_DAYS } from "@/app/lib/videoRetention";
 import { applyDekaOverrides, currentDekaTestChallenges, getDekaTestChallenge } from "@/app/lib/dekaTests";
+import { applyWallBallOverrides, currentWallBallChallenges, getWallBallChallenge } from "@/app/lib/hyroxWallBalls";
 import { applyGoalSportOverrides } from "@/app/lib/runningGoals";
 import { isCustomJoinable, isPublished, setChallengeData, withControls } from "@/app/lib/customChallenges";
 import { registeredChallenge, registeredChallenges } from "@/app/lib/challengeRegistry";
@@ -52,6 +53,7 @@ async function loadChallengeData() {
     applyGoalSportOverrides(byKey.goal_sports || {});
     applyCompetitiveOverrides(byKey.strength_competitive || {});
     applyDekaOverrides(byKey.deka_tests || {});
+    applyWallBallOverrides(byKey.hyrox_wall_balls || {});
   }
   // The trainer's account also reads drafts; they're filtered out below (isPublished).
   setChallengeData({ rows: rows || [], controls: controls || [] });
@@ -149,13 +151,14 @@ export function ChallengesProvider({ children }) {
       ...currentCompetitiveStrengthChallenges(),
       ...currentHyroxTestChallenges(),
       ...currentDekaTestChallenges(),
+      ...currentWallBallChallenges(),
     ].map(withControls);
     const seeds = seedChallenges.map(withControls);
     const known = new Set([...seeds, ...current, ...custom].map((c) => c.id));
     const past = Object.keys(participations)
       .filter((id) => !known.has(id))
       .map((id) => {
-        const builtIn = getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id) || getDekaTestChallenge(id);
+        const builtIn = getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id) || getDekaTestChallenge(id) || getWallBallChallenge(id);
         return builtIn ? withControls(builtIn) : registeredChallenge(id);
       })
       .filter(Boolean);
@@ -241,7 +244,9 @@ export function ChallengesProvider({ children }) {
   // per activity per period, runningGoals.js). Without it, joining a second tier comes back with
   // `tierConflict` for the app to ask "Switch to this one instead?".
   // `code`: a join code, for code-only custom challenges (Admin > Challenges).
-  const joinChallenge = async (id, source = null, switchFrom = null, code = null) => {
+  // `extra`: { competitionDivision } for challenges with divisions (HYROX Wall Balls: Open / Pro);
+  // sent again after joining, it switches division (until the first result).
+  const joinChallenge = async (id, source = null, switchFrom = null, code = null, extra = {}) => {
     if (!user) return { ok: false, needsLogin: true };
     const result = await callApi(`/api/challenges/${id}/participation`, {
       method: "POST",
@@ -252,6 +257,7 @@ export function ChallengesProvider({ children }) {
         ...(source ? { source } : {}),
         ...(switchFrom ? { switchFrom } : {}),
         ...(code && code.trim() ? { code: code.trim() } : {}),
+        ...(extra?.competitionDivision ? { competitionDivision: extra.competitionDivision } : {}),
       },
     });
     if (result.ok) {

@@ -14,7 +14,8 @@ import {
   publishAtMs,
 } from "@/app/lib/customChallenges";
 import { currentHyroxTestChallenges } from "@/app/lib/hyroxTests";
-import { cleanDekaSettings, currentDekaTestChallenges } from "@/app/lib/dekaTests";
+import { cleanDekaSettings, currentDekaTestChallenges, mergeDekaSettings } from "@/app/lib/dekaTests";
+import { cleanWallBallSettings, currentWallBallChallenges, mergeWallBallSettings } from "@/app/lib/hyroxWallBalls";
 import { challengeControl, registeredChallenges } from "@/app/lib/challengeRegistry";
 import { challenges as seedChallenges } from "@/app/lib/mockData";
 import {
@@ -47,7 +48,9 @@ export const dynamic = "force-dynamic";
 //   delete     { id }  a custom challenge nobody has joined
 //   templates  { goalSports, competitive, confirmBreaking? }  edit the weekly/monthly templates
 //   codes      { id, count, code?, fields }  create join codes for a code-only challenge
-//   deka       { movementStandard }  the DEKA sit-up tests' movement standard (app/lib/dekaTests.js)
+//   test-settings { key: "deka_tests" | "hyrox_wall_balls", group?, patch }  movement standards,
+//                ball weights and targets (app/lib/dekaTests.js, app/lib/hyroxWallBalls.js)
+//   deka       { movementStandard }  the DEKA sit-up throws' movement standard
 //
 // Before the migration is run, GET still lists the code-made challenges (with `ready: false`) and
 // every POST answers 503 with what to run.
@@ -142,7 +145,7 @@ function autoChallenges(counts) {
   const seen = new Map();
   const add = (c) => c && !c.custom && !seen.has(c.id) && seen.set(c.id, c);
   for (const c of seedChallenges) add(getChallenge(c.id));
-  for (const c of [...currentRunningGoalChallenges(), ...nextRunningGoalChallenges(), ...currentCompetitiveStrengthChallenges(), ...currentHyroxTestChallenges(), ...currentDekaTestChallenges()]) {
+  for (const c of [...currentRunningGoalChallenges(), ...nextRunningGoalChallenges(), ...currentCompetitiveStrengthChallenges(), ...currentHyroxTestChallenges(), ...currentDekaTestChallenges(), ...currentWallBallChallenges()]) {
     add(getChallenge(c.id));
   }
   // Older (or retired-tier) challenges that still have members.
@@ -159,6 +162,12 @@ function templatesPayload(saved) {
       defaults: DEFAULT_COMPETITIVE_TEMPLATES,
       current: COMPETITIVE_STRENGTH_TEMPLATES,
       saved: saved?.strength_competitive || {},
+    },
+    // DEKA (movement standards, Dead Ball weights) and HYROX Wall Balls (division weights and
+    // targets, movement standard): saved with the "test-settings" action.
+    tests: {
+      deka_tests: cleanDekaSettings(saved?.deka_tests || {}),
+      hyrox_wall_balls: cleanWallBallSettings(saved?.hyrox_wall_balls || {}),
     },
   };
 }
@@ -441,18 +450,28 @@ async function saveTemplates(supabase, body) {
   return Response.json({ ok: true });
 }
 
-// The DEKA tests' movement standard. The "deka_tests" key needs
-// 20270103000000_deka_video_retention.sql (before it, the table's check refuses it).
-async function saveDekaSettings(supabase, body) {
-  const data = cleanDekaSettings(body);
+// The DEKA and HYROX Wall Ball tests' settings (movement standards, ball weights, targets). Merged
+// into what's saved, so the challenge page's movement standard editor and Admin > Challenges >
+// Templates never overwrite each other's fields. "deka_tests" needs
+// 20270103000000_deka_video_retention.sql and "hyrox_wall_balls" 20270104000000_wall_balls_dead_ball.sql
+// (before them, the table's check refuses the key).
+const TEST_SETTINGS = {
+  deka_tests: { merge: (current, body) => mergeDekaSettings(current, body.group, body.patch), migration: "20270103000000_deka_video_retention.sql" },
+  hyrox_wall_balls: { merge: (current, body) => mergeWallBallSettings(current, body.patch), migration: "20270104000000_wall_balls_dead_ball.sql" },
+};
+
+async function saveTestSettings(supabase, body) {
+  const kind = TEST_SETTINGS[body.key];
+  if (!kind || !body.patch || typeof body.patch !== "object") return bad("Unknown test settings.");
+  const { data: row, error: readError } = await supabase.from("challenge_templates").select("data").eq("key", body.key).maybeSingle();
+  if (readError) throw readError;
+  const data = kind.merge(row?.data || {}, body);
   const { error } = await supabase
     .from("challenge_templates")
-    .upsert({ key: "deka_tests", data, updated_at: new Date().toISOString() }, { onConflict: "key" });
-  if (error?.code === "23514") {
-    return bad("Run supabase/migrations/20270103000000_deka_video_retention.sql in Supabase first.", { ready: false }, 503);
-  }
+    .upsert({ key: body.key, data, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error?.code === "23514") return bad(`Run supabase/migrations/${kind.migration} in Supabase first.`, { ready: false }, 503);
   if (error) throw error;
-  return Response.json({ ok: true, ...data });
+  return Response.json({ ok: true, data });
 }
 
 async function createCodes(supabase, body) {
@@ -505,8 +524,12 @@ export async function POST(request) {
         break;
       case "codes":
         return await createCodes(supabase, body);
+      case "test-settings":
+        response = await saveTestSettings(supabase, body);
+        break;
+      // The sit-up throws' movement standard (the challenge page's editor before there were others).
       case "deka":
-        response = await saveDekaSettings(supabase, body);
+        response = await saveTestSettings(supabase, { key: "deka_tests", group: "situp-throws", patch: { movementStandard: body.movementStandard } });
         break;
       default:
         return bad("Unknown action.");

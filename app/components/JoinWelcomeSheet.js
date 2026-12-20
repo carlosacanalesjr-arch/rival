@@ -1,6 +1,8 @@
 "use client";
 
+import { divisionNoun } from "@/app/lib/competitionDivisions";
 import { retentionRule } from "@/app/lib/videoRetention";
+import { ATTEMPTS_RULE } from "@/app/lib/challengeAttempts";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useChallenges } from "@/app/lib/ChallengesContext";
@@ -23,7 +25,8 @@ const bonusLine = `${PLACEMENT_BONUS[1]} / ${PLACEMENT_BONUS[2]} / ${PLACEMENT_B
 export function joinRules(challenge, { retentionDays } = {}) {
   const rules = baseJoinRules(challenge);
   // Every challenge with result videos: when they're deleted (app/lib/videoRetention.js).
-  return isCompetitiveStrength(challenge) ? [...rules, retentionRule(retentionDays)] : rules;
+  // Competitive (video) challenges: any number of attempts, best counts (challengeAttempts.js).
+  return isCompetitiveStrength(challenge) ? [...rules, ATTEMPTS_RULE, retentionRule(retentionDays)] : rules;
 }
 
 function baseJoinRules(challenge) {
@@ -40,22 +43,40 @@ function baseJoinRules(challenge) {
   }
   if (challenge.hyroxTest) {
     return [
-      `Submit your ${challenge.lowerIsBetter ? "time" : "meters"} with a photo of the final monitor screen and a ${challenge.videoMinSeconds}–${challenge.videoMaxSeconds} second video showing your one-time code. You can replace it until ${challenge.endDate}.`,
+      `Submit your ${challenge.lowerIsBetter ? "time" : "meters"} with a photo of the final monitor screen and a ${challenge.videoMinSeconds}–${challenge.videoMaxSeconds} second video showing your one-time code.`,
       `Goal: ${challenge.goal.toLowerCase()}. Submitting is finishing, and it earns ${FINISH_POINTS} points.`,
       `Top 3 overall earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
-      "One result per test each month. Take as many different tests as you like.",
+      "Take as many different tests as you like.",
+    ];
+  }
+  if (challenge.wallBallTest) {
+    return [
+      "Pick your division below. Each has its own ball, target and leaderboard; you can switch until your first result.",
+      `Film the ball's weight label, then the full set, then your one-time code (at most ${challenge.videoMaxSeconds} seconds), and submit your rep count.`,
+      `Goal: ${challenge.goal.toLowerCase()}. Submitting your video is finishing, and it earns ${FINISH_POINTS} points.`,
+      `Top 3${challenge.awardsByCompetitionDivision ? " in each division" : " overall"} earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
+    ];
+  }
+  if (challenge.dekaTest && challenge.equipment) {
+    const split = Boolean(challenge.competitionDivisions);
+    return [
+      ...(split ? ["Pick step-overs or jump-overs below. Each has its own leaderboard; you can switch until your first result."] : []),
+      `Read the movement standard, then film ${challenge.equipment.inVideo}, the full set, and your one-time code (at most ${challenge.videoMaxSeconds} seconds), and submit your rep count.`,
+      ...(challenge.dekaTest.movement === "box-overs" && !split ? ["Step-overs and jump-overs both count, and rank together."] : []),
+      `Goal: ${challenge.goal.toLowerCase()}. Submitting your video is finishing, and it earns ${FINISH_POINTS} points.`,
+      `Top 3${split ? " of each style" : " overall"} earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
     ];
   }
   if (challenge.dekaTest) {
     return [
-      `Read the movement standard, then film the full burst (at most ${challenge.videoMaxSeconds} seconds) showing or saying your one-time code, and submit your rep count. You can replace it until ${challenge.endDate}.`,
+      `Read the movement standard, then film the full burst (at most ${challenge.videoMaxSeconds} seconds) showing or saying your one-time code, and submit your rep count.`,
       `Goal: ${challenge.goal.toLowerCase()}. Submitting your video is finishing, and it earns ${FINISH_POINTS} points.`,
       `Top 3 overall earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
     ];
   }
   if (isCompetitiveStrength(challenge)) {
     return [
-      `Film one set and submit your count with the video. You can replace it until ${challenge.endDate}.`,
+      `Film one set and submit your count with the video.`,
       `Goal: ${challenge.goal.toLowerCase()}. Submitting your video is finishing, and it earns ${FINISH_POINTS} points.`,
       `Top 3 earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
     ];
@@ -87,6 +108,9 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
   const [serverConflict, setServerConflict] = useState(null);
   // Code-only custom challenges (Admin > Challenges): the join code, checked by the server.
   const [code, setCode] = useState("");
+  // Challenges with competition divisions (HYROX Wall Balls: Open / Pro): picked here.
+  const divisions = challenge.competitionDivisions || null;
+  const [competitionDivision, setCompetitionDivision] = useState(null);
   const needsCode = Boolean(challenge.custom && challenge.joinRequiresCode);
   const siblingIds = sameSlotChallengeIds(challenge);
   const sibling = challenges.find((c) => siblingIds.includes(c.id) && c.joined);
@@ -113,7 +137,7 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
   const agree = async () => {
     setJoining(true);
     setError(null);
-    const result = await joinChallenge(challenge.id, source, null, code);
+    const result = await joinChallenge(challenge.id, source, null, code, { competitionDivision });
     if (result.needsLogin) return router.push("/login");
     setJoining(false);
     if (!result.ok) {
@@ -191,6 +215,38 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
             ? "You can leave anytime."
             : "You can leave anytime, but points are only kept if you finish the challenge."}
         </p>
+
+        {divisions && (
+          <fieldset className="mt-4" data-testid="division-picker">
+            <legend className="text-xs font-medium text-muted capitalize">Your {divisionNoun(challenge)}</legend>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {divisions.map((d) => {
+                const std = challenge.divisionStandards?.[d.key] || {};
+                const on = competitionDivision === d.key;
+                return (
+                  <label
+                    key={d.key}
+                    className={`cursor-pointer rounded-xl border p-3 text-left ${on ? "border-rival-red bg-rival-red/10" : "border-border-subtle bg-surface-raised"}`}
+                  >
+                    <input type="radio" name="competition-division" value={d.key} checked={on} onChange={() => setCompetitionDivision(d.key)} className="sr-only" />
+                    <span className="block text-sm font-bold text-foreground">{d.label}</span>
+                    {challenge.divisionStandards && (
+                      <>
+                        <span className="mt-1 block text-[11px] text-muted">
+                          Ball {std.weightMen || "TBA"} / {std.weightWomen || "TBA"}
+                        </span>
+                        <span className="block text-[11px] text-muted">
+                          Target {std.targetMen || "TBA"} / {std.targetWomen || "TBA"}
+                        </span>
+                      </>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+            {challenge.divisionStandards && <p className="mt-1 text-[11px] text-muted-3">Men / women.</p>}
+          </fieldset>
+        )}
 
         {needsCode && (
           <div className="mt-4">

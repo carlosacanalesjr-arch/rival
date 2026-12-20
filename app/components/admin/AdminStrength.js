@@ -30,7 +30,10 @@ function ReviewCard({ item, onDecide }) {
     <div className="rounded-xl border border-border-subtle bg-surface p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">
-          {RANK_LABEL[item.rank]} place{DIVISION_AWARDS ? " in division" : " overall"}{item.division?.sex ? ` · ${divisionLabel(item.division.sex)}` : ""}
+          {RANK_LABEL[item.rank]} place
+          {item.perCompetitionDivision ? ` in ${item.competitionDivisionLabel}` : DIVISION_AWARDS ? " in division" : " overall"}
+          {!item.perCompetitionDivision && item.competitionDivisionLabel ? ` · ${item.competitionDivisionLabel}` : ""}
+          {item.division?.sex ? ` · ${divisionLabel(item.division.sex)}` : ""}
         </span>
         <span
           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${

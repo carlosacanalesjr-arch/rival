@@ -71,8 +71,10 @@ import {
 import { registeredChallenge, registeredChallenges, withControls } from "@/app/lib/challengeRegistry";
 import { formatChallengeScore } from "@/app/lib/customChallenges";
 import { DIVISION_AWARDS } from "@/app/lib/leaderboardDivisions";
+import { attemptCount } from "@/app/lib/challengeAttempts";
 import { getHyroxTestChallenge, isHyroxTestId } from "@/app/lib/hyroxTests";
 import { getDekaTestChallenge, isDekaTestId } from "@/app/lib/dekaTests";
+import { getWallBallChallenge, isWallBallId } from "@/app/lib/hyroxWallBalls";
 
 import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POINTS_MODEL } from "@/app/lib/challengePoints";
 
@@ -95,7 +97,7 @@ export const photoPath = (challengeId, userId) =>
 // them (loadChallengeDefinitions in customChallengeStore.js). The admin's pause / end-early
 // controls apply to the code-made ones here (custom ones carry their own).
 export function getChallenge(id) {
-  const builtIn = challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id) || getDekaTestChallenge(id);
+  const builtIn = challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id) || getDekaTestChallenge(id) || getWallBallChallenge(id);
   return builtIn ? withControls(builtIn) : registeredChallenge(id);
 }
 
@@ -223,6 +225,13 @@ export function publicParticipation(p) {
           completedAt: p.completedAt ?? null,
         }
       : {}),
+    // Competitive (video) challenges: how many attempts, and the earlier ones (challengeAttempts.js).
+    ...(p.attempts != null || Array.isArray(p.pastAttempts)
+      ? {
+          attempts: attemptCount(p),
+          pastAttempts: (p.pastAttempts || []).map((a) => ({ score: a.score, submittedAt: a.submittedAt ?? null, outcome: a.outcome })),
+        }
+      : {}),
     // Strength competitive challenges: the submitted video and the admin's review.
     ...(p.videoPath ? { hasVideo: true, videoSeconds: p.videoSeconds ?? null, reviewStatus: p.reviewStatus ?? null } : {}),
     // Video retention (videoRetention.js): when it's due to be deleted (after the notice), or gone.
@@ -234,6 +243,8 @@ export function publicParticipation(p) {
     ...(p.photoProof ? { photoUrl: photoPath(p.challengeId, p.userId) } : {}),
     ...(p.proofCode ? { proofCode: p.proofCode } : {}),
     ...(p.division ? { division: { sex: p.division.sex, ageGroup: p.division.ageGroup ?? null } } : {}),
+    // Open / Pro (HYROX Wall Balls), picked when joining.
+    ...(p.competitionDivision ? { competitionDivision: p.competitionDivision } : {}),
   };
 }
 
@@ -439,6 +450,8 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
         submittedAt: (hasResult ? p.submittedAt : p.joinedAt) || "",
         // Men / Women and age group, for the division views (display only; leaderboardDivisions.js).
         division: { sex: p.division?.sex || null, ageGroup: p.division?.ageGroup || null },
+        // Open / Pro (HYROX Wall Balls): a leaderboard of its own.
+        competitionDivision: p.competitionDivision || null,
         proof: hasResult
           ? p.videoPath
             ? {
@@ -465,12 +478,20 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
   // `rank` is overall. `divisionRank` is the place within Men or Women (display only), and
   // `awardRank` is what placement bonuses and the top-3 review go by: overall, unless
   // DIVISION_AWARDS (leaderboardDivisions.js) is on. Members with no gender set have no division.
+  // Challenges with competition divisions (HYROX Wall Balls: Open / Pro) also rank each one on its
+  // own (`competitionRank`), and pay the top 3 of each when `awardsByCompetitionDivision`.
   const counts = new Map();
+  const compCounts = new Map();
+  const byComp = Boolean(challenge.competitionDivisions);
   return sorted.map((e, i) => {
     const sex = e.division?.sex || null;
     const divisionRank = sex ? (counts.get(sex) || 0) + 1 : null;
     if (sex) counts.set(sex, divisionRank);
-    return { ...e, rank: i + 1, divisionRank, awardRank: DIVISION_AWARDS ? divisionRank : i + 1 };
+    const comp = byComp ? e.competitionDivision || null : null;
+    const competitionRank = comp ? (compCounts.get(comp) || 0) + 1 : null;
+    if (comp) compCounts.set(comp, competitionRank);
+    const awardRank = byComp && challenge.awardsByCompetitionDivision ? competitionRank : DIVISION_AWARDS ? divisionRank : i + 1;
+    return { ...e, rank: i + 1, divisionRank, ...(byComp ? { competitionRank } : {}), awardRank };
   });
 }
 
@@ -559,7 +580,7 @@ export async function finalizeEndedChallenges() {
   const participantKeys = (await redis.hkeys(PARTICIPANTS_KEY)) || [];
   // The same for the monthly competitive Strength challenges.
   const generatedIds = [
-    ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id) || isHyroxTestId(id) || isDekaTestId(id))),
+    ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id) || isHyroxTestId(id) || isDekaTestId(id) || isWallBallId(id))),
   ].filter((id) => !challenges.some((c) => c.id === id));
   const runningGoals = generatedIds.map(getChallenge).filter(Boolean);
   // Training challenges have no leaderboard, so nothing to finalize. Custom challenges come from

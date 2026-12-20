@@ -21,6 +21,8 @@ import { checkUploadedVideo, isOwnVideoPath } from "@/app/lib/server/strengthSto
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 import { isHyroxTest, isValidHyroxScore } from "@/app/lib/hyroxTests";
 import { isDekaTest, isValidDekaScore } from "@/app/lib/dekaTests";
+import { isWallBallTest } from "@/app/lib/hyroxWallBalls";
+import { divisionNoun } from "@/app/lib/competitionDivisions";
 import {
   consumeProofCode,
   describeDuplicates,
@@ -34,6 +36,7 @@ import {
 } from "@/app/lib/server/proofStore";
 import { divisionFor, readProfileDivision } from "@/app/lib/server/divisionStore";
 import { challengeYear } from "@/app/lib/leaderboardDivisions";
+import { addPastAttempt, attemptCount, beatsBest, hasBest } from "@/app/lib/challengeAttempts";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +49,8 @@ const VERIFICATIONS = new Set(["confirmed", "needs_review"]);
 // Submit (or resubmit) a result: a photo, or a video for competitive Strength (HYROX machine tests:
 // both; app/lib/hyroxTests.js). Every one carries the anti-cheating checks (app/lib/challengeProof.js):
 // { proofKind: "display" | "screenshot", proofCode, activityDate, media: fingerprints }. One result per
-// member per challenge; resubmitting (until it ends) replaces it and its photo/video.
+// member per challenge; resubmitting (until it ends) replaces it and its photo/video. Competitive
+// (video) challenges keep the best of any number of attempts instead (app/lib/challengeAttempts.js).
 // Points: under the finish rule, submitting is finishing, so the pending points are paid now
 // (once). Older records: the first submission earns +1, resubmitting never earns again.
 export async function POST(request, { params }) {
@@ -96,7 +100,7 @@ export async function POST(request, { params }) {
       if (!isValidHyroxScore(challenge, score)) {
         return Response.json({ error: challenge.lowerIsBetter ? "Enter your time as m:ss.t" : "Enter your meters" }, { status: 400 });
       }
-    } else if (isDekaTest(challenge)) {
+    } else if (isDekaTest(challenge) || isWallBallTest(challenge)) {
       if (!isValidDekaScore(challenge, score)) {
         return Response.json({ error: `Enter your rep count (${challenge.minScore}–${challenge.maxScore}).` }, { status: 400 });
       }
@@ -157,6 +161,9 @@ export async function POST(request, { params }) {
       if (p.disqualified)
         return Response.json({ error: "Your result for this challenge was removed after review." }, { status: 409 });
       if (!isChallengeOpen(challenge)) return Response.json({ error: "This challenge has ended." }, { status: 409 });
+      if (challenge.competitionDivisions && !p.competitionDivision) {
+        return Response.json({ error: `Pick your ${divisionNoun(challenge)} first.`, needsDivision: true }, { status: 409 });
+      }
       const proof = await verifyProofCode(challenge, caller.userId, checked.proof, body.proofCode);
       if (proof.error) return Response.json({ error: proof.error, codeExpired: proof.codeExpired }, { status: proof.status });
       // The same file, or a near-identical picture, anywhere before: flagged for review below.
@@ -165,10 +172,35 @@ export async function POST(request, { params }) {
         return [];
       });
 
+      // Competitive (video) challenges take any number of attempts; only the best counts
+      // (app/lib/challengeAttempts.js). An attempt that doesn't beat it is recorded, its video is
+      // deleted and the best stays as it was.
+      const attempts = videoMode ? attemptCount(p) + 1 : null;
+      if (videoMode && hasBest(p) && !beatsBest(challenge, score, p.score)) {
+        const kept = {
+          ...p,
+          attempts,
+          pastAttempts: addPastAttempt(p, { score, submittedAt: new Date().toISOString(), outcome: "not_best" }),
+        };
+        await saveParticipant(kept);
+        if (proof.fields.proofCode) await consumeProofCode(challenge.id, caller.userId);
+        duplicates = [];
+        getUserSupabase(request).storage.from(VIDEO_BUCKET).remove([video.videoPath]).catch(() => {});
+        return Response.json({
+          participation: publicParticipation(kept),
+          points: await getPointsTotal(caller.userId),
+          earned: 0,
+          improved: false,
+          best: p.score,
+          attemptScore: score,
+        });
+      }
+
       if (photoRequired && !noProof) {
         await getRedis().hset(RESULT_PHOTOS_KEY, { [participantKey(challenge.id, caller.userId)]: body.photoUrl });
       }
       const previousVideo = video && p.videoPath && p.videoPath !== video.videoPath ? p.videoPath : null;
+      const improvedOn = videoMode && hasBest(p) ? p.score : null;
 
       const finishRule = usesFinishRule(p);
       const firstSubmission = !finishRule && !earnsNoPoints(p) && !p.points?.submit;
@@ -190,6 +222,20 @@ export async function POST(request, { params }) {
         points: finishRule ? p.points : { ...p.points, submit: firstSubmission ? SUBMIT_POINTS : p.points.submit },
         // A new video needs a new review.
         ...(video ? { ...video, reviewStatus: null, reviewedBy: null, reviewedAt: null } : {}),
+        // A new best: the old one is kept as a small record (its video is deleted below), and the
+        // video-retention notice starts over.
+        ...(videoMode
+          ? {
+              attempts,
+              pastAttempts:
+                improvedOn != null
+                  ? addPastAttempt(p, { score: p.score, submittedAt: p.submittedAt || null, outcome: "replaced", replacedAt: new Date().toISOString() })
+                  : p.pastAttempts || [],
+              videoNoticeAt: null,
+              videoDeleteAfter: null,
+              videoExpiredAt: null,
+            }
+          : {}),
       };
       await saveParticipant(updated);
       if (proof.fields.proofCode) await consumeProofCode(challenge.id, caller.userId);
@@ -207,6 +253,7 @@ export async function POST(request, { params }) {
           points: finish.total ?? (await getPointsTotal(caller.userId)),
           earned: Math.max(0, finish.delta),
           finished: finish.delta > 0,
+          ...(videoMode ? { improved: true, previousBest: improvedOn } : {}),
         });
       }
 
@@ -218,6 +265,7 @@ export async function POST(request, { params }) {
         participation: publicParticipation(updated),
         points: total,
         earned: firstSubmission ? SUBMIT_POINTS : 0,
+        ...(videoMode ? { improved: true, previousBest: improvedOn } : {}),
       });
     }),
   );
