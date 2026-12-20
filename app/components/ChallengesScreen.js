@@ -172,9 +172,11 @@ export function ChallengeCard({ challenge, onOpen, preview = false }) {
         <p className="truncate text-subheading text-foreground">{challenge.title}</p>
         <p className="mt-1.5 line-clamp-2 text-body text-muted">{challenge.summary}</p>
         <p className="mt-3 text-meta text-muted-2">
-          {challenge.kind === "running-goal" || challenge.custom
-            ? challenge.dateRange
-            : formatDateRange(challenge.startDate, challenge.endDate)} ·{" "}
+          {challenge.rolling
+            ? "Starts the day you join"
+            : challenge.kind === "running-goal" || challenge.custom
+              ? challenge.dateRange
+              : formatDateRange(challenge.startDate, challenge.endDate)} ·{" "}
           {challenge.participants.toLocaleString()} joined
         </p>
         {isTrainingChallenge(challenge) && (

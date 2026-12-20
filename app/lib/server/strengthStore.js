@@ -41,6 +41,17 @@ import {
   isCompetitiveStrength,
   trainingProgress,
 } from "@/app/lib/strengthChallenges";
+import {
+  BACKFILL_DAYS,
+  FINISH_LINE,
+  KEEP_LOG_DAYS,
+  MAX_LOGS_PER_DAY,
+  TOTAL_DAYS,
+  addDays,
+  centralToday,
+  dayTotalsFrom,
+  isHundredDays,
+} from "@/app/lib/hundredDays";
 
 export class StrengthError extends Error {
   constructor(message, status = 409) {
@@ -51,42 +62,82 @@ export class StrengthError extends Error {
 
 // --- training logs ----------------------------------------------------------------------------
 
-async function settleLogs(challenge, p, logs) {
-  const progress = trainingProgress(challenge, logs);
+async function settleLogs(challenge, p, logs, extra = {}) {
+  const record = { ...p, ...extra };
+  const progress = trainingProgress(challenge, logs, record);
   const newlyCompleted = progress.completed && !p.completedAt;
   const latest = [...logs].sort((a, b) => b.at.localeCompare(a.at))[0] || null;
+  // The 100-day challenge (app/lib/hundredDays.js): milestone badges, each announced once.
+  const hundred = progress.hundred;
+  const announced = new Set(p.milestonesNotified || []);
+  const newMilestones = hundred ? hundred.milestones.filter((m) => m < TOTAL_DAYS && !announced.has(m)) : [];
   const updated = {
-    ...p,
+    ...record,
     logs,
     // Only used to skip the daily "log your first set" reminder; there's no leaderboard.
-    score: logs.length ? progress.score : null,
-    submittedAt: latest?.at ?? null,
+    score: logs.length || hundred ? progress.score : null,
+    submittedAt: latest?.at ?? p.submittedAt ?? null,
     completedAt: progress.completed ? p.completedAt || new Date().toISOString() : null,
+    ...(hundred ? { milestonesNotified: [...new Set([...announced, ...hundred.milestones])].sort((a, b) => a - b) } : {}),
   };
   await saveParticipant(updated);
   if (newlyCompleted) {
     await notify(p.userId, {
-      title: `Challenge complete: ${challenge.title}`,
-      body: "You earned the completion badge. It's on your profile.",
+      title: hundred ? "Day 100. You did it." : `Challenge complete: ${challenge.title}`,
+      body: hundred ? `${FINISH_LINE} Your 100 Days badge is on your profile.` : "You earned the completion badge. It's on your profile.",
       action: { type: "open_challenge", challengeId: challenge.id },
     });
   }
-  return { updated, newlyCompleted };
+  for (const m of newMilestones) {
+    await notify(p.userId, {
+      title: `Day ${m} badge: ${challenge.title}`,
+      body: `${m} days in a row. Keep showing up.`,
+      action: { type: "open_challenge", challengeId: challenge.id },
+    });
+  }
+  return { updated, newlyCompleted, newMilestones };
 }
 
 // `proof`: the anti-cheating fields kept on the log (app/lib/challengeProof.js). `division`: the
-// member's leaderboard division right now, saved on the record when given.
-export async function addTrainingLog(challenge, userId, { id, value, date, photoUrl, proof = {}, division }) {
+// member's leaderboard division right now, saved on the record when given. `videoPath` /
+// `videoSeconds`: an optional video (the 100-day challenge). `removeVideos(paths)`: deletes
+// videos of logs folded away (the 100-day challenge keeps KEEP_LOG_DAYS days of logs).
+export async function addTrainingLog(challenge, userId, { id, value, date, photoUrl, videoPath, videoSeconds, proof = {}, division }, { removeVideos } = {}) {
   const found = await getParticipant(challenge.id, userId);
   const p = found && division !== undefined ? { ...found, division } : found;
   if (!p) throw new StrengthError("Join this challenge first");
   if (p.disqualified) throw new StrengthError("Your result for this challenge was removed after review.");
-  const logs = Array.isArray(p.logs) ? p.logs : [];
-  if (logs.length >= MAX_LOGS_PER_CHALLENGE) throw new StrengthError("You've logged the most this challenge allows.");
+  let logs = Array.isArray(p.logs) ? p.logs : [];
+  let extra = {};
+  if (isHundredDays(challenge)) {
+    if (!p.rollingStart) throw new StrengthError("Join this challenge first");
+    if (date < p.rollingStart) throw new StrengthError("That's before your 100 days started.", 400);
+    if (logs.filter((l) => l.date === date).length >= MAX_LOGS_PER_DAY) throw new StrengthError("That's the most sets you can log in one day.");
+    // Days older than KEEP_LOG_DAYS become totals; their photos and videos are deleted.
+    const cutoff = addDays(centralToday(), -KEEP_LOG_DAYS);
+    const old = logs.filter((l) => l.date < cutoff);
+    if (old.length) {
+      logs = logs.filter((l) => l.date >= cutoff);
+      extra = { dayTotals: dayTotalsFrom(old, p.dayTotals || {}) };
+      await getRedis().hdel(RESULT_PHOTOS_KEY, ...old.map((l) => runPhotoKey(challenge.id, userId, l.id)));
+      const videos = old.map((l) => l.videoPath).filter(Boolean);
+      if (videos.length && removeVideos) await removeVideos(videos).catch((err) => console.error("Couldn't delete old log videos", err));
+    }
+  } else if (logs.length >= MAX_LOGS_PER_CHALLENGE) {
+    throw new StrengthError("You've logged the most this challenge allows.");
+  }
 
-  const log = { id: id || randomUUID().slice(0, 8), value, date, ...proof, at: new Date().toISOString() };
+  const log = {
+    id: id || randomUUID().slice(0, 8),
+    value,
+    date,
+    ...(photoUrl ? { hasPhoto: true } : {}),
+    ...(videoPath ? { videoPath, videoSeconds: videoSeconds ?? null } : {}),
+    ...proof,
+    at: new Date().toISOString(),
+  };
   if (photoUrl) await getRedis().hset(RESULT_PHOTOS_KEY, { [runPhotoKey(challenge.id, userId, log.id)]: photoUrl });
-  return settleLogs(challenge, p, [...logs, log]);
+  return settleLogs(challenge, p, [...logs, log], extra);
 }
 
 export async function deleteTrainingLog(challenge, userId, logId) {
@@ -95,6 +146,10 @@ export async function deleteTrainingLog(challenge, userId, logId) {
   const logs = Array.isArray(p.logs) ? p.logs : [];
   const deleted = logs.find((l) => l.id === logId);
   if (!deleted) throw new StrengthError("Log not found.", 404);
+  // The 100-day challenge: only sets from the days that can still be logged (today, yesterday).
+  if (isHundredDays(challenge) && deleted.date < addDays(centralToday(), -BACKFILL_DAYS)) {
+    throw new StrengthError("Sets from earlier days can't be changed.");
+  }
   await getRedis().hdel(RESULT_PHOTOS_KEY, runPhotoKey(challenge.id, userId, logId));
   return { ...(await settleLogs(challenge, p, logs.filter((l) => l.id !== logId))), log: deleted };
 }

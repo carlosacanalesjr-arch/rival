@@ -18,6 +18,7 @@ import { formatChallengeScore } from "@/app/lib/customChallenges";
 //   Upcoming Challenges  challenges that haven't started yet and can be joined now.
 
 function whenLabel(c) {
+  if (c.rolling) return c.joined && c.trainingProgress?.hundred ? `Day ${c.trainingProgress.hundred.day} of 100` : "Starts the day you join";
   if (c.kind === "running-goal") return `${c.dateRange} · ${c.upcoming ? `Starts ${c.startLabel}` : endsInLabel(c)}`;
   return c.upcoming ? `Starts ${c.startLabel}` : endsInLabel(c);
 }

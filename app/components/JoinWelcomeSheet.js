@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_PASSES, PASS_EVERY_DAYS, VERSIONS as HUNDRED_DAYS_VERSIONS } from "@/app/lib/hundredDays";
 import { divisionNoun } from "@/app/lib/competitionDivisions";
 import { retentionRule } from "@/app/lib/videoRetention";
 import { ATTEMPTS_RULE } from "@/app/lib/challengeAttempts";
@@ -81,6 +82,14 @@ function baseJoinRules(challenge) {
       `Top 3 earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
     ];
   }
+  if (challenge.hundredDays) {
+    return [
+      "Your 100 days start today. Log your sets through the day; they add up toward your daily goal.",
+      `Earn a rest pass for every ${PASS_EVERY_DAYS} days you complete (up to ${MAX_PASSES}). A missed day uses one automatically; with none left, your streak goes back to Day 1.`,
+      "Photo or video proof is optional.",
+      "Personal challenge: badges at Day 7, 30, 50 and 100, no points or ranking.",
+    ];
+  }
   if (isTrainingChallenge(challenge)) {
     return [
       "Log your number with a photo each time you do it.",
@@ -111,6 +120,8 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
   // Challenges with competition divisions (HYROX Wall Balls: Open / Pro): picked here.
   const divisions = challenge.competitionDivisions || null;
   const [competitionDivision, setCompetitionDivision] = useState(null);
+  // The 100-day challenge (app/lib/hundredDays.js): Standard, Scaled or Half, picked here.
+  const [version, setVersion] = useState(null);
   const needsCode = Boolean(challenge.custom && challenge.joinRequiresCode);
   const siblingIds = sameSlotChallengeIds(challenge);
   const sibling = challenges.find((c) => siblingIds.includes(c.id) && c.joined);
@@ -137,7 +148,7 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
   const agree = async () => {
     setJoining(true);
     setError(null);
-    const result = await joinChallenge(challenge.id, source, null, code, { competitionDivision });
+    const result = await joinChallenge(challenge.id, source, null, code, { competitionDivision, version });
     if (result.needsLogin) return router.push("/login");
     setJoining(false);
     if (!result.ok) {
@@ -246,6 +257,33 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
             </div>
             {challenge.divisionStandards && <p className="mt-1 text-[11px] text-muted-3">Men / women.</p>}
           </fieldset>
+        )}
+
+        {challenge.hundredDays && (
+          <>
+            <fieldset className="mt-4" data-testid="version-picker">
+              <legend className="text-xs font-medium text-muted">Your version</legend>
+              <div className="mt-2 space-y-2">
+                {HUNDRED_DAYS_VERSIONS.map((v) => {
+                  const on = version === v.key;
+                  return (
+                    <label
+                      key={v.key}
+                      className={`flex cursor-pointer items-center justify-between rounded-xl border p-3 ${on ? "border-rival-red bg-rival-red/10" : "border-border-subtle bg-surface-raised"}`}
+                    >
+                      <input type="radio" name="hundred-days-version" value={v.key} checked={on} onChange={() => setVersion(v.key)} className="sr-only" />
+                      <span className="text-sm font-bold text-foreground">{v.label}</span>
+                      <span className="text-[11px] text-muted">{v.detail}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <p className="mt-3 flex gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-meta text-amber-300" data-testid="safety-tip">
+              <span aria-hidden>⚠️</span>
+              <span>{challenge.safetyTip}</span>
+            </p>
+          </>
         )}
 
         {needsCode && (

@@ -21,6 +21,7 @@ import { DISPUTE_WINDOW_HOURS } from "@/app/lib/challengeDisputes";
 import PhotoLightbox from "@/app/components/PhotoLightbox";
 import { ChallengeStartLine, CompletionBanner } from "@/app/components/KairosChallengeLines";
 import TrainingChallengeDetail from "@/app/components/strength/TrainingChallengeDetail";
+import HundredDaysDetail from "@/app/components/strength/HundredDaysDetail";
 import CompetitiveSubmitModal, { VideoLightbox, VideoRules } from "@/app/components/strength/CompetitiveSubmitModal";
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import HyroxSubmitModal from "@/app/components/strength/HyroxSubmitModal";
@@ -1025,6 +1026,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
   }
 
   // Strength training challenges: personal, logged progress, no points or leaderboard.
+  if (challenge.hundredDays) return <HundredDaysDetail challenge={challenge} openLog={openSubmit} preview={Boolean(preview)} />;
   if (isTrainingChallenge(challenge)) return <TrainingChallengeDetail challenge={challenge} openLog={openSubmit} preview={Boolean(preview)} />;
 
   // Strength competitive challenges: video results, top 3 reviewed before placement points.

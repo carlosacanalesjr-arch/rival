@@ -171,7 +171,7 @@ export function ChallengesProvider({ children }) {
       const mine = participations[c.id] || null;
       const runningGoal = c.kind === "running-goal";
       // Strength training challenges: progress toward their target, from the member's logs.
-      const training = isTrainingChallenge(c) ? trainingProgress(c, mine?.logs || []) : null;
+      const training = isTrainingChallenge(c) ? trainingProgress(c, mine?.logs || [], mine) : null;
       return {
         ...c,
         // `leaderboard` here is only the seeded rows (used by athlete profiles); the live,
@@ -191,7 +191,11 @@ export function ChallengesProvider({ children }) {
           : c.progress,
         // Running goals: reached the goal (the completion badge).
         // Strength training challenges: reached the target (the completion badge).
-        completed: runningGoal || training ? Boolean(mine?.completedAt) && !mine?.disqualified : undefined,
+        // The 100-day challenge: from today's progress (a rest pass can finish it overnight).
+        completed:
+          runningGoal || training
+            ? (Boolean(mine?.completedAt) || Boolean(training?.hundred?.completed)) && !mine?.disqualified
+            : undefined,
         trainingProgress: training,
         participants: c.participants + (serverState.counts[c.id] || 0),
         ended: isChallengeEnded(c),
@@ -258,6 +262,7 @@ export function ChallengesProvider({ children }) {
         ...(switchFrom ? { switchFrom } : {}),
         ...(code && code.trim() ? { code: code.trim() } : {}),
         ...(extra?.competitionDivision ? { competitionDivision: extra.competitionDivision } : {}),
+        ...(extra?.version ? { version: extra.version } : {}),
       },
     });
     if (result.ok) {
@@ -327,6 +332,13 @@ export function ChallengesProvider({ children }) {
     return result;
   };
 
+  // The 100-day challenge's community wall (app/lib/hundredDays.js): show yourself on it, or not.
+  const setWallOptIn = async (id, optIn) => {
+    const result = await callApi(`/api/challenges/${id}/wall`, { method: "POST", body: { optIn } });
+    if (result.ok) applyParticipation(id, result.participation);
+    return result;
+  };
+
   const markNotificationsRead = () =>
     setServerState((prev) => (prev.me ? { ...prev, me: { ...prev.me, unread: 0 } } : prev));
 
@@ -351,6 +363,7 @@ export function ChallengesProvider({ children }) {
         deleteRun,
         logTraining,
         deleteTrainingLog,
+        setWallOptIn,
         refresh,
         reloadChallengeDefinitions,
         markNotificationsRead,
