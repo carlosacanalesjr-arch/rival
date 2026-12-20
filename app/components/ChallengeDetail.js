@@ -26,7 +26,7 @@ import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthCh
 import HyroxSubmitModal from "@/app/components/strength/HyroxSubmitModal";
 import MovementStandard from "@/app/components/strength/MovementStandard";
 import EquipmentStandard, { hasEquipmentStandard } from "@/app/components/strength/EquipmentStandard";
-import { wallBallDivisionLabel } from "@/app/lib/hyroxWallBalls";
+import { competitionDivisionLabel, divisionNoun } from "@/app/lib/competitionDivisions";
 import DownloadVideoButton from "@/app/components/strength/DownloadVideoButton";
 import { isDekaTest } from "@/app/lib/dekaTests";
 import { ATTEMPTS_RULE } from "@/app/lib/challengeAttempts";
@@ -138,7 +138,7 @@ function PointsGuide({ challenge, runningGoal, competitive }) {
       points: FINISH_POINTS,
     },
     ...(places ? [1, 2, 3] : []).map((place) => ({
-      label: `${["1st", "2nd", "3rd"][place - 1]} place${challenge.awardsByCompetitionDivision ? " in your division" : DIVISION_AWARDS ? " (in your division)" : " overall"}`,
+      label: `${["1st", "2nd", "3rd"][place - 1]} place${challenge.awardsByCompetitionDivision ? ` in your ${divisionNoun(challenge)}` : DIVISION_AWARDS ? " (in your division)" : " overall"}`,
       points: PLACEMENT_BONUS[place],
       place,
     })),
@@ -903,7 +903,8 @@ function RunSavedSheet({ challenge, saved, onClose }) {
   );
 }
 
-// HYROX Wall Balls: the member's division (Open / Pro), switchable until their first result.
+// Competition divisions (HYROX Wall Balls: Open / Pro; split DEKA Box Overs: Step / Jump): the
+// member's own, switchable until their first result.
 function CompetitionDivisionLine({ challenge, canChange, onError }) {
   const { joinChallenge } = useChallenges();
   const [busy, setBusy] = useState(false);
@@ -917,13 +918,13 @@ function CompetitionDivisionLine({ challenge, canChange, onError }) {
   };
   return (
     <div className="mt-1 flex items-center gap-2 text-meta text-muted-2" data-testid="my-competition-division">
-      <span>Division:</span>
+      <span className="capitalize">{divisionNoun(challenge)}:</span>
       {canChange ? (
         <select
           value={current || ""}
           disabled={busy}
           onChange={(e) => change(e.target.value)}
-          aria-label="Your division"
+          aria-label={`Your ${divisionNoun(challenge)}`}
           className="rounded-lg border border-border-subtle bg-surface px-2 py-1 text-meta font-semibold text-foreground"
         >
           {!current && <option value="">Pick one</option>}
@@ -934,7 +935,7 @@ function CompetitionDivisionLine({ challenge, canChange, onError }) {
           ))}
         </select>
       ) : (
-        <span className="font-semibold text-foreground">{wallBallDivisionLabel(current) || "—"}</span>
+        <span className="font-semibold text-foreground">{competitionDivisionLabel(challenge, current) || "—"}</span>
       )}
     </div>
   );
@@ -944,7 +945,7 @@ function CompetitionDivisionLine({ challenge, canChange, onError }) {
 // Balls, app/lib/hyroxWallBalls.js), per Men / Women (DIVISION_AWARDS), or overall.
 function topThreeScope(challenge, long = false) {
   if (challenge?.competitionDivisions && challenge.awardsByCompetitionDivision) {
-    return ` in each division (${challenge.competitionDivisions.map((d) => d.label).join(" and ")})`;
+    return ` in each ${divisionNoun(challenge)} (${challenge.competitionDivisions.map((d) => d.label).join(" and ")})`;
   }
   if (DIVISION_AWARDS) return long ? " in each division (Men and Women)" : " in each division";
   return " overall";
@@ -1304,12 +1305,12 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                     ]
                 : challenge.weightLabelInVideo
                   ? [
-                      challenge.competitionDivisions
+                      challenge.divisionStandards
                         ? "Check your division's ball and target, and read the movement standard below."
-                        : "Check the ball weight and read the movement standard below.",
+                        : `Check the ${challenge.equipment ? `${challenge.equipment.item} ${challenge.equipment.measure}` : "ball weight"} and read the movement standard below.`,
                       "Tap Submit Results to get your one-time code (valid 30 minutes).",
-                      "Start filming on the ball's weight label, so it's readable.",
-                      `Do the full set with a ${challenge.seconds === 60 ? "1-minute" : `${challenge.seconds}-second`} timer, your whole body and the ball in frame${challenge.competitionDivisions ? " and the target" : ""}.`,
+                      `Start filming on ${challenge.equipment?.inVideo || "the ball's weight label"}, so it's readable.`,
+                      `Do the full set with a ${challenge.seconds === 60 ? "1-minute" : `${challenge.seconds}-second`} timer, your whole body and the ${challenge.equipment?.item || "ball"} in frame${challenge.divisionStandards ? " and the target" : ""}.`,
                       `End by showing or saying your code (at most ${challenge.videoMaxSeconds} seconds in all), then enter your rep count and attach the video.`,
                     ]
                 : isDekaTest(challenge)
@@ -1418,7 +1419,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
             competitive && (
               <>
                 {hasEquipmentStandard(challenge) && (
-                  <DetailSection title={challenge.competitionDivisions ? "Division Standards" : "Equipment"}>
+                  <DetailSection title={challenge.divisionStandards ? "Division Standards" : "Equipment"}>
                     <EquipmentStandard challenge={challenge} division={challenge.myResult?.competitionDivision} />
                   </DetailSection>
                 )}
@@ -1480,7 +1481,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
             {(
               <div className="mx-4 mt-4 space-y-2">
                 {compDivisions && (
-                  <div className="flex gap-1 rounded-full bg-surface-raised p-1" role="tablist" aria-label="Division">
+                  <div className="flex gap-1 rounded-full bg-surface-raised p-1" role="tablist" aria-label={divisionNoun(challenge) === "division" ? "Division" : "Style"}>
                     {compDivisions.map((d) => (
                       <button
                         key={d.key}
@@ -1719,7 +1720,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
             {challenge.myResult?.placement
               ? ` · You placed #${challenge.myResult.placement}${
                   challenge.awardsByCompetitionDivision && challenge.myResult.competitionDivision
-                    ? ` (${wallBallDivisionLabel(challenge.myResult.competitionDivision)})`
+                    ? ` (${competitionDivisionLabel(challenge, challenge.myResult.competitionDivision)})`
                     : DIVISION_AWARDS && challenge.myResult.division
                       ? ` (${divisionLabel(challenge.myResult.division.sex)})`
                       : ""

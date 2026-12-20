@@ -1,5 +1,6 @@
 "use client";
 
+import { divisionNoun } from "@/app/lib/competitionDivisions";
 import { retentionRule } from "@/app/lib/videoRetention";
 import { ATTEMPTS_RULE } from "@/app/lib/challengeAttempts";
 import { useState } from "react";
@@ -56,11 +57,14 @@ function baseJoinRules(challenge) {
       `Top 3${challenge.awardsByCompetitionDivision ? " in each division" : " overall"} earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
     ];
   }
-  if (challenge.dekaTest?.movement === "dead-ball") {
+  if (challenge.dekaTest && challenge.equipment) {
+    const split = Boolean(challenge.competitionDivisions);
     return [
-      `Read the movement standard, then film the ball's weight label, the full set, and your one-time code (at most ${challenge.videoMaxSeconds} seconds), and submit your rep count.`,
+      ...(split ? ["Pick step-overs or jump-overs below. Each has its own leaderboard; you can switch until your first result."] : []),
+      `Read the movement standard, then film ${challenge.equipment.inVideo}, the full set, and your one-time code (at most ${challenge.videoMaxSeconds} seconds), and submit your rep count.`,
+      ...(challenge.dekaTest.movement === "box-overs" && !split ? ["Step-overs and jump-overs both count, and rank together."] : []),
       `Goal: ${challenge.goal.toLowerCase()}. Submitting your video is finishing, and it earns ${FINISH_POINTS} points.`,
-      `Top 3 overall earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
+      `Top 3${split ? " of each style" : " overall"} earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
     ];
   }
   if (challenge.dekaTest) {
@@ -214,7 +218,7 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
 
         {divisions && (
           <fieldset className="mt-4" data-testid="division-picker">
-            <legend className="text-xs font-medium text-muted">Your division</legend>
+            <legend className="text-xs font-medium text-muted capitalize">Your {divisionNoun(challenge)}</legend>
             <div className="mt-2 grid grid-cols-2 gap-2">
               {divisions.map((d) => {
                 const std = challenge.divisionStandards?.[d.key] || {};
@@ -226,17 +230,21 @@ export default function JoinWelcomeSheet({ challenge, source = null, onClose, on
                   >
                     <input type="radio" name="competition-division" value={d.key} checked={on} onChange={() => setCompetitionDivision(d.key)} className="sr-only" />
                     <span className="block text-sm font-bold text-foreground">{d.label}</span>
-                    <span className="mt-1 block text-[11px] text-muted">
-                      Ball {std.weightMen || "TBA"} / {std.weightWomen || "TBA"}
-                    </span>
-                    <span className="block text-[11px] text-muted">
-                      Target {std.targetMen || "TBA"} / {std.targetWomen || "TBA"}
-                    </span>
+                    {challenge.divisionStandards && (
+                      <>
+                        <span className="mt-1 block text-[11px] text-muted">
+                          Ball {std.weightMen || "TBA"} / {std.weightWomen || "TBA"}
+                        </span>
+                        <span className="block text-[11px] text-muted">
+                          Target {std.targetMen || "TBA"} / {std.targetWomen || "TBA"}
+                        </span>
+                      </>
+                    )}
                   </label>
                 );
               })}
             </div>
-            <p className="mt-1 text-[11px] text-muted-3">Men / women.</p>
+            {challenge.divisionStandards && <p className="mt-1 text-[11px] text-muted-3">Men / women.</p>}
           </fieldset>
         )}
 

@@ -22,6 +22,7 @@ import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore"
 import { isHyroxTest, isValidHyroxScore } from "@/app/lib/hyroxTests";
 import { isDekaTest, isValidDekaScore } from "@/app/lib/dekaTests";
 import { isWallBallTest } from "@/app/lib/hyroxWallBalls";
+import { divisionNoun } from "@/app/lib/competitionDivisions";
 import {
   consumeProofCode,
   describeDuplicates,
@@ -161,7 +162,7 @@ export async function POST(request, { params }) {
         return Response.json({ error: "Your result for this challenge was removed after review." }, { status: 409 });
       if (!isChallengeOpen(challenge)) return Response.json({ error: "This challenge has ended." }, { status: 409 });
       if (challenge.competitionDivisions && !p.competitionDivision) {
-        return Response.json({ error: "Pick your division first.", needsDivision: true }, { status: 409 });
+        return Response.json({ error: `Pick your ${divisionNoun(challenge)} first.`, needsDivision: true }, { status: 409 });
       }
       const proof = await verifyProofCode(challenge, caller.userId, checked.proof, body.proofCode);
       if (proof.error) return Response.json({ error: proof.error, codeExpired: proof.codeExpired }, { status: proof.status });

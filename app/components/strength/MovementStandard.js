@@ -6,7 +6,14 @@ import { authFetch } from "@/app/lib/authFetch";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { MOVEMENT_STANDARD_MAX } from "@/app/lib/dekaTests";
 
-const GROUP_NAMES = { "situp-throws": "DEKA sit-up throws", "dead-ball": "Dead Ball Over the Shoulder", "wall-balls": "Wall Balls" };
+const GROUP_NAMES = {
+  "situp-throws": "DEKA sit-up throws",
+  "dead-ball": "Dead Ball Over the Shoulder",
+  "box-overs": "Box Step/Jump Overs",
+  "ram-lunges": "RAM Alternating Reverse Lunges",
+  "ram-burpees": "RAM Burpees",
+  "wall-balls": "Wall Balls",
+};
 
 // A test's movement standard (DEKA tests, app/lib/dekaTests.js; HYROX Wall Balls,
 // app/lib/hyroxWallBalls.js): written by the admin right here on the challenge page (or in Admin >

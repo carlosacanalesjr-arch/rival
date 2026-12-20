@@ -2,7 +2,7 @@
 
 // The equipment a test needs, as the admin entered it (Admin > Challenges > Templates):
 // HYROX Wall Balls' ball weight and target height per division (app/lib/hyroxWallBalls.js), or
-// the ball weight of a weighted DEKA test (app/lib/dekaTests.js). `division`: the member's own
+// the ball / RAM weight or box height of a DEKA test (app/lib/dekaTests.js). `division`: the member's own
 // (Open / Pro), highlighted.
 const pending = "Coming soon";
 const pair = (men, women) => `${men || pending} men · ${women || pending} women`;
@@ -28,14 +28,14 @@ export default function EquipmentStandard({ challenge, division = null }) {
       </ul>
     );
   }
-  if (challenge.ballWeights) {
+  if (challenge.equipment) {
     return (
       <p data-testid="equipment-standard">
-        Ball weight: {pair(challenge.ballWeights.men, challenge.ballWeights.women)}
+        {challenge.equipment.label}: {pair(challenge.equipment.men, challenge.equipment.women)}
       </p>
     );
   }
   return null;
 }
 
-export const hasEquipmentStandard = (challenge) => Boolean(challenge?.divisionStandards || challenge?.ballWeights);
+export const hasEquipmentStandard = (challenge) => Boolean(challenge?.divisionStandards || challenge?.equipment);

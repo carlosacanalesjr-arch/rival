@@ -21,6 +21,7 @@ import { MAX_VIDEO_SECONDS, trainingProgress, TRAINING_KIND } from "@/app/lib/st
 import { uploadChallengeImage } from "@/app/lib/challengeImages";
 import ImageCropper from "@/app/components/shop/ImageCropper";
 import ChallengeDetail from "@/app/components/ChallengeDetail";
+import { DEKA_MOVEMENTS, equipmentFields } from "@/app/lib/dekaTests";
 import { ChallengeCard } from "@/app/components/ChallengesScreen";
 
 // Admin > Challenges (/admin/challenges): build custom challenges, manage every challenge (custom
@@ -913,9 +914,10 @@ function Templates({ templates, onSaved }) {
   );
 }
 
-// HYROX Wall Balls (division ball weights and targets) and DEKA (movement standards, Dead Ball
-// weights): saved straight away with the "test-settings" action, merged into what's saved, so the
+// HYROX Wall Balls (division ball weights and targets) and DEKA (movement standards, Dead Ball, Box and RAM
+// equipment): saved straight away with the "test-settings" action, merged into what's saved, so the
 // challenge pages' movement standard editors and this form never overwrite each other.
+const DEKA_EQUIPMENT_MOVEMENTS = Object.entries(DEKA_MOVEMENTS).filter(([, m]) => m.equipment);
 const WALL_BALL_DIVS = [
   ["open", "Open"],
   ["pro", "Pro"],
@@ -929,7 +931,8 @@ const DIV_FIELDS = [
 
 function TestSettings({ tests, onSaved }) {
   const [wall, setWall] = useState(() => tests?.hyrox_wall_balls || { movementStandard: "", divisions: {} });
-  const [dead, setDead] = useState(() => tests?.deka_tests?.movements?.["dead-ball"] || { movementStandard: "", weightMen: "", weightWomen: "" });
+  // DEKA movements with equipment (Dead Ball, Box, RAM): app/lib/dekaTests.js.
+  const [deka, setDeka] = useState(() => tests?.deka_tests?.movements || {});
   const [busy, setBusy] = useState(null);
   const [message, setMessage] = useState(null);
 
@@ -939,7 +942,7 @@ function TestSettings({ tests, onSaved }) {
     const body =
       which === "wall"
         ? { action: "test-settings", key: "hyrox_wall_balls", patch: wall }
-        : { action: "test-settings", key: "deka_tests", group: "dead-ball", patch: dead };
+        : { action: "test-settings", key: "deka_tests", group: which, patch: deka[which] || {} };
     const result = await api(body);
     setBusy(null);
     if (!result.ok) return setMessage({ which, error: result.data.error || "Couldn't save." });
@@ -992,33 +995,50 @@ function TestSettings({ tests, onSaved }) {
         </button>
       </section>
 
-      <section className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3">
-        <p className="text-sm font-bold text-foreground">DEKA · Dead Ball Over the Shoulder (30 seconds, 1 minute)</p>
-        <div className="grid grid-cols-2 gap-2">
-          <label>
-            <span className="text-[11px] text-muted-2">Ball (men)</span>
-            <input className={inputCls} maxLength={40} placeholder="e.g. 40 kg" aria-label="Dead Ball weight men" value={dead.weightMen || ""} onChange={(e) => setDead((d) => ({ ...d, weightMen: e.target.value }))} />
-          </label>
-          <label>
-            <span className="text-[11px] text-muted-2">Ball (women)</span>
-            <input className={inputCls} maxLength={40} placeholder="e.g. 20 kg" aria-label="Dead Ball weight women" value={dead.weightWomen || ""} onChange={(e) => setDead((d) => ({ ...d, weightWomen: e.target.value }))} />
-          </label>
-        </div>
-        <label className="block">
-          <span className="text-[11px] text-muted-2">Movement standard</span>
-          <textarea
-            className={`${inputCls} min-h-20`}
-            maxLength={2000}
-            aria-label="Dead Ball movement standard"
-            value={dead.movementStandard || ""}
-            onChange={(e) => setDead((d) => ({ ...d, movementStandard: e.target.value }))}
-          />
-        </label>
-        {note("dead")}
-        <button type="button" onClick={() => save("dead")} disabled={busy === "dead"} className="btn btn-primary w-full">
-          {busy === "dead" ? "Saving…" : "Save Dead Ball"}
-        </button>
-      </section>
+      {DEKA_EQUIPMENT_MOVEMENTS.map(([movement, m]) => {
+        const values = deka[movement] || {};
+        const set = (field, value) => setDeka((d) => ({ ...d, [movement]: { ...(d[movement] || {}), [field]: value } }));
+        const [menField, womenField] = equipmentFields(movement);
+        return (
+          <section key={movement} className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3" data-testid={`deka-settings-${movement}`}>
+            <p className="text-sm font-bold text-foreground">DEKA · {m.name} (30 seconds, 1 minute)</p>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                [menField, "men", m.equipment.example[0]],
+                [womenField, "women", m.equipment.example[1]],
+              ].map(([field, who, example]) => (
+                <label key={field}>
+                  <span className="text-[11px] text-muted-2">
+                    {m.equipment.label} ({who})
+                  </span>
+                  <input
+                    className={inputCls}
+                    maxLength={40}
+                    placeholder={`e.g. ${example}`}
+                    aria-label={`${m.name} ${m.equipment.label.toLowerCase()} ${who}`}
+                    value={values[field] || ""}
+                    onChange={(e) => set(field, e.target.value)}
+                  />
+                </label>
+              ))}
+            </div>
+            <label className="block">
+              <span className="text-[11px] text-muted-2">Movement standard</span>
+              <textarea
+                className={`${inputCls} min-h-20`}
+                maxLength={2000}
+                aria-label={`${m.name} movement standard`}
+                value={values.movementStandard || ""}
+                onChange={(e) => set("movementStandard", e.target.value)}
+              />
+            </label>
+            {note(movement)}
+            <button type="button" onClick={() => save(movement)} disabled={busy === movement} className="btn btn-primary w-full">
+              {busy === movement ? "Saving…" : `Save ${m.name}`}
+            </button>
+          </section>
+        );
+      })}
     </div>
   );
 }

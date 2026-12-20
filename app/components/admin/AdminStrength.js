@@ -7,7 +7,6 @@ import { resetStrengthPlan, saveStrengthPlan, useAllStrengthPlans, useStrengthRe
 import { isChallengeCategoryLaunched } from "@/app/lib/challengeCategories";
 import { formatTenths } from "@/app/lib/hyroxTests";
 import { DIVISION_AWARDS, ageGroupLabel, divisionLabel } from "@/app/lib/leaderboardDivisions";
-import { wallBallDivisionLabel } from "@/app/lib/hyroxWallBalls";
 
 // /admin/strength: the review queue for competitive Strength challenges (top 3 per challenge,
 // approve before placement points are paid) and the plan editor for training challenges.
@@ -32,8 +31,8 @@ function ReviewCard({ item, onDecide }) {
       <div className="flex items-center justify-between gap-2">
         <span className="rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">
           {RANK_LABEL[item.rank]} place
-          {item.perCompetitionDivision ? ` in ${wallBallDivisionLabel(item.competitionDivision)}` : DIVISION_AWARDS ? " in division" : " overall"}
-          {!item.perCompetitionDivision && item.competitionDivision ? ` · ${wallBallDivisionLabel(item.competitionDivision)}` : ""}
+          {item.perCompetitionDivision ? ` in ${item.competitionDivisionLabel}` : DIVISION_AWARDS ? " in division" : " overall"}
+          {!item.perCompetitionDivision && item.competitionDivisionLabel ? ` · ${item.competitionDivisionLabel}` : ""}
           {item.division?.sex ? ` · ${divisionLabel(item.division.sex)}` : ""}
         </span>
         <span

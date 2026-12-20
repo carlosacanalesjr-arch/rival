@@ -173,7 +173,7 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
 
         {hasEquipmentStandard(challenge) && (
           <div className="rounded-xl border border-border-subtle bg-background p-3 text-meta text-muted">
-            <p className="mb-2 text-label uppercase text-muted-2">{challenge.competitionDivisions ? "Your division's standard" : "Equipment"}</p>
+            <p className="mb-2 text-label uppercase text-muted-2">{challenge.divisionStandards ? "Your division's standard" : "Equipment"}</p>
             <EquipmentStandard challenge={challenge} division={challenge.myResult?.competitionDivision} />
           </div>
         )}

@@ -1,4 +1,5 @@
-// DEKA tests (Med Ball Sit-Up Throws, Dead Ball Over the Shoulder), all in one place. No "use client": the server (which enforces the rules) and
+// DEKA tests (Med Ball Sit-Up Throws, Dead Ball Over the Shoulder, Box Step/Jump Overs, RAM
+// Alternating Reverse Lunges, RAM Burpees), all in one place. No "use client": the server (which enforces the rules) and
 // the app share it. They sit in the DEKA category, so they stay behind its launch switch in
 // app/lib/challengeCategories.js (trainers/admins can open them before launch).
 //
@@ -17,8 +18,9 @@
 //     Templates), saved in the database (challenge_templates, key "deka_tests";
 //     supabase/migrations/20270103000000_deka_video_retention.sql) and shown to members before
 //     they record. One per movement.
-//   - weighted movements (Dead Ball): the ball's weight for men and women, entered in Admin >
-//     Challenges > Templates; the video starts on the ball's weight label and ends on the code.
+//   - movements with equipment (Dead Ball, RAM: weight; Box: height): the value for men and women,
+//     entered in Admin > Challenges > Templates; the video starts on the ball's or RAM's weight
+//     label, or the box height, and ends on the code.
 //
 // To add or remove a test, add or remove a line below. A test's `key` is part of the challenge id
 // ("deka-situp-throws-15s-2027-01"): don't change it once members have joined.
@@ -33,18 +35,50 @@ export const DEKA_TESTS = [
   // The video also shows the ball's weight label first and the code last, so it can run longer.
   { key: "deadball-30s", movement: "dead-ball", seconds: 30, videoMaxSeconds: 50, maxReps: 40, title: "Dead Ball Over the Shoulder – 30 Seconds" },
   { key: "deadball-1min", movement: "dead-ball", seconds: 60, videoMaxSeconds: 80, maxReps: 70, title: "Dead Ball Over the Shoulder – 1 Minute" },
+  { key: "box-30s", movement: "box-overs", seconds: 30, videoMaxSeconds: 50, maxReps: 40, title: "Box Step/Jump Overs – 30 Seconds" },
+  { key: "box-1min", movement: "box-overs", seconds: 60, videoMaxSeconds: 80, maxReps: 70, title: "Box Step/Jump Overs – 1 Minute" },
+  { key: "ram-lunges-30s", movement: "ram-lunges", seconds: 30, videoMaxSeconds: 50, maxReps: 50, title: "RAM Alternating Reverse Lunges – 30 Seconds" },
+  { key: "ram-lunges-1min", movement: "ram-lunges", seconds: 60, videoMaxSeconds: 80, maxReps: 90, title: "RAM Alternating Reverse Lunges – 1 Minute" },
+  { key: "ram-burpees-30s", movement: "ram-burpees", seconds: 30, videoMaxSeconds: 50, maxReps: 30, title: "RAM Burpees – 30 Seconds" },
+  { key: "ram-burpees-1min", movement: "ram-burpees", seconds: 60, videoMaxSeconds: 80, maxReps: 50, title: "RAM Burpees – 1 Minute" },
 ];
 
-// `weighted`: the admin enters the ball's weight for men and women (Admin > Challenges >
-// Templates), and the video starts on the ball's weight label.
+// `equipment`: what the admin enters for men and women (Admin > Challenges > Templates) and the
+// video shows at the start. "weight" saves weightMen / weightWomen, "height" heightMen /
+// heightWomen. `item` names it in the rules ("the ball's weight label").
+const EQUIPMENT = {
+  ball: { measure: "weight", label: "Ball weight", item: "ball", inVideo: "the ball's weight label", example: ["40 kg", "20 kg"] },
+  ram: { measure: "weight", label: "RAM weight", item: "RAM", inVideo: "the RAM's weight label", example: ["10 kg", "7.5 kg"] },
+  box: { measure: "height", label: "Box height", item: "box", inVideo: "the box height (a tape measure against the box)", example: ["24 in", "20 in"] },
+};
+
 export const DEKA_MOVEMENTS = {
-  "situp-throws": { name: "Med Ball Sit-Up Throws", goalNoun: "med ball sit-up throws", weighted: false },
-  "dead-ball": { name: "Dead Ball Over the Shoulder", goalNoun: "dead ball over the shoulder reps", weighted: true },
+  "situp-throws": { name: "Med Ball Sit-Up Throws", goalNoun: "med ball sit-up throws", equipment: null },
+  "dead-ball": { name: "Dead Ball Over the Shoulder", goalNoun: "dead ball over the shoulder reps", equipment: EQUIPMENT.ball },
+  "box-overs": { name: "Box Step/Jump Overs", goalNoun: "box step-overs or jump-overs", equipment: EQUIPMENT.box },
+  "ram-lunges": { name: "RAM Alternating Reverse Lunges", goalNoun: "RAM alternating reverse lunges", equipment: EQUIPMENT.ram },
+  "ram-burpees": { name: "RAM Burpees", goalNoun: "RAM burpees", equipment: EQUIPMENT.ram },
 };
 
 // The first month each movement's tests run (YYYY-MM).
 export const DEKA_TESTS_FIRST_MONTH = "2027-01";
-export const DEKA_FIRST_MONTH_BY_MOVEMENT = { "situp-throws": DEKA_TESTS_FIRST_MONTH, "dead-ball": "2027-01" };
+export const DEKA_FIRST_MONTH_BY_MOVEMENT = {
+  "situp-throws": DEKA_TESTS_FIRST_MONTH,
+  "dead-ball": "2027-01",
+  "box-overs": "2027-01",
+  "ram-lunges": "2027-01",
+  "ram-burpees": "2027-01",
+};
+
+// Box Step/Jump Overs: step-overs and jump-overs count and rank together. To split them, set this
+// to the first month to split (YYYY-MM, e.g. "2027-06"): from then on members pick Step-overs or
+// Jump-overs when they join, each has its own leaderboard, and the top 3 of each earn points.
+// Months before it stay combined. null = never split.
+export const DEKA_BOX_SPLIT_FROM = null;
+export const BOX_STYLES = [
+  { key: "step", label: "Step-overs" },
+  { key: "jump", label: "Jump-overs" },
+];
 
 // Longest movement standard the admin can save.
 export const MOVEMENT_STANDARD_MAX = 2000;
@@ -57,18 +91,22 @@ const settings = { movementStandard: "", movements: {} };
 
 const cleanText = (v, max) => (typeof v === "string" ? v.replace(/\r\n/g, "\n").trim().slice(0, max) : "");
 
-function cleanMovement(raw, weighted) {
+const EQUIPMENT_FIELDS = { weight: ["weightMen", "weightWomen"], height: ["heightMen", "heightWomen"] };
+export const equipmentFields = (movement) => EQUIPMENT_FIELDS[DEKA_MOVEMENTS[movement]?.equipment?.measure] || [];
+export const dekaEquipment = (movement) => DEKA_MOVEMENTS[movement]?.equipment || null;
+
+function cleanMovement(raw, movement) {
   return {
     movementStandard: cleanText(raw?.movementStandard, MOVEMENT_STANDARD_MAX),
-    ...(weighted ? { weightMen: cleanText(raw?.weightMen, WEIGHT_MAX), weightWomen: cleanText(raw?.weightWomen, WEIGHT_MAX) } : {}),
+    ...Object.fromEntries(equipmentFields(movement).map((f) => [f, cleanText(raw?.[f], WEIGHT_MAX)])),
   };
 }
 
 export function cleanDekaSettings(raw) {
   const movements = {};
-  for (const [key, m] of Object.entries(DEKA_MOVEMENTS)) {
+  for (const key of Object.keys(DEKA_MOVEMENTS)) {
     if (key === "situp-throws") continue;
-    movements[key] = cleanMovement(raw?.movements?.[key], m.weighted);
+    movements[key] = cleanMovement(raw?.movements?.[key], key);
   }
   return { movementStandard: cleanText(raw?.movementStandard, MOVEMENT_STANDARD_MAX), movements };
 }
@@ -78,7 +116,7 @@ export function mergeDekaSettings(current, movement, patch) {
   const base = cleanDekaSettings(current);
   if (!DEKA_MOVEMENTS[movement]) return base;
   const fields = Object.fromEntries(
-    ["movementStandard", "weightMen", "weightWomen"].filter((k) => typeof patch?.[k] === "string").map((k) => [k, patch[k]])
+    ["movementStandard", ...equipmentFields(movement)].filter((k) => typeof patch?.[k] === "string").map((k) => [k, patch[k]])
   );
   if (movement === "situp-throws") return cleanDekaSettings({ ...base, ...("movementStandard" in fields ? { movementStandard: fields.movementStandard } : {}) });
   return cleanDekaSettings({ ...base, movements: { ...base.movements, [movement]: { ...base.movements[movement], ...fields } } });
@@ -89,7 +127,7 @@ export function applyDekaOverrides(raw) {
 }
 
 export const dekaMovementSettings = (movement) =>
-  movement === "situp-throws" ? { movementStandard: settings.movementStandard } : settings.movements[movement] || cleanMovement({}, true);
+  movement === "situp-throws" ? { movementStandard: settings.movementStandard } : settings.movements[movement] || cleanMovement({}, movement);
 
 export const dekaMovementStandard = () => settings.movementStandard;
 
@@ -121,13 +159,17 @@ function testFor(test, y, m) {
   const saved = dekaMovementSettings(test.movement);
   const span = test.seconds === 60 ? "1 minute" : `${test.seconds} seconds`;
   const goal = `Most ${movement.goalNoun} in ${span}`;
-  const weights = movement.weighted ? { men: saved.weightMen || "", women: saved.weightWomen || "" } : null;
+  const eq = movement.equipment;
+  const [menField, womenField] = equipmentFields(test.movement);
+  const equipment = eq ? { label: eq.label, item: eq.item, measure: eq.measure, inVideo: eq.inVideo, men: saved[menField] || "", women: saved[womenField] || "" } : null;
+  const split = test.movement === "box-overs" && DEKA_BOX_SPLIT_FROM && month >= DEKA_BOX_SPLIT_FROM;
+  const item = eq?.item === "box" ? "the box" : `the ${eq?.item}`;
   return {
     id: `deka-${test.key}-${month}`,
     title: `${test.title} · ${MONTH_NAMES[m - 1]}`,
     summary: `As many ${movement.goalNoun} as you can in ${span}, on video.`,
-    description: movement.weighted
-      ? `Set a ${span} timer and do as many ${movement.goalNoun} as you can. Film the ball's weight label first, then the full set, then your one-time code, and submit your rep count.`
+    description: eq
+      ? `Set a ${span} timer and do as many ${movement.goalNoun} as you can. Film ${eq.inVideo} first, then the full set, then your one-time code, and submit your rep count.`
       : `Set a ${test.seconds}-second timer and do as many ${movement.goalNoun} as you can. Film the full burst and submit your rep count.`,
     goal,
     category: "DEKA",
@@ -152,12 +194,17 @@ function testFor(test, y, m) {
     settingsKey: "deka_tests",
     settingsGroup: test.movement,
     movementStandard: saved.movementStandard || "",
-    ...(weights ? { ballWeights: weights, weightLabelInVideo: true } : {}),
-    standard: movement.weighted
+    ...(equipment ? { equipment, weightLabelInVideo: true } : {}),
+    // Box Step/Jump Overs split by style (DEKA_BOX_SPLIT_FROM): picked when joining, ranked apart.
+    ...(split ? { competitionDivisions: BOX_STYLES, awardsByCompetitionDivision: true, divisionNoun: "style" } : {}),
+    standard: eq
       ? [
-          `Ball: ${weights.men || "weight coming soon"} (men) · ${weights.women || "weight coming soon"} (women).`,
-          "Start the video on the ball's weight label, readable.",
-          `Then the full set in one continuous take, with a ${span} timer; only reps finished before it ends count. Your whole body and the ball stay in view.`,
+          `${eq.label}: ${equipment.men || "coming soon"} (men) · ${equipment.women || "coming soon"} (women).`,
+          `Start the video on ${eq.inVideo}, readable.`,
+          `Then the full set in one continuous take, with a ${span} timer; only reps finished before it ends count. Your whole body and ${item} stay in view.`,
+          ...(test.movement === "box-overs"
+            ? [split ? "Step-overs and jump-overs rank separately: do the style you picked." : "Step-overs and jump-overs both count, and rank together."]
+            : []),
           `End by showing your one-time code on screen (paper or another phone) or saying it out loud. At most ${test.videoMaxSeconds} seconds in all.`,
         ]
       : [

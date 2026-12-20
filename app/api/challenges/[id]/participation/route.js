@@ -1,4 +1,5 @@
 import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
+import { divisionNoun } from "@/app/lib/competitionDivisions";
 import {
   getChallenge,
   getParticipant,
@@ -175,7 +176,7 @@ export async function POST(request, { params }) {
       }
       if (divisionKeys.length && !pickedDivision) {
         const names = (challenge.competitionDivisions || []).map((d) => d.label).join(" or ");
-        return Response.json({ error: `Pick your division: ${names}.`, needsDivision: true }, { status: 400 });
+        return Response.json({ error: `Pick your ${divisionNoun(challenge)}: ${names}.`, needsDivision: true }, { status: 400 });
       }
       if (challenge.custom && challenge.maxParticipants) {
         const tierIds = new Set(challenge.tierIds || [challenge.id]);
