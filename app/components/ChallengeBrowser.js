@@ -13,6 +13,7 @@ import {
   CATEGORY_FILTERS,
   JOINED_FILTERS,
   LENGTH_FILTERS,
+  SECTION_SIZE,
   TYPE_FILTERS,
   browseUrl,
   challengeLength,
@@ -108,6 +109,8 @@ export default function ChallengeBrowser({ initial }) {
   const isTrainer = Boolean(user?.isTrainer);
   const [filters, setFilters] = useState(initial);
   const [now] = useState(() => Date.now());
+  // Each category shows its first few challenges; the rest open under it on tap.
+  const [expanded, setExpanded] = useState({});
 
   const update = (patch) => {
     const next = { ...filters, ...patch };
@@ -196,11 +199,27 @@ export default function ChallengeBrowser({ initial }) {
               ) : g.items.length === 0 ? (
                 <p className="mt-2 text-meta text-muted-2">Nothing here yet.</p>
               ) : (
-                <ul className="mt-2 space-y-2">
-                  {g.items.map((c) => (
-                    <ResultRow key={c.id} c={c} onOpen={openChallenge} />
-                  ))}
-                </ul>
+                <>
+                  <ul className="mt-2 space-y-2">
+                    {(expanded[g.name] ? g.items : g.items.slice(0, SECTION_SIZE)).map((c) => (
+                      <ResultRow key={c.id} c={c} onOpen={openChallenge} />
+                    ))}
+                  </ul>
+                  {g.items.length > SECTION_SIZE && (
+                    <button
+                      type="button"
+                      aria-expanded={Boolean(expanded[g.name])}
+                      onClick={() => setExpanded((e) => ({ ...e, [g.name]: !e[g.name] }))}
+                      className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-border-subtle bg-surface text-meta font-semibold text-rival-red"
+                      data-testid={`browse-more-${g.name}`}
+                    >
+                      {expanded[g.name] ? "Show less" : `Show ${g.items.length - SECTION_SIZE} more`}
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className={expanded[g.name] ? "rotate-180" : ""} aria-hidden>
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </button>
+                  )}
+                </>
               )}
             </section>
           ))}
