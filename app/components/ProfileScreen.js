@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { computeCompletionBadges } from "@/app/lib/challengeBadges";
+import { hundredDaysBadges } from "@/app/lib/hundredDays";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import { computeFoundationCompleteBadge } from "@/app/lib/achievements";
 import { useFoundation } from "@/app/lib/FoundationContext";
@@ -126,11 +127,14 @@ export default function ProfileScreen({ id }) {
     started: foundationCompletedIds.size > 0,
     complete: isFoundationComplete,
   });
+  // The 100-day challenges (app/lib/hundredDays.js): a badge per milestone, with the version.
+  const hundredDays = challenges.filter((c) => c.hundredDays && c.joined);
   const achievements = [
+    ...hundredDays.flatMap((c) => hundredDaysBadges(c, c.trainingProgress?.hundred, c.myResult?.version)),
     ...computeCompletionBadges({
       challenges,
       completedChallengeIds: challenges
-        .filter((c) => (c.kind === "running-goal" || isTrainingChallenge(c)) && c.completed)
+        .filter((c) => (c.kind === "running-goal" || isTrainingChallenge(c)) && c.completed && !c.hundredDays)
         .map((c) => c.id),
     }),
     ...(foundationBadge ? [foundationBadge] : []),

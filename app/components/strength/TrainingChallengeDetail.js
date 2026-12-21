@@ -22,7 +22,7 @@ import { ProofCodeCard, ProofKindPicker, codeReady, photoMedia, useProofCode } f
 
 export const PERSONAL_LABEL = "Personal challenge — for accountability, not competition.";
 
-function BackIcon() {
+export function BackIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <path d="m15 18-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
@@ -30,7 +30,7 @@ function BackIcon() {
   );
 }
 
-function CloseIcon() {
+export function CloseIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" />
@@ -38,7 +38,7 @@ function CloseIcon() {
   );
 }
 
-function Section({ title, children }) {
+export function Section({ title, children }) {
   return (
     <section>
       <h3 className="text-heading text-foreground">{title}</h3>
@@ -47,7 +47,7 @@ function Section({ title, children }) {
   );
 }
 
-function Fact({ label, value, sub, accent = false }) {
+export function Fact({ label, value, sub, accent = false }) {
   return (
     <div className={`rounded-2xl border p-4 ${accent ? "border-rival-red/30 bg-rival-red/5" : "border-border-subtle bg-surface"}`}>
       <dt className={`text-label uppercase ${accent ? "text-rival-red" : "text-muted-2"}`}>{label}</dt>
@@ -263,7 +263,7 @@ function LogModal({ challenge, onClose, onSave }) {
   );
 }
 
-function LeaveModal({ onCancel, onLeave }) {
+export function LeaveModal({ onCancel, onLeave }) {
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState(null);
   const leave = async () => {

@@ -31,6 +31,7 @@
 //     placement updates) runs under that user's lock (locks.js). That's what stops a double-tapped
 //     Join/Submit from earning twice and a resubmit from undoing an admin's disqualification.
 //   - Placement recomputes for a challenge are serialized by a per-challenge lock.
+import { isHundredDays } from "@/app/lib/hundredDays";
 import {
   getRedis,
   PARTICIPANTS_KEY,
@@ -220,10 +221,16 @@ export function publicParticipation(p) {
               value: l.value,
               date: l.date,
               at: l.at,
-              photoUrl: logPhotoPath(p.challengeId, p.userId, l.id),
+              // The 100-day daily challenges take no photo.
+              photoUrl: p.rollingStart ? null : logPhotoPath(p.challengeId, p.userId, l.id),
             })),
           completedAt: p.completedAt ?? null,
         }
+      : {}),
+    // The 100-day daily challenges (app/lib/hundredDays.js): when their 100 days started, their version,
+    // totals of days whose logs were folded away, and whether they're on the finishers' wall.
+    ...(p.rollingStart
+      ? { rollingStart: p.rollingStart, version: p.version || null, dayTotals: p.dayTotals || {}, wallOptIn: Boolean(p.wallOptIn) }
       : {}),
     // Competitive (video) challenges: how many attempts, and the earlier ones (challengeAttempts.js).
     ...(p.attempts != null || Array.isArray(p.pastAttempts)
@@ -383,6 +390,9 @@ export async function sendDueDailyReminders(userId, records, now = Date.now()) {
   const day = challengeToday(now);
   const due = [];
   for (const p of records) {
+    // The 100-day daily challenges have their own reminders: the pop-up when the app opens
+    // (app/components/DailyChallengeReminder.js) and push (app/lib/server/pushStore.js).
+    if (isHundredDays(p.challengeId)) continue;
     if (p.score != null || p.disqualified || p.logs?.length) continue;
     const challenge = getChallenge(p.challengeId);
     if (!challenge || challenge.paused || !isChallengeOpen(challenge, now)) continue;

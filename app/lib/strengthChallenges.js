@@ -26,6 +26,7 @@
 //   { kind: "total", total }            add up to `total` over the challenge
 
 import { zonedDate } from "@/app/lib/challengeTimeZone";
+import { CLOSES_ON, DAILY_CHALLENGES, FINISH_LINE, OPENS_ON, SAFETY_TIP, TOTAL_DAYS, progressFor } from "@/app/lib/hundredDays";
 
 // Video rules for competitive challenges. MAX_VIDEO_MB must match file_size_limit for the
 // challenge-videos bucket in the migration (52428800 = 50 MB). 50 MB is also the largest upload
@@ -109,6 +110,38 @@ export const STRENGTH_CHALLENGES = [
   },
 ];
 
+// The 100-day personal daily challenges (push-ups, air squats, burpees): rolling start, each
+// member's 100 days begin the day they join. Their versions, goals, rest passes, strict mode,
+// milestones and reminder times are in app/lib/hundredDays.js.
+for (const d of DAILY_CHALLENGES) {
+  STRENGTH_CHALLENGES.push({
+    id: d.id,
+    type: "training",
+    title: d.title,
+    summary: `Your 100 days start the day you join. Log your ${d.exercise} through the day until you hit your goal.`,
+    description: `Pick ${d.versions.map((v) => `${v.label} (${v.detail.replace(/ a day$/, "")})`).join(", ").replace(/, ([^,]*)$/, " or $1")} and hit that number every day for 100 days. Log sets through the day; every set counts toward today's goal.`,
+    goal: "Your daily goal, 100 days in a row",
+    startDay: OPENS_ON,
+    endDay: CLOSES_ON,
+    log: "reps",
+    logUnit: d.exercise,
+    target: { kind: "hundred-days", days: TOTAL_DAYS },
+    rolling: true,
+    hundredDays: true,
+    exercise: d.exercise,
+    duration: "100 Days",
+    startLabel: "the day you join",
+    safetyTip: SAFETY_TIP,
+    badgeTitle: `${d.title} — Completed`,
+    badgeDetail: FINISH_LINE,
+    standard: d.standard === "push-ups" ? PUSH_UP_STANDARD : d.standard,
+    plan: {
+      steps: [{ name: `${d.short}, spread through the day`, sets: "As many as you need", reps: "Your daily goal", rest: "Hours, if you like" }],
+      notes: SAFETY_TIP,
+    },
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Everything below turns the list above into challenges the rest of the app understands.
 // ---------------------------------------------------------------------------------------------
@@ -170,16 +203,16 @@ function toChallenge(c) {
     startDate: displayDay(c.startDay),
     endDate: displayDay(c.endDay),
     // "Jan 1": shown on cards and buttons before it starts ("Starts Jan 1").
-    startLabel: displayDay(c.startDay).replace(/, \d{4}$/, ""),
-    duration: durationLabel(c),
-    unit: training ? (c.log === "time" ? "time" : "push-ups") : "push-ups",
+    startLabel: c.startLabel || displayDay(c.startDay).replace(/, \d{4}$/, ""),
+    duration: c.duration || durationLabel(c),
+    unit: training ? (c.log === "time" ? "time" : c.logUnit || "push-ups") : "push-ups",
     prize: c.prize || (training ? "Completion badge" : "Leaderboard feature"),
     participants: 0,
     progress: 0,
     leaderboard: [],
     accent: training ? "from-slate-600 to-slate-800" : "from-rival-red to-rival-red-dim",
-    badgeTitle: `${c.title} — Completed`,
-    badgeDetail: `Strength · ${c.goal} · ${displayDay(c.startDay)} – ${displayDay(c.endDay)}`,
+    badgeTitle: c.badgeTitle || `${c.title} — Completed`,
+    badgeDetail: c.badgeDetail || `Strength · ${c.goal} · ${displayDay(c.startDay)} – ${displayDay(c.endDay)}`,
   };
 }
 
@@ -303,8 +336,21 @@ function consecutiveBest(days) {
 
 // A member's progress on a training challenge from their logs:
 //   { completed, percent (0-100), score (what the cards show as their number), label }
-export function trainingProgress(challenge, logs = []) {
+// `p`: the member's participation, for the rolling 100-day challenge (app/lib/hundredDays.js),
+// whose progress also depends on the day they started, their version and today's date.
+export function trainingProgress(challenge, logs = [], p = null, now = Date.now()) {
   const target = challenge.target || { kind: "once" };
+  if (target.kind === "hundred-days") {
+    const hundred = progressFor(p ? { ...p, logs } : null, now);
+    if (!hundred) return { completed: false, percent: 0, score: null, label: "Not started", hundred: null };
+    return {
+      completed: hundred.completed,
+      percent: hundred.percent,
+      score: hundred.daysDone,
+      label: hundred.completed ? "100 / 100 days" : `Day ${hundred.day} of ${target.days} · Today: ${hundred.todayTotal}/${hundred.goal}`,
+      hundred,
+    };
+  }
   if (target.kind === "daily") {
     const perDay = new Map();
     for (const log of logs) perDay.set(logDay(log), (perDay.get(logDay(log)) || 0) + log.value);

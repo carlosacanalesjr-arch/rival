@@ -20,6 +20,7 @@ import { getRedis, PARTICIPANTS_KEY } from "@/app/lib/kv";
 import { withLock, withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { isTrainingChallenge, VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
+import { isHundredDays, rollingStartFor, versionFor, versionsFor } from "@/app/lib/hundredDays";
 import { isMissingColumnError } from "@/app/lib/notificationPrefs";
 import { linkedProgram, recordSuggestionEvent } from "@/app/lib/server/programChallengeStore";
 import { linkedChallengeCategory } from "@/app/lib/programChallenges";
@@ -163,6 +164,18 @@ export async function POST(request, { params }) {
       // when joining, and can be switched until the first result is in.
       const divisionKeys = (challenge.competitionDivisions || []).map((d) => d.key);
       const pickedDivision = divisionKeys.includes(body.competitionDivision) ? body.competitionDivision : null;
+      // The 100-day challenge (app/lib/hundredDays.js): a version picked when joining, which can
+      // be changed until the first set is logged.
+      const hundred = isHundredDays(challenge);
+      const pickedVersion = hundred && versionFor(challenge, body.version) ? body.version : null;
+      if (existing && hundred && pickedVersion && pickedVersion !== existing.version) {
+        if (existing.logs?.length || Object.keys(existing.dayTotals || {}).length) {
+          return Response.json({ error: "You can't change your version after logging a set." }, { status: 409 });
+        }
+        const updated = { ...existing, version: pickedVersion };
+        await saveParticipant(updated);
+        return Response.json({ participation: publicParticipation(updated) });
+      }
       if (existing) {
         if (pickedDivision && pickedDivision !== existing.competitionDivision) {
           if (existing.score != null) {
@@ -173,6 +186,9 @@ export async function POST(request, { params }) {
           return Response.json({ participation: publicParticipation(updated) });
         }
         return Response.json({ participation: publicParticipation(existing) });
+      }
+      if (hundred && !pickedVersion) {
+        return Response.json({ error: `Pick your version: ${versionsFor(challenge).map((v) => v.label).join(", ")}.`, needsVersion: true }, { status: 400 });
       }
       if (divisionKeys.length && !pickedDivision) {
         const names = (challenge.competitionDivisions || []).map((d) => d.label).join(" or ");
@@ -247,6 +263,8 @@ export async function POST(request, { params }) {
         score: null,
         division,
         ...(pickedDivision ? { competitionDivision: pickedDivision } : {}),
+        // Each member's 100 days start the day they join (Central).
+        ...(hundred ? { version: pickedVersion, rollingStart: rollingStartFor(), logs: [] } : {}),
         points: { join: 0, submit: 0, finish: 0, placement: 0 },
         ...(isTrainingChallenge(challenge)
           ? {}
@@ -316,6 +334,8 @@ export async function DELETE(request, { params }) {
       // After the end date, placements are final — leaving would silently re-rank everyone.
       // (Before the start is fine: someone signed up for next week's running goal can back out.)
       if (isChallengeEnded(challenge)) return { error: "This challenge has ended.", status: 409 };
+      // The 100-day challenge never ends: once finished, the record (and its badge) stays.
+      if (isHundredDays(challenge) && p.completedAt) return { error: "You finished this one. Your badge stays.", status: 409 };
       return { ...(await removeParticipant(challenge, p)), videoPath: p.videoPath || null };
     });
     if (outcome.error) return Response.json({ error: outcome.error }, { status: outcome.status });

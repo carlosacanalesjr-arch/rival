@@ -71,7 +71,7 @@ const sportLabel = (c) => (c.kind === "running-goal" ? goalSport(c)?.name || "Ru
 // 0–100: how far a member got.
 function progressOf(challenge, p) {
   if (challenge.kind === "running-goal") return Math.min(100, ((p.score || 0) / challenge.goalAmount) * 100);
-  if (isTrainingChallenge(challenge)) return trainingProgress(challenge, p.logs || []).percent;
+  if (isTrainingChallenge(challenge)) return trainingProgress(challenge, p.logs || [], p).percent;
   return p.score != null ? 100 : 0;
 }
 const hasLogged = (p) => (p.runs?.length || 0) > 0 || (p.logs?.length || 0) > 0 || p.score != null;

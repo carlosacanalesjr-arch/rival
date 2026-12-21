@@ -6,6 +6,7 @@ import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { formatRunDay, isValidRunDate } from "@/app/lib/runningGoals";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { isTrainingChallenge, logUnitWord, MAX_LOG_VALUE } from "@/app/lib/strengthChallenges";
+import { BACKFILL_DAYS, MAX_SET, addDays, centralToday, isHundredDays } from "@/app/lib/hundredDays";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 import {
@@ -65,6 +66,7 @@ export async function POST(request, { params }) {
   if (response) return response;
 
   const body = (await request.json().catch(() => null)) || {};
+  if (isHundredDays(challenge)) return logHundredDays(request, caller, challenge, body);
   // Custom training challenges log an amount in their unit (decimals only for miles).
   const raw = Number(body.value);
   const value = challenge.logDecimals ? Math.round(raw * 100) / 100 : raw;
@@ -125,6 +127,26 @@ export async function POST(request, { params }) {
   // Same file or near-identical picture as another submission: into the admin flags queue.
   if (duplicates.length && saved.ok) await flagDuplicates(challenge, caller.userId, duplicates, { where: `Log on ${formatRunDay(body.date)}` });
   return saved;
+}
+
+// The 100-day daily challenges (app/lib/hundredDays.js): reps for today or yesterday (Central),
+// never before the member's own start day. Personal and badge-only: no photo, video or code.
+async function logHundredDays(request, caller, challenge, body) {
+  const value = Number(body.value);
+  if (!Number.isInteger(value) || value <= 0 || value > MAX_SET) {
+    return Response.json({ error: `Enter how many ${logUnitWord(challenge)} (1–${MAX_SET}).` }, { status: 400 });
+  }
+  const today = centralToday();
+  const date = typeof body.date === "string" ? body.date : today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today || date < addDays(today, -BACKFILL_DAYS)) {
+    return Response.json({ error: "Log sets for today or yesterday." }, { status: 400 });
+  }
+  return handled(() =>
+    withUserLock(caller.userId, async () => {
+      const { updated, newlyCompleted, newMilestones } = await addTrainingLog(challenge, caller.userId, { id: randomUUID().slice(0, 8), value, date });
+      return Response.json({ participation: publicParticipation(updated), completed: newlyCompleted, milestones: newMilestones }, { status: 201 });
+    })
+  );
 }
 
 // Delete one of your logs: ?log=<id>.
