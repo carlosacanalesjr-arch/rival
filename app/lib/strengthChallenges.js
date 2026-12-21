@@ -26,7 +26,7 @@
 //   { kind: "total", total }            add up to `total` over the challenge
 
 import { zonedDate } from "@/app/lib/challengeTimeZone";
-import { CLOSES_ON, FINISH_LINE, HUNDRED_DAYS_ID, OPENS_ON, SAFETY_TIP, TOTAL_DAYS, progressFor } from "@/app/lib/hundredDays";
+import { CLOSES_ON, DAILY_CHALLENGES, FINISH_LINE, OPENS_ON, SAFETY_TIP, TOTAL_DAYS, progressFor } from "@/app/lib/hundredDays";
 
 // Video rules for competitive challenges. MAX_VIDEO_MB must match file_size_limit for the
 // challenge-videos bucket in the migration (52428800 = 50 MB). 50 MB is also the largest upload
@@ -91,34 +91,6 @@ export const STRENGTH_CHALLENGES = [
       notes: "Split them across the day if you like: every push-up you log that day counts.",
     },
   },
-  // Rolling start: each member's 100 days begin the day they join (app/lib/hundredDays.js has the
-  // versions, rest passes, strict mode, milestones and reminder time).
-  {
-    id: HUNDRED_DAYS_ID,
-    type: "training",
-    title: "100 Push-Ups a Day for 100 Days",
-    summary: "Your 100 days start the day you join. Log your sets through the day until you hit your goal.",
-    description:
-      "Pick Standard (100 push-ups), Scaled (100 knee or incline push-ups) or Half (50 push-ups) and hit that number every day for 100 days. Log sets through the day; every set counts toward today's goal.",
-    goal: "Your daily goal, 100 days in a row",
-    startDay: OPENS_ON,
-    endDay: CLOSES_ON,
-    log: "reps",
-    target: { kind: "hundred-days", days: TOTAL_DAYS },
-    rolling: true,
-    hundredDays: true,
-    proofOptional: true,
-    duration: "100 Days",
-    startLabel: "the day you join",
-    safetyTip: SAFETY_TIP,
-    badgeTitle: "100 Push-Ups a Day for 100 Days — Completed",
-    badgeDetail: FINISH_LINE,
-    standard: PUSH_UP_STANDARD,
-    plan: {
-      steps: [{ name: "Push-ups, spread through the day", sets: "As many as you need", reps: "Your daily goal", rest: "Hours, if you like" }],
-      notes: "Split your reps through the day: a set with your morning coffee, one at lunch, one before dinner. If you feel joint pain, rest and scale down.",
-    },
-  },
   {
     id: "strength-500-pushups-month",
     type: "training",
@@ -137,6 +109,38 @@ export const STRENGTH_CHALLENGES = [
     },
   },
 ];
+
+// The 100-day personal daily challenges (push-ups, air squats, burpees): rolling start, each
+// member's 100 days begin the day they join. Their versions, goals, rest passes, strict mode,
+// milestones and reminder times are in app/lib/hundredDays.js.
+for (const d of DAILY_CHALLENGES) {
+  STRENGTH_CHALLENGES.push({
+    id: d.id,
+    type: "training",
+    title: d.title,
+    summary: `Your 100 days start the day you join. Log your ${d.exercise} through the day until you hit your goal.`,
+    description: `Pick ${d.versions.map((v) => `${v.label} (${v.detail.replace(/ a day$/, "")})`).join(", ").replace(/, ([^,]*)$/, " or $1")} and hit that number every day for 100 days. Log sets through the day; every set counts toward today's goal.`,
+    goal: "Your daily goal, 100 days in a row",
+    startDay: OPENS_ON,
+    endDay: CLOSES_ON,
+    log: "reps",
+    logUnit: d.exercise,
+    target: { kind: "hundred-days", days: TOTAL_DAYS },
+    rolling: true,
+    hundredDays: true,
+    exercise: d.exercise,
+    duration: "100 Days",
+    startLabel: "the day you join",
+    safetyTip: SAFETY_TIP,
+    badgeTitle: `${d.title} — Completed`,
+    badgeDetail: FINISH_LINE,
+    standard: d.standard === "push-ups" ? PUSH_UP_STANDARD : d.standard,
+    plan: {
+      steps: [{ name: `${d.short}, spread through the day`, sets: "As many as you need", reps: "Your daily goal", rest: "Hours, if you like" }],
+      notes: SAFETY_TIP,
+    },
+  });
+}
 
 // ---------------------------------------------------------------------------------------------
 // Everything below turns the list above into challenges the rest of the app understands.
@@ -201,7 +205,7 @@ function toChallenge(c) {
     // "Jan 1": shown on cards and buttons before it starts ("Starts Jan 1").
     startLabel: c.startLabel || displayDay(c.startDay).replace(/, \d{4}$/, ""),
     duration: c.duration || durationLabel(c),
-    unit: training ? (c.log === "time" ? "time" : "push-ups") : "push-ups",
+    unit: training ? (c.log === "time" ? "time" : c.logUnit || "push-ups") : "push-ups",
     prize: c.prize || (training ? "Completion badge" : "Leaderboard feature"),
     participants: 0,
     progress: 0,

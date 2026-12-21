@@ -31,7 +31,7 @@
 //     placement updates) runs under that user's lock (locks.js). That's what stops a double-tapped
 //     Join/Submit from earning twice and a resubmit from undoing an admin's disqualification.
 //   - Placement recomputes for a challenge are serialized by a per-challenge lock.
-import { REMINDER_HOUR, centralHour, centralToday, isHundredDays, progressFor } from "@/app/lib/hundredDays";
+import { isHundredDays } from "@/app/lib/hundredDays";
 import {
   getRedis,
   PARTICIPANTS_KEY,
@@ -221,14 +221,13 @@ export function publicParticipation(p) {
               value: l.value,
               date: l.date,
               at: l.at,
-              // The 100-day challenge's proof is optional: a photo, a video, or neither.
-              photoUrl: p.rollingStart && !l.hasPhoto ? null : logPhotoPath(p.challengeId, p.userId, l.id),
-              ...(l.videoPath ? { videoPath: l.videoPath, videoSeconds: l.videoSeconds ?? null } : {}),
+              // The 100-day daily challenges take no photo.
+              photoUrl: p.rollingStart ? null : logPhotoPath(p.challengeId, p.userId, l.id),
             })),
           completedAt: p.completedAt ?? null,
         }
       : {}),
-    // The 100-day challenge (app/lib/hundredDays.js): when their 100 days started, their version,
+    // The 100-day daily challenges (app/lib/hundredDays.js): when their 100 days started, their version,
     // totals of days whose logs were folded away, and whether they're on the finishers' wall.
     ...(p.rollingStart
       ? { rollingStart: p.rollingStart, version: p.version || null, dayTotals: p.dayTotals || {}, wallOptIn: Boolean(p.wallOptIn) }
@@ -391,11 +390,9 @@ export async function sendDueDailyReminders(userId, records, now = Date.now()) {
   const day = challengeToday(now);
   const due = [];
   for (const p of records) {
-    // The 100-day challenge has its own evening reminder.
-    if (isHundredDays(p.challengeId)) {
-      await sendHundredDaysReminder(userId, p, now);
-      continue;
-    }
+    // The 100-day daily challenges have their own reminders: the pop-up when the app opens
+    // (app/components/DailyChallengeReminder.js) and push (app/lib/server/pushStore.js).
+    if (isHundredDays(p.challengeId)) continue;
     if (p.score != null || p.disqualified || p.logs?.length) continue;
     const challenge = getChallenge(p.challengeId);
     if (!challenge || challenge.paused || !isChallengeOpen(challenge, now)) continue;
@@ -428,24 +425,6 @@ export async function sendDueDailyReminders(userId, records, now = Date.now()) {
       action: { type: "open_challenges" },
     });
   }
-}
-
-// The 100-day challenge (app/lib/hundredDays.js): from REMINDER_HOUR (Central), once a day, if
-// today's goal isn't reached yet. Part of the daily challenge reminder setting.
-async function sendHundredDaysReminder(userId, p, now) {
-  if (p.disqualified || p.completedAt || centralHour(now) < REMINDER_HOUR) return;
-  const progress = progressFor(p, now);
-  if (!progress || progress.todayDone || progress.completed || centralToday(now) < p.rollingStart) return;
-  const first = await getRedis().set(dailyReminderSentKey(userId, p.challengeId, centralToday(now)), 1, { nx: true, ex: 60 * 60 * 48 });
-  if (!first) return;
-  const left = progress.goal - progress.todayTotal;
-  await notify(userId, {
-    title: `Day ${progress.day} of 100: ${left} push-ups to go`,
-    body: `Today: ${progress.todayTotal}/${progress.goal}. ${
-      progress.passes.left ? `Miss today and it uses one of your ${progress.passes.left} rest pass${progress.passes.left === 1 ? "" : "es"}.` : "Miss today and your streak starts over."
-    }`,
-    action: { type: "open_challenge", challengeId: p.challengeId },
-  });
 }
 
 export async function getUnreadCount(userId) {

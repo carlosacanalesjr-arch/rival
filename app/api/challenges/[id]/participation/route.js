@@ -20,7 +20,7 @@ import { getRedis, PARTICIPANTS_KEY } from "@/app/lib/kv";
 import { withLock, withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import { isTrainingChallenge, VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
-import { VERSIONS, isHundredDays, rollingStartFor, versionFor } from "@/app/lib/hundredDays";
+import { isHundredDays, rollingStartFor, versionFor, versionsFor } from "@/app/lib/hundredDays";
 import { isMissingColumnError } from "@/app/lib/notificationPrefs";
 import { linkedProgram, recordSuggestionEvent } from "@/app/lib/server/programChallengeStore";
 import { linkedChallengeCategory } from "@/app/lib/programChallenges";
@@ -167,7 +167,7 @@ export async function POST(request, { params }) {
       // The 100-day challenge (app/lib/hundredDays.js): a version picked when joining, which can
       // be changed until the first set is logged.
       const hundred = isHundredDays(challenge);
-      const pickedVersion = hundred && versionFor(body.version) ? body.version : null;
+      const pickedVersion = hundred && versionFor(challenge, body.version) ? body.version : null;
       if (existing && hundred && pickedVersion && pickedVersion !== existing.version) {
         if (existing.logs?.length || Object.keys(existing.dayTotals || {}).length) {
           return Response.json({ error: "You can't change your version after logging a set." }, { status: 409 });
@@ -188,7 +188,7 @@ export async function POST(request, { params }) {
         return Response.json({ participation: publicParticipation(existing) });
       }
       if (hundred && !pickedVersion) {
-        return Response.json({ error: `Pick your version: ${VERSIONS.map((v) => v.label).join(", ")}.`, needsVersion: true }, { status: 400 });
+        return Response.json({ error: `Pick your version: ${versionsFor(challenge).map((v) => v.label).join(", ")}.`, needsVersion: true }, { status: 400 });
       }
       if (divisionKeys.length && !pickedDivision) {
         const names = (challenge.competitionDivisions || []).map((d) => d.label).join(" or ");
@@ -336,15 +336,14 @@ export async function DELETE(request, { params }) {
       if (isChallengeEnded(challenge)) return { error: "This challenge has ended.", status: 409 };
       // The 100-day challenge never ends: once finished, the record (and its badge) stays.
       if (isHundredDays(challenge) && p.completedAt) return { error: "You finished this one. Your badge stays.", status: 409 };
-      const videos = [p.videoPath, ...(p.logs || []).map((l) => l.videoPath)].filter(Boolean);
-      return { ...(await removeParticipant(challenge, p)), videos };
+      return { ...(await removeParticipant(challenge, p)), videoPath: p.videoPath || null };
     });
     if (outcome.error) return Response.json({ error: outcome.error }, { status: outcome.status });
     // After releasing the user lock (lock order: flag → user).
     await clearOpenFlags(challenge.id, caller.userId);
-    // Strength competitive (and 100-day log videos): delete their videos too (as the member; best effort).
-    if (outcome.videos.length) {
-      getUserSupabase(request).storage.from(VIDEO_BUCKET).remove(outcome.videos).catch(() => {});
+    // Strength competitive: delete their video too (as the member; best effort).
+    if (outcome.videoPath) {
+      getUserSupabase(request).storage.from(VIDEO_BUCKET).remove([outcome.videoPath]).catch(() => {});
     }
     return Response.json({ left: true, points: outcome.total });
   });

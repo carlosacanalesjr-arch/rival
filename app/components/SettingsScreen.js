@@ -9,6 +9,7 @@ import { supabase } from "@/app/lib/supabase";
 import SportInterestsChecklist from "@/app/components/SportInterestsChecklist";
 import ProfilePhotoSection from "@/app/components/ProfilePhotoSection";
 import NotificationSettingsSection from "@/app/components/NotificationSettingsSection";
+import PushNotificationsGuide from "@/app/components/PushNotificationsGuide";
 import { Field, ChipGroup } from "@/app/components/authFormKit";
 import { PRIMARY_SPORT_OPTIONS, SKILL_LEVEL_OPTIONS } from "@/app/lib/sportOptions";
 import { KAIROS_COPY } from "@/app/lib/kairosCopy";
@@ -189,8 +190,9 @@ export default function SettingsScreen() {
         )}
 
         {user && !user.isBusiness && (
-          <div className="mt-8 empty:hidden">
+          <div className="mt-8 scroll-mt-20" id="notifications">
             <NotificationSettingsSection user={user} />
+            <PushNotificationsGuide />
           </div>
         )}
 

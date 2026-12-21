@@ -99,10 +99,9 @@ async function settleLogs(challenge, p, logs, extra = {}) {
 }
 
 // `proof`: the anti-cheating fields kept on the log (app/lib/challengeProof.js). `division`: the
-// member's leaderboard division right now, saved on the record when given. `videoPath` /
-// `videoSeconds`: an optional video (the 100-day challenge). `removeVideos(paths)`: deletes
-// videos of logs folded away (the 100-day challenge keeps KEEP_LOG_DAYS days of logs).
-export async function addTrainingLog(challenge, userId, { id, value, date, photoUrl, videoPath, videoSeconds, proof = {}, division }, { removeVideos } = {}) {
+// member's leaderboard division right now, saved on the record when given. The 100-day daily
+// challenges keep KEEP_LOG_DAYS days of logs and fold older ones into daily totals.
+export async function addTrainingLog(challenge, userId, { id, value, date, photoUrl, proof = {}, division }) {
   const found = await getParticipant(challenge.id, userId);
   const p = found && division !== undefined ? { ...found, division } : found;
   if (!p) throw new StrengthError("Join this challenge first");
@@ -113,15 +112,12 @@ export async function addTrainingLog(challenge, userId, { id, value, date, photo
     if (!p.rollingStart) throw new StrengthError("Join this challenge first");
     if (date < p.rollingStart) throw new StrengthError("That's before your 100 days started.", 400);
     if (logs.filter((l) => l.date === date).length >= MAX_LOGS_PER_DAY) throw new StrengthError("That's the most sets you can log in one day.");
-    // Days older than KEEP_LOG_DAYS become totals; their photos and videos are deleted.
+    // Days older than KEEP_LOG_DAYS become totals.
     const cutoff = addDays(centralToday(), -KEEP_LOG_DAYS);
     const old = logs.filter((l) => l.date < cutoff);
     if (old.length) {
       logs = logs.filter((l) => l.date >= cutoff);
       extra = { dayTotals: dayTotalsFrom(old, p.dayTotals || {}) };
-      await getRedis().hdel(RESULT_PHOTOS_KEY, ...old.map((l) => runPhotoKey(challenge.id, userId, l.id)));
-      const videos = old.map((l) => l.videoPath).filter(Boolean);
-      if (videos.length && removeVideos) await removeVideos(videos).catch((err) => console.error("Couldn't delete old log videos", err));
     }
   } else if (logs.length >= MAX_LOGS_PER_CHALLENGE) {
     throw new StrengthError("You've logged the most this challenge allows.");
@@ -131,8 +127,6 @@ export async function addTrainingLog(challenge, userId, { id, value, date, photo
     id: id || randomUUID().slice(0, 8),
     value,
     date,
-    ...(photoUrl ? { hasPhoto: true } : {}),
-    ...(videoPath ? { videoPath, videoSeconds: videoSeconds ?? null } : {}),
     ...proof,
     at: new Date().toISOString(),
   };

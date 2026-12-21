@@ -127,10 +127,10 @@ export default function ProfileScreen({ id }) {
     started: foundationCompletedIds.size > 0,
     complete: isFoundationComplete,
   });
-  // The 100-day challenge (app/lib/hundredDays.js): a badge per milestone, with the version.
-  const hundred = challenges.find((c) => c.hundredDays && c.joined);
+  // The 100-day challenges (app/lib/hundredDays.js): a badge per milestone, with the version.
+  const hundredDays = challenges.filter((c) => c.hundredDays && c.joined);
   const achievements = [
-    ...(hundred ? hundredDaysBadges(hundred, hundred.trainingProgress?.hundred, hundred.myResult?.version) : []),
+    ...hundredDays.flatMap((c) => hundredDaysBadges(c, c.trainingProgress?.hundred, c.myResult?.version)),
     ...computeCompletionBadges({
       challenges,
       completedChallengeIds: challenges

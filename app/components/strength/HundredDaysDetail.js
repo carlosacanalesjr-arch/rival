@@ -5,17 +5,11 @@ import { useRouter } from "next/navigation";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
 import { authFetch } from "@/app/lib/authFetch";
-import { supabase } from "@/app/lib/supabase";
 import CategoryIcon, { CheckIcon } from "@/app/components/CategoryIcon";
-import PhotoLightbox from "@/app/components/PhotoLightbox";
 import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
 import { ChallengeStartLine } from "@/app/components/KairosChallengeLines";
-import { VideoLightbox } from "@/app/components/strength/CompetitiveSubmitModal";
 import { BackIcon, CloseIcon, Fact, LeaveModal, PersonalChallengeLabel, Section } from "@/app/components/strength/TrainingChallengeDetail";
-import { MAX_PHOTO_BYTES, readPhoto } from "@/app/lib/readPhoto";
 import { formatRunDay } from "@/app/lib/runningGoals";
-import { VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
-import { checkVideoFile, discardChallengeVideo, uploadChallengeVideo } from "@/app/lib/strengthClient";
 import {
   BACKFILL_DAYS,
   FINISH_LINE,
@@ -23,18 +17,19 @@ import {
   MAX_SET,
   MILESTONES,
   PASS_EVERY_DAYS,
-  REMINDER_HOUR,
+  PUSH_REMINDER_HOURS,
   STRICT_MODE,
   TOTAL_DAYS,
   addDays,
   centralToday,
   versionFor,
+  versionsFor,
 } from "@/app/lib/hundredDays";
 
-// "100 Push-Ups a Day for 100 Days" (app/lib/hundredDays.js): a personal Strength challenge with a
-// rolling start. Members log sets through the day toward their version's daily goal; the ring
-// shows the day of their 100. Badges at Day 7, 30, 50 and 100, rest passes, and an opt-in wall
-// of finishers. No points and no leaderboard.
+// The 100-day daily challenges (app/lib/hundredDays.js: push-ups, air squats, burpees): personal
+// Strength challenges with a rolling start. Members log sets through the day toward their
+// version's daily goal; the ring shows the day of their 100. Badges at Day 7, 30, 50 and 100, rest
+// passes, and an opt-in wall of finishers. No points, no leaderboard and no proof.
 
 const hourLabel = (h) => `${((h + 11) % 12) + 1} ${h < 12 ? "AM" : "PM"}`;
 
@@ -90,61 +85,28 @@ function Milestones({ reached }) {
   );
 }
 
-// Log a set: reps, today or yesterday, and an optional photo or video.
+// Log a set: reps, today or yesterday.
 function LogSetModal({ challenge, progress, onClose, onSave }) {
-  const { user } = useAuth();
   const [today] = useState(() => centralToday());
   const yesterday = addDays(today, -BACKFILL_DAYS);
   const canYesterday = yesterday >= (challenge.myResult?.rollingStart || today);
   const [value, setValue] = useState("");
   const [date, setDate] = useState(today);
-  const [proof, setProof] = useState("none"); // "none" | "photo" | "video"
-  const [photoUrl, setPhotoUrl] = useState(null);
-  const [video, setVideo] = useState(null); // { file, seconds }
-  const [fileError, setFileError] = useState(null);
-  const [status, setStatus] = useState("form");
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const reps = /^\d+$/.test(value.trim()) ? Number(value) : null;
   const left = Math.max(0, progress.goal - progress.todayTotal);
-  const canSave = reps != null && reps > 0 && reps <= MAX_SET && status === "form" && (proof !== "photo" || photoUrl) && (proof !== "video" || video);
-
-  const pickPhoto = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > MAX_PHOTO_BYTES) return setFileError("That image is too large.");
-    setFileError(null);
-    readPhoto(file)
-      .then(setPhotoUrl)
-      .catch(() => setFileError("Couldn't read that image. Try another one."));
-  };
-  const pickVideo = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setFileError(null);
-    const checked = await checkVideoFile(file);
-    if (checked.error) return setFileError(checked.error);
-    setVideo({ file, seconds: checked.seconds });
-  };
+  const canSave = reps != null && reps > 0 && reps <= MAX_SET && !saving;
+  const presets = [...new Set([10, 20, 25, ...(left > 0 && left <= MAX_SET ? [left] : [])])];
 
   const submit = async (e) => {
     e.preventDefault();
     if (!canSave) return;
     setError(null);
-    let videoFields = {};
-    if (proof === "video" && video) {
-      setStatus("uploading");
-      const upload = await uploadChallengeVideo(user.id, challenge.id, video.file);
-      if (upload.error) {
-        setStatus("form");
-        return setError(upload.error);
-      }
-      videoFields = { videoPath: upload.path, videoSeconds: video.seconds };
-    }
-    setStatus("saving");
-    const message = await onSave({ value: reps, date, ...(proof === "photo" ? { photoUrl } : {}), ...videoFields });
+    setSaving(true);
+    const message = await onSave({ value: reps, date });
     if (message) {
-      if (videoFields.videoPath) discardChallengeVideo(videoFields.videoPath);
-      setStatus("form");
+      setSaving(false);
       setError(message);
     }
   };
@@ -154,14 +116,14 @@ function LogSetModal({ challenge, progress, onClose, onSave }) {
       <form onSubmit={submit} className="max-h-[90vh] w-full max-w-sm space-y-4 overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h3 id="log-set-title" className="text-base font-bold text-foreground">
-            Log a Set
+            Log Reps
           </h3>
           <button type="button" onClick={onClose} aria-label="Close" className="text-muted hover:text-foreground">
             <CloseIcon />
           </button>
         </div>
         <p className="-mt-2 text-meta text-muted-2">
-          Today: {progress.todayTotal}/{progress.goal}
+          Today: {progress.todayTotal}/{progress.goal} {challenge.exercise}
           {left > 0 ? ` · ${left} to go` : " · goal reached"}
         </p>
 
@@ -186,7 +148,7 @@ function LogSetModal({ challenge, progress, onClose, onSave }) {
         )}
 
         <label className="block">
-          <span className="text-xs font-medium text-muted">Push-ups in this set</span>
+          <span className="text-xs font-medium text-muted">{challenge.exercise.replace(/^./, (c) => c.toUpperCase())} in this set</span>
           <input
             inputMode="numeric"
             autoFocus
@@ -196,50 +158,17 @@ function LogSetModal({ challenge, progress, onClose, onSave }) {
             className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-lg font-bold text-foreground focus:border-rival-red focus:outline-none"
           />
         </label>
-        <div className="flex gap-2">
-          {[10, 20, 25, ...(left > 0 && ![10, 20, 25].includes(left) && left <= MAX_SET ? [left] : [])].map((n) => (
+        <div className="flex flex-wrap gap-2">
+          {presets.map((n) => (
             <button key={n} type="button" onClick={() => setValue(String(n))} className="rounded-full bg-surface-raised px-3 py-1.5 text-meta font-semibold text-foreground-secondary">
               {n === left ? `${n} (finish)` : n}
             </button>
           ))}
         </div>
 
-        <fieldset>
-          <legend className="text-xs font-medium text-muted">Proof (optional)</legend>
-          <div className="mt-2 flex gap-2">
-            {[
-              ["none", "None"],
-              ["photo", "Photo"],
-              ["video", "Video"],
-            ].map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={proof === k}
-                onClick={() => {
-                  setProof(k);
-                  setFileError(null);
-                }}
-                className={`flex-1 rounded-full px-3 py-1.5 text-meta font-bold ${proof === k ? "bg-foreground text-background" : "bg-surface-raised text-muted"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {proof === "photo" && (
-            <input type="file" accept="image/*" onChange={pickPhoto} aria-label="Photo" className="mt-2 block w-full text-meta text-muted" />
-          )}
-          {proof === "video" && (
-            <input type="file" accept="video/mp4,video/quicktime,video/webm" onChange={pickVideo} aria-label="Video" className="mt-2 block w-full text-meta text-muted" />
-          )}
-          {proof === "photo" && photoUrl && <p className="mt-1 text-meta text-emerald-400">Photo ready.</p>}
-          {proof === "video" && video && <p className="mt-1 text-meta text-emerald-400">Video ready ({Math.round(video.seconds)} s).</p>}
-          {fileError && <p className="mt-1 text-meta text-rival-red">{fileError}</p>}
-        </fieldset>
-
         {error && <p className="text-center text-meta text-rival-red">{error}</p>}
         <button type="submit" disabled={!canSave} className="btn btn-primary w-full">
-          {status === "uploading" ? "Uploading video…" : status === "saving" ? "Saving…" : "Log Set"}
+          {saving ? "Saving…" : "Log Reps"}
         </button>
       </form>
     </div>
@@ -323,8 +252,6 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
   const [showLog, setShowLog] = useState(openLog);
   const [showLeave, setShowLeave] = useState(false);
   const [showJoin, setShowJoin] = useState(false);
-  const [lightboxUrl, setLightboxUrl] = useState(null);
-  const [videoUrl, setVideoUrl] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = (text, ms = 2500) => {
@@ -334,7 +261,7 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
 
   const mine = challenge.myResult;
   const progress = challenge.trainingProgress?.hundred || null;
-  const version = versionFor(mine?.version);
+  const version = versionFor(challenge, mine?.version);
   // The last 30 days' sets (older ones are kept as daily totals); today's and yesterday's can be deleted.
   const recentLogs = (mine?.logs || []).slice(0, 60);
   const [today] = useState(() => centralToday());
@@ -352,19 +279,13 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
     setShowLog(false);
     if (result.completed) showToast("Day 100 · You showed up. Moment taken. 🏆", 6000);
     else if (result.milestones?.length) showToast(`Day ${result.milestones[result.milestones.length - 1]} badge earned 🔥`, 5000);
-    else showToast("Set logged");
+    else showToast("Logged");
   };
 
   const handleDelete = async (log) => {
-    if (!window.confirm(`Delete this set (${log.value} push-ups)?`)) return;
+    if (!window.confirm(`Delete this set (${log.value} ${challenge.exercise})?`)) return;
     const result = await deleteTrainingLog(challenge.id, log.id);
     showToast(result.ok ? "Set deleted" : result.error);
-  };
-
-  const openVideo = async (path) => {
-    const { data } = await supabase.storage.from(VIDEO_BUCKET).createSignedUrl(path, 60 * 60);
-    if (data?.signedUrl) setVideoUrl(data.signedUrl);
-    else showToast("Couldn't open that video.");
   };
 
   const handleLeave = async () => {
@@ -446,19 +367,10 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
                 <ul className="mt-4 divide-y divide-border-subtle border-t border-border-subtle" data-testid="hundred-logs">
                   {recentLogs.map((log) => (
                     <li key={log.id} className="flex items-center gap-3 py-2.5">
-                      {log.photoUrl && (
-                        <button type="button" onClick={() => setLightboxUrl(log.photoUrl)} className="shrink-0 overflow-hidden rounded-md border border-border-subtle" aria-label="View photo">
-                          {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
-                          <img src={log.photoUrl} alt="" loading="lazy" className="h-9 w-9 object-cover" />
-                        </button>
-                      )}
-                      {log.videoPath && (
-                        <button type="button" onClick={() => openVideo(log.videoPath)} className="shrink-0 rounded-md border border-border-subtle px-2 py-1 text-label text-muted" aria-label="Watch video">
-                          ▶ Video
-                        </button>
-                      )}
                       <span className="min-w-0 flex-1">
-                        <span className="block text-body font-semibold text-foreground">{log.value} push-ups</span>
+                        <span className="block text-body font-semibold text-foreground">
+                          {log.value} {challenge.exercise}
+                        </span>
                         <span className="block text-meta text-muted-2">{formatRunDay(log.date)}</span>
                       </span>
                       {log.date >= editableFrom && (
@@ -484,15 +396,12 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
         <div className="mt-10 space-y-10 px-4">
           <Section title="Versions">
             <ul className="space-y-2">
-              {["standard", "scaled", "half"].map((k) => {
-                const v = versionFor(k);
-                return (
-                  <li key={k} className="flex justify-between rounded-xl border border-border-subtle bg-surface px-3 py-2">
-                    <span className="font-semibold text-foreground">{v.label}</span>
-                    <span>{v.detail}</span>
-                  </li>
-                );
-              })}
+              {versionsFor(challenge).map((v) => (
+                <li key={v.key} className="flex justify-between gap-3 rounded-xl border border-border-subtle bg-surface px-3 py-2">
+                  <span className="font-semibold text-foreground">{v.label}</span>
+                  <span className="text-right">{v.detail}</span>
+                </li>
+              ))}
             </ul>
             <p className="mt-2 text-meta text-muted-2">Pick one when you join. Your badges show it. You can change it until you log your first set.</p>
           </Section>
@@ -501,7 +410,7 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
             <ol className="space-y-4">
               {[
                 "Join and pick your version. Day 1 is the day you join (Central time).",
-                "Split your reps through the day. Tap Log a Set after each one; they add up toward today's goal.",
+                "Split your reps through the day. Tap Log Reps after each set; they add up toward today's goal.",
                 "Hit your goal before midnight, Central. Then do it again tomorrow, for 100 days.",
                 passRule,
               ].map((step, i) => (
@@ -518,12 +427,12 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
           </Section>
 
           {challenge.standard?.length > 0 && (
-            <Section title="Push-Up Standard">
+            <Section title="Movement Standard">
               <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
                 {challenge.standard.map((rule) => (
                   <li key={rule}>{rule}</li>
                 ))}
-                <li>Scaled: knee push-ups, or hands on a bench, box or wall. Same depth and lockout.</li>
+                {challenge.exercise === "push-ups" && <li>Scaled: knee push-ups, or hands on a bench, box or wall. Same depth and lockout.</li>}
               </ul>
             </Section>
           )}
@@ -532,9 +441,13 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
             <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
               <li>Days run midnight to midnight, Central time. Log today&apos;s sets, or yesterday&apos;s until the end of today.</li>
               <li>A day counts once its sets reach your daily goal.</li>
-              <li>Photo or video proof is optional. Sets and proof older than 30 days are kept only as daily totals.</li>
+              <li>No photo or video needed: this one is for your own accountability.</li>
               <li>Badges at Day 7, 30, 50 and 100. This is a personal challenge: no points and no ranking.</li>
-              <li>If you haven&apos;t hit today&apos;s goal by {hourLabel(REMINDER_HOUR)} Central, you&apos;ll get a reminder (Settings → Notifications → daily challenge reminders).</li>
+              <li>You can do more than one 100-day challenge at the same time.</li>
+              <li>
+                Until today&apos;s goal is done, you&apos;ll see a reminder each time you open the app, and a push notification at{" "}
+                {PUSH_REMINDER_HOURS.map(hourLabel).join(" and ")} Central if you&apos;ve turned them on (Settings → Notifications).
+              </li>
             </ul>
           </Section>
 
@@ -577,7 +490,7 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
               <span className="btn btn-secondary pointer-events-none flex-1 text-emerald-400">Completed 🏆</span>
             ) : (
               <button onClick={() => setShowLog(true)} disabled={!challenge.open || challenge.paused} className="btn btn-primary flex-1">
-                Log a Set
+                Log Reps
               </button>
             )}
           </div>
@@ -602,8 +515,6 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
         />
       )}
       {showLeave && <LeaveModal onCancel={() => setShowLeave(false)} onLeave={handleLeave} />}
-      {lightboxUrl && <PhotoLightbox photoUrl={lightboxUrl} onClose={() => setLightboxUrl(null)} />}
-      {videoUrl && <VideoLightbox url={videoUrl} onClose={() => setVideoUrl(null)} />}
     </div>
   );
 }

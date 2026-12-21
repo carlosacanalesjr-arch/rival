@@ -21,7 +21,7 @@ export async function GET(request, { params }) {
     .map(({ p, progress }) => ({
       name: p.name,
       initials: p.initials,
-      version: versionFor(p.version)?.label || "Standard",
+      version: versionFor(p, p.version)?.label || "Standard",
       finishedOn: progress?.completedOn || p.completedAt?.slice(0, 10) || null,
       isSelf: p.userId === caller.userId,
     }))

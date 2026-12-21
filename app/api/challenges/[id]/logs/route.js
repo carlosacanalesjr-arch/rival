@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import { getChallenge, publicParticipation } from "@/app/lib/server/challengeStore";
-import { addTrainingLog, checkUploadedVideo, deleteTrainingLog, isOwnVideoPath, StrengthError } from "@/app/lib/server/strengthStore";
+import { addTrainingLog, deleteTrainingLog, StrengthError } from "@/app/lib/server/strengthStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { formatRunDay, isValidRunDate } from "@/app/lib/runningGoals";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
-import { isTrainingChallenge, logUnitWord, MAX_LOG_VALUE, MAX_VIDEO_SECONDS, VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
+import { isTrainingChallenge, logUnitWord, MAX_LOG_VALUE } from "@/app/lib/strengthChallenges";
 import { BACKFILL_DAYS, MAX_SET, addDays, centralToday, isHundredDays } from "@/app/lib/hundredDays";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
@@ -129,48 +129,21 @@ export async function POST(request, { params }) {
   return saved;
 }
 
-// The 100-day challenge (app/lib/hundredDays.js): reps for today or yesterday (Central), never
-// before the member's own start day, with an optional photo or video. Personal and badge-only, so
-// no one-time code: proof is there for the member's own record.
+// The 100-day daily challenges (app/lib/hundredDays.js): reps for today or yesterday (Central),
+// never before the member's own start day. Personal and badge-only: no photo, video or code.
 async function logHundredDays(request, caller, challenge, body) {
   const value = Number(body.value);
   if (!Number.isInteger(value) || value <= 0 || value > MAX_SET) {
-    return Response.json({ error: `Enter how many push-ups (1–${MAX_SET}).` }, { status: 400 });
+    return Response.json({ error: `Enter how many ${logUnitWord(challenge)} (1–${MAX_SET}).` }, { status: 400 });
   }
   const today = centralToday();
   const date = typeof body.date === "string" ? body.date : today;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today || date < addDays(today, -BACKFILL_DAYS)) {
     return Response.json({ error: "Log sets for today or yesterday." }, { status: 400 });
   }
-  let photoUrl = null;
-  if (body.photoUrl != null && body.photoUrl !== "") {
-    if (typeof body.photoUrl !== "string" || !PHOTO_PATTERN.test(body.photoUrl)) {
-      return Response.json({ error: "Attach a PNG, JPEG, WebP, or GIF photo" }, { status: 400 });
-    }
-    if (body.photoUrl.length > MAX_PHOTO_CHARS) return Response.json({ error: "Photo is too large. Try a smaller image." }, { status: 413 });
-    photoUrl = body.photoUrl;
-  }
-  let video = null;
-  if (body.videoPath) {
-    if (!isOwnVideoPath(body.videoPath, caller.userId, challenge.id)) return Response.json({ error: "That video can't be used." }, { status: 400 });
-    const seconds = Number(body.videoSeconds);
-    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > MAX_VIDEO_SECONDS + 1) {
-      return Response.json({ error: `Videos can be up to ${MAX_VIDEO_SECONDS} seconds long.` }, { status: 400 });
-    }
-    const problem = await checkUploadedVideo(getUserSupabase(request), body.videoPath);
-    if (problem) return Response.json({ error: problem.error }, { status: problem.status });
-    video = { videoPath: body.videoPath, videoSeconds: Math.round(seconds * 10) / 10 };
-  }
-  if (photoUrl && video) return Response.json({ error: "Attach a photo or a video, not both." }, { status: 400 });
-  const removeVideos = (paths) => getUserSupabase(request).storage.from(VIDEO_BUCKET).remove(paths);
   return handled(() =>
     withUserLock(caller.userId, async () => {
-      const { updated, newlyCompleted, newMilestones } = await addTrainingLog(
-        challenge,
-        caller.userId,
-        { id: randomUUID().slice(0, 8), value, date, photoUrl, ...(video || {}) },
-        { removeVideos }
-      );
+      const { updated, newlyCompleted, newMilestones } = await addTrainingLog(challenge, caller.userId, { id: randomUUID().slice(0, 8), value, date });
       return Response.json({ participation: publicParticipation(updated), completed: newlyCompleted, milestones: newMilestones }, { status: 201 });
     })
   );
@@ -187,7 +160,6 @@ export async function DELETE(request, { params }) {
   return handled(() =>
     withUserLock(caller.userId, async () => {
       const { updated, log } = await deleteTrainingLog(challenge, caller.userId, logId);
-      if (log?.videoPath) await getUserSupabase(request).storage.from(VIDEO_BUCKET).remove([log.videoPath]).catch(() => {});
       // A deleted log's photo no longer counts as used before.
       await forgetMedia(logMediaKey(caller.userId, logId), log?.mediaKeys || []).catch(() => {});
       return Response.json({ participation: publicParticipation(updated) });
