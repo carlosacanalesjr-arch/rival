@@ -7,7 +7,7 @@ import BottomNav from "@/app/components/BottomNav";
 import CardCarousel from "@/app/components/CardCarousel";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
-import { canOpenChallenge } from "@/app/lib/challengeCategories";
+import { CHALLENGE_CATEGORIES, canOpenChallenge, canOpenChallengeCategory } from "@/app/lib/challengeCategories";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
@@ -15,7 +15,7 @@ import OverallRankings from "@/app/components/OverallRankings";
 import { HomeChallengeCard } from "@/app/components/ChallengeCards";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
-import { SECTION_SIZE, SECTIONS, browseUrl, isListed, isPast, orderChallenges, pinRank, sectionOf } from "@/app/lib/challengeLayout";
+import { CATEGORY_FILTERS, CATEGORY_GROUPS, groupOf, isListed, isPast, orderChallenges, pinRank } from "@/app/lib/challengeLayout";
 
 // "Aug 1, 2026" + "Aug 31, 2026" -> "Aug 1 – Aug 31, 2026"; different years keep both in full.
 export function formatDateRange(startDate, endDate) {
@@ -121,80 +121,174 @@ export function ChallengeCard({ challenge, onOpen, preview = false }) {
   );
 }
 
-// One section: its first SECTION_SIZE cards in a swipeable row, the total, and "See all" (the full
-// challenge menu with this section's filters).
-function ChallengeSection({ title, hint, items, seeAll, onOpen, progress = false, testId }) {
-  const router = useRouter();
-  const shown = items.slice(0, SECTION_SIZE);
+function ComingSoonBadge() {
+  return <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-400">Coming Soon</span>;
+}
+
+// When a challenge runs, in one short line.
+function whenText(c) {
+  if (c.rolling) return "Starts when you join";
+  if (c.kind === "running-goal" || c.custom) return c.dateRange;
+  if (c.startDate && c.endDate) return formatDateRange(c.startDate, c.endDate);
+  return c.duration || "";
+}
+
+// One challenge inside an opened category: name, dates, and Join / Joined.
+function ChallengeRow({ c, onOpen }) {
   return (
-    <section className="mt-10" data-testid={testId}>
-      <div className="flex items-start justify-between gap-3 px-4">
-        <div className="min-w-0">
-          <h2 className="text-heading text-foreground">
-            {title}
-            <span className="ml-2 text-meta font-normal text-muted-2">{items.length}</span>
-          </h2>
-          {hint && <p className="mt-0.5 text-meta text-muted-2">{hint}</p>}
-        </div>
-        {seeAll && (
-          <button onClick={() => router.push(seeAll)} className="-my-1 min-h-11 shrink-0 px-1 text-meta font-semibold text-rival-red">
-            See all
-          </button>
+    <li>
+      <div
+        role="link"
+        tabIndex={0}
+        onClick={() => onOpen(c.id)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onOpen(c.id);
+          }
+        }}
+        className="flex cursor-pointer items-center gap-3 rounded-2xl border border-border-subtle bg-surface px-3.5 py-3"
+        data-testid="category-challenge"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            {pinRank(c) >= 0 && (
+              <span className="shrink-0 text-rival-red" aria-label="Featured" title="Featured">
+                📌
+              </span>
+            )}
+            <span className="truncate text-body font-semibold text-foreground">{c.title}</span>
+          </span>
+          <span className="mt-0.5 block truncate text-meta text-muted-2">{whenText(c)}</span>
+        </span>
+        {c.joined ? (
+          <span className="shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-emerald-400">Joined</span>
+        ) : (
+          <ChallengeJoinButton challenge={c} size="sm" compact className="shrink-0 !w-auto px-4" />
         )}
       </div>
+    </li>
+  );
+}
+
+// One category: a row with the name, Coming Soon badge, count and an arrow. Opened, it lists its
+// challenges under small headings (Weekly, Monthly, Max reps, For time, Personal); empty headings
+// are left out.
+function CategoryRow({ name, items, launched, locked, open, onToggle, onOpen }) {
+  const groups = CATEGORY_GROUPS.map((g) => ({ ...g, items: items.filter((c) => groupOf(c) === g.key) })).filter((g) => g.items.length > 0);
+  const panelId = `category-panel-${name.replace(/\W+/g, "-")}`;
+  return (
+    <section className="rounded-3xl border border-border-subtle bg-surface" data-testid={`category-${name}`}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={panelId}
+        className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left"
+        data-testid={`category-toggle-${name}`}
+      >
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rival-red/10 text-rival-red">
+          <CategoryIcon category={name} size={18} />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-subheading text-foreground">{name}</span>
+        {!launched && <ComingSoonBadge />}
+        {!locked && <span className="shrink-0 rounded-full bg-surface-raised px-2 py-0.5 text-meta font-semibold text-muted">{items.length}</span>}
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          className={`shrink-0 text-muted-2 transition-transform ${open ? "rotate-180" : ""}`}
+          aria-hidden
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div id={panelId} className="border-t border-border-subtle px-3 pb-4 pt-1">
+          {locked ? (
+            <p className="px-1 pt-3 text-center text-meta text-muted-2">{name} challenges are on the way. Check back soon.</p>
+          ) : groups.length === 0 ? (
+            <p className="px-1 pt-3 text-center text-meta text-muted-2">No {name} challenges right now. Check back soon.</p>
+          ) : (
+            groups.map((g) => (
+              <div key={g.key} className="mt-3" data-testid={`group-${g.key}`}>
+                <h3 className="px-1 text-label uppercase text-muted-2">
+                  {g.title} <span className="font-normal">· {g.items.length}</span>
+                </h3>
+                <ul className="mt-1.5 space-y-2">
+                  {g.items.map((c) => (
+                    <ChallengeRow key={c.id} c={c} onOpen={onOpen} />
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// My Challenges: the joined ones as cards with progress, in a swipeable row.
+function MyChallenges({ items }) {
+  return (
+    <section className="mt-8" data-testid="section-mine">
+      <h2 className="px-4 text-heading text-foreground">
+        My Challenges
+        <span className="ml-2 text-meta font-normal text-muted-2">{items.length}</span>
+      </h2>
       <div className="mt-4">
-        {shown.length > 0 ? (
-          <CardCarousel label={title} dots={false}>
-            {shown.map((c) => (progress ? <HomeChallengeCard key={c.id} c={c} showProgress /> : <ChallengeCard key={c.id} challenge={c} onOpen={onOpen} />))}
-          </CardCarousel>
-        ) : (
-          <div className="mx-4 flex min-h-20 items-center justify-center rounded-3xl border border-dashed border-border-subtle px-6 text-center text-meta text-muted-2">
-            Nothing here right now. Check back soon.
-          </div>
-        )}
+        <CardCarousel label="My Challenges" dots={false}>
+          {items.map((c) => (
+            <HomeChallengeCard key={c.id} c={c} showProgress />
+          ))}
+        </CardCarousel>
       </div>
     </section>
   );
 }
 
-// The Challenges page: My Challenges, then Starting soon / Compete / Personal, three cards each
-// (app/lib/challengeLayout.js), each with "See all" to the full menu (/challenges/browse) where
-// members filter by category, type, length and joined, and search.
+// The Challenges page: My Challenges (hidden if none), then one collapsible row per category
+// (Running, HYROX, DEKA, Strength), all closed to start and one open at a time. Pinned challenges
+// (Admin > Challenges) come first in their category.
 export default function ChallengesScreen() {
   const router = useRouter();
   const { challenges, points, judgingCount } = useChallenges();
   const { user } = useAuth();
   const isTrainer = Boolean(user?.isTrainer);
   const [now] = useState(() => Date.now());
+  const [openCategory, setOpenCategory] = useState(null);
 
-  // Categories that haven't launched are left out here (the menu shows them as Coming Soon);
-  // trainer/admin accounts see them.
   const visible = challenges.filter((c) => canOpenChallenge(c, isTrainer));
-  const listed = visible.filter(isListed);
-  const mine = orderChallenges(
-    listed.filter((c) => c.joined),
-    now
-  );
-  const bySection = Object.fromEntries(
-    SECTIONS.map(({ key }) => [
-      key,
-      orderChallenges(
-        listed.filter((c) => !c.joined && sectionOf(c) === key),
-        now
-      ),
-    ])
-  );
+  const listed = orderChallenges(visible.filter(isListed), now);
+  const mine = listed.filter((c) => c.joined);
   const past = orderChallenges(visible.filter(isPast), now).reverse();
-  const totalOpen = listed.length;
+  // The four categories, plus any other with challenges this account can see (trainer accounts).
+  const names = [...CATEGORY_FILTERS, ...new Set(listed.map((c) => c.category))].filter((n, i, all) => all.indexOf(n) === i);
+  const categories = names.map((name) => {
+    const category = CHALLENGE_CATEGORIES.find((c) => c.name === name);
+    return {
+      name,
+      items: listed.filter((c) => c.category === name),
+      launched: category ? category.launched : true,
+      locked: category ? !canOpenChallengeCategory(name, isTrainer) : false,
+    };
+  });
+  if (past.length) categories.push({ name: "Past Challenges", items: past, launched: true, locked: false, past: true });
 
   const openChallenge = (id) => router.push(`/challenges/${id}`);
+  const toggle = (name) => setOpenCategory((cur) => (cur === name ? null : name));
 
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-background">
       <TopBar />
 
       {/* Phone-width column everywhere except desktop (lg+), where the page widens so the "How
-          Challenges Work" steps can sit side by side and more cards fit in each row. */}
+          Challenges Work" steps can sit side by side. */}
       <main className="mx-auto w-full max-w-md flex-1 pb-28 lg:max-w-3xl">
         <div className="px-4 pt-8">
           <div className="flex items-center justify-between gap-3">
@@ -224,53 +318,68 @@ export default function ChallengesScreen() {
               <span className="shrink-0 text-meta font-bold text-foreground">Judge</span>
             </button>
           )}
-          {/* The full menu: filters and every category. */}
-          <button
-            onClick={() => router.push(browseUrl())}
-            className="mt-5 flex min-h-12 w-full items-center gap-3 rounded-2xl border border-border-subtle bg-surface px-4 py-3 text-left"
-            data-testid="browse-all"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-muted-2" aria-hidden>
-              <path d="M4 6h16M7 12h10M10 18h4" />
-            </svg>
-            <span className="flex-1 text-body text-muted-2">Browse and filter all challenges</span>
-            <span className="text-meta text-muted-2">{totalOpen}</span>
-          </button>
         </div>
 
         <div className="px-4 pt-6 empty:hidden">
           <ChallengesIntroCard />
         </div>
 
-        {mine.length > 0 && (
-          <ChallengeSection
-            testId="section-mine"
-            title="My Challenges"
-            items={mine}
-            progress
-            seeAll={browseUrl({ joined: "yes" })}
-            onOpen={openChallenge}
-          />
-        )}
-        {SECTIONS.map((section) => (
-          <ChallengeSection
-            key={section.key}
-            testId={`section-${section.key}`}
-            title={section.title}
-            hint={section.hint}
-            items={bySection[section.key]}
-            seeAll={browseUrl(section.filters)}
-            onOpen={openChallenge}
-          />
-        ))}
-        {past.length > 0 && (
-          <ChallengeSection testId="section-past" title="Past Challenges" items={past} seeAll={browseUrl({ past: true })} onOpen={openChallenge} />
-        )}
+        {mine.length > 0 && <MyChallenges items={mine} />}
+
+        <section className="mt-8 px-4" data-testid="categories">
+          <h2 className="text-heading text-foreground">Browse by category</h2>
+          <div className="mt-4 space-y-3">
+            {categories.map((cat) =>
+              cat.past ? (
+                <PastRow key={cat.name} items={cat.items} open={openCategory === cat.name} onToggle={() => toggle(cat.name)} onOpen={openChallenge} />
+              ) : (
+                <CategoryRow key={cat.name} {...cat} open={openCategory === cat.name} onToggle={() => toggle(cat.name)} onOpen={openChallenge} />
+              )
+            )}
+          </div>
+        </section>
 
         <OverallRankings />
       </main>
 
       <BottomNav wide />
     </div>
+  );
+}
+
+// Ended challenges, newest first, in the same collapsible style (no groups).
+function PastRow({ items, open, onToggle, onOpen }) {
+  return (
+    <section className="rounded-3xl border border-border-subtle bg-surface" data-testid="category-Past Challenges">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left" data-testid="category-toggle-Past Challenges">
+        <span className="min-w-0 flex-1 truncate text-subheading text-muted">Past Challenges</span>
+        <span className="shrink-0 rounded-full bg-surface-raised px-2 py-0.5 text-meta font-semibold text-muted">{items.length}</span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className={`shrink-0 text-muted-2 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden>
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <ul className="space-y-2 border-t border-border-subtle px-3 pb-4 pt-3">
+          {items.map((c) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                onClick={() => onOpen(c.id)}
+                className="flex w-full items-center gap-3 rounded-2xl border border-border-subtle bg-surface px-3.5 py-3 text-left"
+                data-testid="past-challenge"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body font-semibold text-foreground">{c.title}</span>
+                  <span className="mt-0.5 block truncate text-meta text-muted-2">
+                    {c.category} · Ended {c.endDate}
+                  </span>
+                </span>
+                {c.joined && <span className="shrink-0 text-meta font-semibold text-muted">View results</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

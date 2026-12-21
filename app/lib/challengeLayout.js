@@ -37,6 +37,23 @@ export const JOINED_FILTERS = [
   { key: "no", label: "Not joined" },
 ];
 
+// The small headings inside an opened category on the Challenges page, in order.
+export const CATEGORY_GROUPS = [
+  { key: "weekly", title: "Weekly" },
+  { key: "monthly", title: "Monthly" },
+  { key: "max", title: "Max reps" },
+  { key: "time", title: "For time" },
+  { key: "personal", title: "Personal (100-day)" },
+];
+
+// Which of those a challenge goes under: competitive tests by type (Max reps / For time),
+// personal and 100-day challenges under Personal, goal challenges by their length.
+export function groupOf(c) {
+  const type = challengeType(c);
+  if (type !== "goal") return type;
+  return challengeLength(c) === "weekly" ? "weekly" : "monthly";
+}
+
 export const SECTIONS = [
   { key: "soon", title: "Starting soon", hint: "Weekly and monthly goals open to join", filters: { type: ["goal"], joined: "no" } },
   { key: "compete", title: "Compete", hint: "Max reps, for time and machine tests", filters: { type: ["max", "time"] } },

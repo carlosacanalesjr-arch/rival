@@ -10,7 +10,7 @@ import { endsInLabel, isChallengeNotStarted } from "@/app/lib/challengeDates";
 import CardCarousel from "@/app/components/CardCarousel";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
 import { formatChallengeScore } from "@/app/lib/customChallenges";
-import { SECTION_SIZE, browseUrl, orderChallenges } from "@/app/lib/challengeLayout";
+import { SECTION_SIZE, orderChallenges } from "@/app/lib/challengeLayout";
 import { useState } from "react";
 
 // Home's two challenge rows, each SECTION_SIZE cards and a "See all" link to the full challenge
@@ -154,11 +154,11 @@ export default function ChallengeCards() {
           title="My Challenges"
           items={mine}
           showProgress
-          seeAll={mine.length ? browseUrl({ joined: "yes" }) : null}
+          seeAll={mine.length ? "/challenges" : null}
           empty="You haven't joined any challenges yet. Join one below to start earning points."
         />
       )}
-      <Row title="Upcoming Challenges" items={upcoming} seeAll={browseUrl({ joined: "no" })} empty="No upcoming challenges right now. Check back soon." />
+      <Row title="Upcoming Challenges" items={upcoming} seeAll="/challenges" empty="No upcoming challenges right now. Check back soon." />
     </>
   );
 }
