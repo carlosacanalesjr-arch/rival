@@ -1,136 +1,28 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
 import CardCarousel from "@/app/components/CardCarousel";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
-import { CHALLENGE_CATEGORIES, canOpenChallengeCategory } from "@/app/lib/challengeCategories";
+import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
 import OverallRankings from "@/app/components/OverallRankings";
-import { formatGoalProgress, GOAL_SPORTS } from "@/app/lib/runningGoals";
+import { HomeChallengeCard } from "@/app/components/ChallengeCards";
+import { formatGoalProgress } from "@/app/lib/runningGoals";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
-
-// Running goals say whether they're weekly or monthly. Any other challenge is Monthly unless it
-// sets `cadence: "daily"` (single-session "do it once and log it" challenges).
-function getCadence(challenge) {
-  if (challenge.kind === "running-goal") return challenge.period; // "weekly" | "monthly"
-  return challenge.cadence === "daily" ? "daily" : "monthly";
-}
-
-function ChevronIcon({ open }) {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
-    >
-      <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
+import { SECTION_SIZE, SECTIONS, browseUrl, isListed, isPast, orderChallenges, pinRank, sectionOf } from "@/app/lib/challengeLayout";
 
 // "Aug 1, 2026" + "Aug 31, 2026" -> "Aug 1 – Aug 31, 2026"; different years keep both in full.
-function formatDateRange(startDate, endDate) {
+export function formatDateRange(startDate, endDate) {
   const [startMonthDay, startYear] = startDate.split(", ");
   const [endMonthDay, endYear] = endDate.split(", ");
   if (startYear === endYear) return `${startMonthDay} – ${endMonthDay}, ${endYear}`;
   return `${startDate} – ${endDate}`;
-}
-
-function ComingSoonBadge({ active = false }) {
-  return (
-    <span
-      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-        active ? "bg-rival-red/20 text-rival-red" : "bg-amber-500/15 text-amber-400"
-      }`}
-    >
-      Coming Soon
-    </span>
-  );
-}
-
-// Garmin-style "select a category" dropdown — same trigger/menu/outside-click pattern as
-// LevelSelector and FocusSelector in LevelFocusSelectors.js, sized full-width for the top of
-// the Challenges page instead of an inline chip. Every category in challengeCategories.js is
-// listed; ones that haven't launched carry a Coming Soon badge instead of a count.
-function CategoryDropdown({ categories, counts, selected, onSelect }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleOutsideClick = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, [open]);
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        className="flex min-h-14 w-full items-center justify-between rounded-2xl border border-border-subtle bg-surface px-5 py-4 text-left"
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <CategoryIcon category={selected.name} size={20} className="text-rival-red" />
-          <span className="truncate text-subheading text-foreground">{selected.name}</span>
-          {selected.launched ? (
-            <span className="shrink-0 text-meta text-muted-2">{counts[selected.name] ?? 0}</span>
-          ) : (
-            <ComingSoonBadge />
-          )}
-        </span>
-        <ChevronIcon open={open} />
-      </button>
-
-      {open && (
-        <div
-          role="listbox"
-          className="absolute left-0 right-0 top-full z-20 mt-1 max-h-80 overflow-y-auto rounded-2xl border border-border-subtle bg-surface-raised shadow-lg"
-        >
-          {categories.map((category) => {
-            const active = category.name === selected.name;
-            return (
-              <button
-                key={category.name}
-                role="option"
-                aria-selected={active}
-                onClick={() => {
-                  setOpen(false);
-                  onSelect(category.name);
-                }}
-                className={`flex min-h-12 w-full items-center justify-between gap-3 px-5 py-3 text-left text-body font-medium transition ${
-                  active ? "bg-rival-red/15 text-rival-red" : "text-foreground-secondary hover:bg-black/40"
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <CategoryIcon category={category.name} size={18} />
-                  <span className="truncate">{category.name}</span>
-                </span>
-                {category.launched ? (
-                  <span className="text-meta text-muted-2">{counts[category.name] ?? 0}</span>
-                ) : (
-                  <ComingSoonBadge active={active} />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
 }
 
 // One card in a horizontal challenge row. Deliberately minimal — icon banner, title, a one-line
@@ -160,8 +52,11 @@ export function ChallengeCard({ challenge, onOpen, preview = false }) {
             <CategoryIcon category={challenge.category} size={28} />
           </span>
         )}
-        {challenge.paused && (
+        {challenge.paused ? (
           <span className="absolute left-3 top-3 rounded-full bg-amber-500/90 px-2.5 py-1 text-label text-black">Paused</span>
+        ) : (
+          !preview &&
+          pinRank(challenge) >= 0 && <span className="absolute left-3 top-3 rounded-full bg-black/35 px-2.5 py-1 text-label text-white backdrop-blur-sm">Featured</span>
         )}
         <span className="absolute right-3 top-3 rounded-full bg-black/35 px-2.5 py-1 text-label text-white backdrop-blur-sm">
           {challenge.duration}
@@ -226,27 +121,35 @@ export function ChallengeCard({ challenge, onOpen, preview = false }) {
   );
 }
 
-// One cadence row — "Daily Challenges" or "Monthly Challenges" — either a swipeable card row
-// or a "Coming soon" placeholder when this category has nothing in that bucket yet.
-function ChallengeRow({ title, items, onOpen }) {
+// One section: its first SECTION_SIZE cards in a swipeable row, the total, and "See all" (the full
+// challenge menu with this section's filters).
+function ChallengeSection({ title, hint, items, seeAll, onOpen, progress = false, testId }) {
+  const router = useRouter();
+  const shown = items.slice(0, SECTION_SIZE);
   return (
-    <section className="mt-10">
-      <div className="flex items-baseline justify-between px-4">
-        <h2 className="text-heading text-foreground">{title}</h2>
-        <span className="text-meta text-muted-2">
-          {items.length} {items.length === 1 ? "challenge" : "challenges"}
-        </span>
+    <section className="mt-10" data-testid={testId}>
+      <div className="flex items-start justify-between gap-3 px-4">
+        <div className="min-w-0">
+          <h2 className="text-heading text-foreground">
+            {title}
+            <span className="ml-2 text-meta font-normal text-muted-2">{items.length}</span>
+          </h2>
+          {hint && <p className="mt-0.5 text-meta text-muted-2">{hint}</p>}
+        </div>
+        {seeAll && (
+          <button onClick={() => router.push(seeAll)} className="-my-1 min-h-11 shrink-0 px-1 text-meta font-semibold text-rival-red">
+            See all
+          </button>
+        )}
       </div>
       <div className="mt-4">
-        {items.length > 0 ? (
-          <CardCarousel label={title}>
-            {items.map((challenge) => (
-              <ChallengeCard key={challenge.id} challenge={challenge} onOpen={onOpen} />
-            ))}
+        {shown.length > 0 ? (
+          <CardCarousel label={title} dots={false}>
+            {shown.map((c) => (progress ? <HomeChallengeCard key={c.id} c={c} showProgress /> : <ChallengeCard key={c.id} challenge={c} onOpen={onOpen} />))}
           </CardCarousel>
         ) : (
-          <div className="mx-4 flex h-32 items-center justify-center rounded-3xl border border-dashed border-border-subtle text-meta text-muted-2">
-            Coming soon
+          <div className="mx-4 flex min-h-20 items-center justify-center rounded-3xl border border-dashed border-border-subtle px-6 text-center text-meta text-muted-2">
+            Nothing here right now. Check back soon.
           </div>
         )}
       </div>
@@ -254,66 +157,35 @@ function ChallengeRow({ title, items, onOpen }) {
   );
 }
 
-// What members see in a category that hasn't launched (challengeCategories.js).
-function CategoryComingSoon({ category }) {
-  return (
-    <section className="mx-4 mt-10 flex flex-col items-center rounded-3xl border border-dashed border-border-subtle px-6 py-12 text-center">
-      <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rival-red/10 text-rival-red">
-        <CategoryIcon category={category} size={28} />
-      </span>
-      <div className="mt-4">
-        <ComingSoonBadge />
-      </div>
-      <p className="mt-3 text-subheading text-foreground">Challenges coming soon</p>
-      <p className="mt-1.5 text-body text-muted">{category} challenges are on the way. Check back soon.</p>
-    </section>
-  );
-}
-
+// The Challenges page: My Challenges, then Starting soon / Compete / Personal, three cards each
+// (app/lib/challengeLayout.js), each with "See all" to the full menu (/challenges/browse) where
+// members filter by category, type, length and joined, and search.
 export default function ChallengesScreen() {
   const router = useRouter();
   const { challenges, points, judgingCount } = useChallenges();
   const { user } = useAuth();
   const isTrainer = Boolean(user?.isTrainer);
+  const [now] = useState(() => Date.now());
 
-  const [selectedName, setSelectedName] = useState(CHALLENGE_CATEGORIES[0].name);
-  const selectedCategory =
-    CHALLENGE_CATEGORIES.find((c) => c.name === selectedName) ?? CHALLENGE_CATEGORIES[0];
-  // Members get the Coming Soon message in a category that hasn't launched; trainer/admin
-  // accounts see its challenges with a preview banner.
-  const locked = !canOpenChallengeCategory(selectedCategory.name, isTrainer);
-
-  // Running shows next week's / month's card for every mileage goal (runningGoals.js), since
-  // joining closes the moment a week/month starts and Join signs up for the one starting next
-  // Monday / the 1st. This week's / month's card shows too while the member is in it.
-  // The same goes for HYROX Row/SkiErg and DEKA Bike goals (runningGoals.js GOAL_SPORTS).
-  // Ended challenges move to Past Challenges (for goal challenges, only the ones the member was in).
-  const listed = challenges.filter((c) => {
-    if (c.ended) return false;
-    if (c.kind !== "running-goal") return true;
-    if (c.upcoming) return true;
-    return c.open && (c.joined || c.joinable);
-  });
-  const past = challenges.filter((c) => c.ended && (c.kind !== "running-goal" || c.joined));
-  const counts = Object.fromEntries(
-    CHALLENGE_CATEGORIES.map(({ name }) => [name, listed.filter((c) => c.category === name).length])
+  // Categories that haven't launched are left out here (the menu shows them as Coming Soon);
+  // trainer/admin accounts see them.
+  const visible = challenges.filter((c) => canOpenChallenge(c, isTrainer));
+  const listed = visible.filter(isListed);
+  const mine = orderChallenges(
+    listed.filter((c) => c.joined),
+    now
   );
-  const inCategory = listed.filter((c) => c.category === selectedCategory.name);
-  // Custom challenges (Admin > Challenges) get their own row, even in a category that hasn't
-  // launched (publishing one is its launch).
-  const customItems = inCategory.filter((c) => c.custom);
-  const items = inCategory.filter((c) => !c.custom);
-  const pastItems = past.filter((c) => c.category === selectedCategory.name);
-  const shownPast = locked ? pastItems.filter((c) => c.custom) : pastItems;
-  const dailyItems = items.filter((c) => getCadence(c) === "daily");
-  const weeklyItems = items.filter((c) => getCadence(c) === "weekly");
-  const monthlyItems = items.filter((c) => getCadence(c) === "monthly");
-  // Goal sports in this category (Running: run; HYROX: row, ski; DEKA: bike): a weekly and a
-  // monthly row for each.
-  const goalSports = Object.entries(GOAL_SPORTS).filter(([, sport]) => sport.category === selectedCategory.name);
-  const isStrength = selectedCategory.name === "Strength";
-  const trainingItems = items.filter(isTrainingChallenge);
-  const competitiveItems = items.filter((c) => !isTrainingChallenge(c));
+  const bySection = Object.fromEntries(
+    SECTIONS.map(({ key }) => [
+      key,
+      orderChallenges(
+        listed.filter((c) => !c.joined && sectionOf(c) === key),
+        now
+      ),
+    ])
+  );
+  const past = orderChallenges(visible.filter(isPast), now).reverse();
+  const totalOpen = listed.length;
 
   const openChallenge = (id) => router.push(`/challenges/${id}`);
 
@@ -352,56 +224,49 @@ export default function ChallengesScreen() {
               <span className="shrink-0 text-meta font-bold text-foreground">Judge</span>
             </button>
           )}
+          {/* The full menu: filters, search, every category. */}
+          <button
+            onClick={() => router.push(browseUrl())}
+            className="mt-5 flex min-h-12 w-full items-center gap-3 rounded-2xl border border-border-subtle bg-surface px-4 py-3 text-left"
+            data-testid="browse-all"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-muted-2" aria-hidden>
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <span className="flex-1 text-body text-muted-2">Search and filter all challenges</span>
+            <span className="text-meta text-muted-2">{totalOpen}</span>
+          </button>
         </div>
 
         <div className="px-4 pt-6 empty:hidden">
           <ChallengesIntroCard />
         </div>
 
-        <div className="px-4 pt-8 lg:max-w-md">
-          <CategoryDropdown
-            categories={CHALLENGE_CATEGORIES}
-            counts={counts}
-            selected={selectedCategory}
-            onSelect={setSelectedName}
+        {mine.length > 0 && (
+          <ChallengeSection
+            testId="section-mine"
+            title="My Challenges"
+            items={mine}
+            progress
+            seeAll={browseUrl({ joined: "yes" })}
+            onOpen={openChallenge}
           />
-          {!selectedCategory.launched && !locked && (
-            <p className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-400">
-              Trainer preview · members see {selectedCategory.name} as Coming Soon until its launch switch is on
-              (app/lib/challengeCategories.js).
-            </p>
-          )}
-        </div>
-
-        {customItems.length > 0 && <ChallengeRow title="Featured Challenges" items={customItems} onOpen={openChallenge} />}
-        {locked ? (
-          customItems.length === 0 && <CategoryComingSoon category={selectedCategory.name} />
-        ) : isStrength ? (
-          <>
-            <ChallengeRow title="Training Challenges" items={trainingItems} onOpen={openChallenge} />
-            <ChallengeRow title="Competitive Challenges" items={competitiveItems} onOpen={openChallenge} />
-          </>
-        ) : goalSports.length > 0 ? (
-          goalSports.map(([key, sport]) => {
-            const prefix = goalSports.length > 1 ? `${sport.name} · ` : "";
-            return (
-              <div key={key}>
-                <ChallengeRow title={`${prefix}Weekly Challenges`} items={weeklyItems.filter((c) => c.sport === key)} onOpen={openChallenge} />
-                <ChallengeRow title={`${prefix}Monthly Challenges`} items={monthlyItems.filter((c) => c.sport === key)} onOpen={openChallenge} />
-              </div>
-            );
-          })
-        ) : (
-          <>
-            <ChallengeRow title="Daily Challenges" items={dailyItems} onOpen={openChallenge} />
-            <ChallengeRow
-              title="Monthly Challenges"
-              items={monthlyItems}
-              onOpen={openChallenge}
-            />
-          </>
         )}
-        {shownPast.length > 0 && <ChallengeRow title="Past Challenges" items={shownPast} onOpen={openChallenge} />}
+        {SECTIONS.map((section) => (
+          <ChallengeSection
+            key={section.key}
+            testId={`section-${section.key}`}
+            title={section.title}
+            hint={section.hint}
+            items={bySection[section.key]}
+            seeAll={browseUrl(section.filters)}
+            onOpen={openChallenge}
+          />
+        ))}
+        {past.length > 0 && (
+          <ChallengeSection testId="section-past" title="Past Challenges" items={past} seeAll={browseUrl({ past: true })} onOpen={openChallenge} />
+        )}
 
         <OverallRankings />
       </main>

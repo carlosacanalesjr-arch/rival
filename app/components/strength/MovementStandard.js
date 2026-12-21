@@ -13,6 +13,8 @@ const GROUP_NAMES = {
   "ram-lunges": "RAM Alternating Reverse Lunges",
   "ram-burpees": "RAM Burpees",
   "wall-balls": "Wall Balls",
+  "air-squats": "Max Air Squats",
+  burpees: "Max Burpees",
 };
 
 // A test's movement standard (DEKA tests, app/lib/dekaTests.js; HYROX Wall Balls,
@@ -63,7 +65,7 @@ export default function MovementStandard({ challenge, compact = false }) {
           rows={8}
           maxLength={MOVEMENT_STANDARD_MAX}
           aria-label="Movement standard"
-          placeholder="What counts as a rep: start position, the throw, the catch, what doesn't count…"
+          placeholder="What counts as a rep: start position, depth, the finish, what doesn't count…"
           className="w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
         />
         <p className="mt-1 text-meta text-muted-3">

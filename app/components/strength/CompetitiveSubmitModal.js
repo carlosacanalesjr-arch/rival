@@ -88,8 +88,8 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
     ? "Your time (h:mm:ss or mm:ss)"
     : unit
       ? `${unit.label}${challenge.seconds ? ` in ${challenge.seconds} seconds` : ""}`
-      : challenge.unit === "reps"
-        ? `Reps in ${challenge.seconds === 60 ? "1 minute" : `${challenge.seconds} seconds`}`
+      : challenge.unit === "reps" || challenge.maxRepTest
+        ? `${challenge.maxRepTest ? challenge.unit.replace(/^./, (c) => c.toUpperCase()) : "Reps"} in ${challenge.seconds === 60 ? "1 minute" : `${challenge.seconds} seconds`}`
         : `Push-ups in ${challenge.seconds} seconds`;
 
   const handleFile = async (e) => {

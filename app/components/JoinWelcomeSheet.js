@@ -69,6 +69,13 @@ function baseJoinRules(challenge) {
       `Top 3${split ? " of each style" : " overall"} earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
     ];
   }
+  if (challenge.maxRepTest) {
+    return [
+      `Read the movement standard, then film the full set and your one-time code at the end (at most ${challenge.videoMaxSeconds} seconds), and submit your rep count.`,
+      `Goal: ${challenge.goal.toLowerCase()}. Submitting your video is finishing, and it earns ${FINISH_POINTS} points.`,
+      `Top 3 overall earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
+    ];
+  }
   if (challenge.dekaTest) {
     return [
       `Read the movement standard, then film the full burst (at most ${challenge.videoMaxSeconds} seconds) showing or saying your one-time code, and submit your rep count.`,

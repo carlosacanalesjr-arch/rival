@@ -11,7 +11,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { setChallengeData } from "@/app/lib/customChallenges";
 import { applyGoalSportOverrides } from "@/app/lib/runningGoals";
-import { applyCompetitiveOverrides } from "@/app/lib/strengthChallenges";
+import { applyCompetitiveOverrides, applyMaxRepOverrides } from "@/app/lib/strengthChallenges";
+import { applyChallengePins } from "@/app/lib/challengeLayout";
 import { applyDekaOverrides } from "@/app/lib/dekaTests";
 import { applyWallBallOverrides } from "@/app/lib/hyroxWallBalls";
 
@@ -49,6 +50,8 @@ export function applyTemplates(templates) {
   applyCompetitiveOverrides(templates?.strength_competitive || {});
   applyDekaOverrides(templates?.deka_tests || {});
   applyWallBallOverrides(templates?.hyrox_wall_balls || {});
+  applyMaxRepOverrides(templates?.strength_max_tests || {});
+  applyChallengePins(templates?.challenge_pins || {});
 }
 
 async function load() {

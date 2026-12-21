@@ -25,7 +25,10 @@ import {
   GOAL_SPORTS,
   nextRunningGoalChallenges,
 } from "@/app/lib/runningGoals";
+import { cleanPins } from "@/app/lib/challengeLayout";
 import {
+  cleanMaxRepSettings,
+  mergeMaxRepSettings,
   cleanCompetitiveOverride,
   COMPETITIVE_STRENGTH_TEMPLATES,
   currentCompetitiveStrengthChallenges,
@@ -51,6 +54,9 @@ export const dynamic = "force-dynamic";
 //   test-settings { key: "deka_tests" | "hyrox_wall_balls", group?, patch }  movement standards,
 //                ball weights and targets (app/lib/dekaTests.js, app/lib/hyroxWallBalls.js)
 //   deka       { movementStandard }  the DEKA sit-up throws' movement standard
+//   test-settings { key: "strength_max_tests", group: "air-squats" | "burpees", patch }  the
+//                Max Air Squats / Max Burpees movement standards (app/lib/strengthChallenges.js)
+//   pins       { ids }  challenges pinned to the top of their section (app/lib/challengeLayout.js)
 //
 // Before the migration is run, GET still lists the code-made challenges (with `ready: false`) and
 // every POST answers 503 with what to run.
@@ -168,7 +174,9 @@ function templatesPayload(saved) {
     tests: {
       deka_tests: cleanDekaSettings(saved?.deka_tests || {}),
       hyrox_wall_balls: cleanWallBallSettings(saved?.hyrox_wall_balls || {}),
+      strength_max_tests: cleanMaxRepSettings(saved?.strength_max_tests || {}),
     },
+    pins: cleanPins(saved?.challenge_pins || {}).ids,
   };
 }
 
@@ -455,10 +463,24 @@ async function saveTemplates(supabase, body) {
 // Templates never overwrite each other's fields. "deka_tests" needs
 // 20270103000000_deka_video_retention.sql and "hyrox_wall_balls" 20270104000000_wall_balls_dead_ball.sql
 // (before them, the table's check refuses the key).
+const MAX_TESTS_MIGRATION = "20270106000000_strength_max_tests_and_pins.sql";
 const TEST_SETTINGS = {
   deka_tests: { merge: (current, body) => mergeDekaSettings(current, body.group, body.patch), migration: "20270103000000_deka_video_retention.sql" },
   hyrox_wall_balls: { merge: (current, body) => mergeWallBallSettings(current, body.patch), migration: "20270104000000_wall_balls_dead_ball.sql" },
+  strength_max_tests: { merge: (current, body) => mergeMaxRepSettings(current, body.group, body.patch), migration: MAX_TESTS_MIGRATION },
 };
+
+// Pinned challenges (app/lib/challengeLayout.js), in order. Needs MAX_TESTS_MIGRATION (before it,
+// the table's check refuses the key).
+async function savePins(supabase, body) {
+  const data = cleanPins({ ids: body.ids });
+  const { error } = await supabase
+    .from("challenge_templates")
+    .upsert({ key: "challenge_pins", data, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error?.code === "23514") return bad(`Run supabase/migrations/${MAX_TESTS_MIGRATION} in Supabase first.`, { ready: false }, 503);
+  if (error) throw error;
+  return Response.json({ ok: true, pins: data.ids });
+}
 
 async function saveTestSettings(supabase, body) {
   const kind = TEST_SETTINGS[body.key];
@@ -526,6 +548,9 @@ export async function POST(request) {
         return await createCodes(supabase, body);
       case "test-settings":
         response = await saveTestSettings(supabase, body);
+        break;
+      case "pins":
+        response = await savePins(supabase, body);
         break;
       // The sit-up throws' movement standard (the challenge page's editor before there were others).
       case "deka":
