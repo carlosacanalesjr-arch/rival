@@ -7,6 +7,10 @@
 // (supabase/migrations/20261210000000_pilates_content.sql). Add or remove a trainer in both.
 const TRAINER_EMAILS = new Set(["carlosa.canalesjr@gmail.com"]);
 
+// Sent by authFetch while a trainer has "View as member" on (app/lib/viewAsMember.js): the server
+// then treats that call as a regular member's. It only ever removes admin rights.
+export const VIEW_AS_MEMBER_HEADER = "x-kairos-view-as-member";
+
 export function isTrainerEmail(email) {
   return Boolean(email) && TRAINER_EMAILS.has(email.trim().toLowerCase());
 }

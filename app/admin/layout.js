@@ -7,10 +7,11 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { isDisputeAdminEmail } from "@/app/lib/trainerAccess";
 
 export default function AdminLayout({ children }) {
-  const { user, initializing } = useAuth();
+  const { user, initializing, setViewAsMember } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
-  const isTrainer = Boolean(user?.isTrainer);
+  // The real role: /admin stays open while "View as member" is on, so it can be switched back.
+  const isTrainer = Boolean(user?.isRealTrainer);
 
   // `initializing` tracks the real supabase.auth.getSession() round trip (see
   // AuthContext.js) rather than guessing at how long client hydration takes — a hard page
@@ -36,6 +37,14 @@ export default function AdminLayout({ children }) {
           Admin <span className="text-rival-red">·</span> Kairos
         </Link>
         <nav className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+          <button
+            type="button"
+            onClick={() => setViewAsMember(!user.viewingAsMember, user.viewingAsMember ? undefined : "/")}
+            className="rounded-full border border-amber-500/40 px-2.5 py-1 text-xs font-semibold text-amber-400 hover:bg-amber-500/10"
+            data-testid="admin-view-as-member"
+          >
+            {user.viewingAsMember ? "Back to admin view" : "View as member"}
+          </button>
           <Link
             href="/admin"
             className={`text-xs font-semibold ${pathname === "/admin" ? "text-foreground" : "text-muted hover:text-foreground"}`}

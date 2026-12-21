@@ -2,7 +2,8 @@
 
 import CategoryIcon from "@/app/components/CategoryIcon";
 import { ChallengeProgress, whenLabel } from "@/app/components/ChallengeCards";
-import { LENGTH_FILTERS, TYPE_FILTERS, challengeLength, challengeType, pinRank } from "@/app/lib/challengeLayout";
+import AdminPreviewBadge from "@/app/components/AdminPreviewBadge";
+import { LENGTH_FILTERS, TYPE_FILTERS, challengeLength, challengeType, memberHiddenReason, pinRank } from "@/app/lib/challengeLayout";
 
 const TYPE_LABEL = Object.fromEntries(TYPE_FILTERS.map((t) => [t.key, t.label]));
 const LENGTH_LABEL = Object.fromEntries(LENGTH_FILTERS.map((t) => [t.key, t.label]));
@@ -17,6 +18,7 @@ export function ComingSoonBadge() {
 export default function ChallengeListRow({ c, onOpen, progress = false }) {
   const type = challengeType(c);
   const length = challengeLength(c);
+  const hiddenReason = memberHiddenReason(c);
   return (
     <li>
       <button
@@ -33,6 +35,11 @@ export default function ChallengeListRow({ c, onOpen, progress = false }) {
           <span className="block truncate text-meta text-muted-2">
             {c.ended ? `Ended ${c.endDate}` : whenLabel(c)} · {c.participants.toLocaleString()} joined
           </span>
+          {progress && hiddenReason && (
+            <span className="mt-1 flex">
+              <AdminPreviewBadge detail={hiddenReason} />
+            </span>
+          )}
           {progress ? (
             <span className="block">
               <ChallengeProgress c={c} />
@@ -42,6 +49,7 @@ export default function ChallengeListRow({ c, onOpen, progress = false }) {
               <span className="rounded-full bg-surface-raised px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted">{TYPE_LABEL[type]}</span>
               {length && <span className="rounded-full bg-surface-raised px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted">{LENGTH_LABEL[length]}</span>}
               {pinRank(c) >= 0 && <span className="rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rival-red">Featured</span>}
+              {hiddenReason && <AdminPreviewBadge detail={hiddenReason} />}
             </span>
           )}
         </span>

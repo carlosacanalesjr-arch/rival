@@ -50,15 +50,13 @@ export function isComingSoon(programOrCategory) {
   return comingSoonCategories.includes(category);
 }
 
-// Coming-soon categories a trainer/admin can still open, to review and add content before
-// launch. Everyone else sees the Coming Soon badge.
-export const trainerPreviewCategories = ["Pilates"];
-
-// isComingSoon, but false for a trainer previewing one of trainerPreviewCategories.
+// isComingSoon, but false for trainer/admin accounts: they can open every Coming Soon category
+// (marked "Admin preview") to review and add content before launch. Everyone else sees the
+// Coming Soon badge. ("View as member" turns this off: app/lib/viewAsMember.js.)
 export function isLockedFor(programOrCategory, isTrainer) {
   const category = typeof programOrCategory === "string" ? programOrCategory : programOrCategory?.category;
   if (!comingSoonCategories.includes(category)) return false;
-  return !(isTrainer && trainerPreviewCategories.includes(category));
+  return !isTrainer;
 }
 
 // Generic placeholder day/exercise scaffolding, reused across not-yet-programmed weeks so

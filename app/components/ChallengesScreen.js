@@ -1,5 +1,6 @@
 "use client";
 
+import AdminPreviewBadge from "@/app/components/AdminPreviewBadge";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import TopBar from "@/app/components/TopBar";
@@ -24,6 +25,7 @@ import {
   groupOf,
   isListed,
   isPast,
+  memberHiddenReason,
   orderChallenges,
   pinRank,
 } from "@/app/lib/challengeLayout";
@@ -72,6 +74,11 @@ export function ChallengeCard({ challenge, onOpen, preview = false, className = 
         <span className="absolute right-3 top-3 rounded-full bg-black/35 px-2.5 py-1 text-label text-white backdrop-blur-sm">
           {challenge.duration}
         </span>
+        {!preview && memberHiddenReason(challenge) && (
+          <span className="absolute bottom-3 left-3">
+            <AdminPreviewBadge detail={memberHiddenReason(challenge)} className="bg-black/60" />
+          </span>
+        )}
       </div>
 
       <div className="flex flex-1 flex-col p-5">
@@ -152,6 +159,7 @@ function ListSection({ name, title, items, launched = true, locked = false, prog
           {!locked && ` (${items.length})`}
         </h2>
         {!launched && <ComingSoonBadge />}
+        {!launched && <AdminPreviewBadge />}
         {!locked && (
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="ml-auto shrink-0 text-muted-2" aria-hidden>
             <path d="m9 6 6 6-6 6" />
@@ -324,6 +332,7 @@ export function ChallengeCategoryScreen({ slug }) {
                 {!cat.locked && <span className="ml-2 text-heading font-normal text-muted-2">{cat.items.length}</span>}
               </span>
               {!cat.launched && <ComingSoonBadge />}
+              {!cat.launched && <AdminPreviewBadge />}
             </h1>
           ) : (
             <h1 className="mt-1 text-display text-foreground">{loaded ? "Category not found" : "Loading…"}</h1>
