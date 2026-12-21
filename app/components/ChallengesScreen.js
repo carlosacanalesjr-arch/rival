@@ -4,10 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
-import CardCarousel from "@/app/components/CardCarousel";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
-import { canOpenChallenge } from "@/app/lib/challengeCategories";
+import { CHALLENGE_CATEGORIES, canOpenChallenge, canOpenChallengeCategory } from "@/app/lib/challengeCategories";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
@@ -15,7 +14,19 @@ import OverallRankings from "@/app/components/OverallRankings";
 import { HomeChallengeCard } from "@/app/components/ChallengeCards";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
-import { SECTION_SIZE, SECTIONS, browseUrl, isListed, isPast, orderChallenges, pinRank, sectionOf } from "@/app/lib/challengeLayout";
+import ChallengeListRow, { ComingSoonBadge } from "@/app/components/ChallengeListRow";
+import {
+  CATEGORY_FILTERS,
+  CATEGORY_GROUPS,
+  SECTION_SIZE,
+  categorySlug,
+  categoryUrl,
+  groupOf,
+  isListed,
+  isPast,
+  orderChallenges,
+  pinRank,
+} from "@/app/lib/challengeLayout";
 
 // "Aug 1, 2026" + "Aug 31, 2026" -> "Aug 1 – Aug 31, 2026"; different years keep both in full.
 export function formatDateRange(startDate, endDate) {
@@ -29,7 +40,7 @@ export function formatDateRange(startDate, endDate) {
 // summary, dates + joined count, and the action button. Everything else (full description,
 // rules, how to submit, prize, posted date) lives on the detail page.
 // Also the member-card preview in Admin > Challenges (`preview`: no Join button action).
-export function ChallengeCard({ challenge, onOpen, preview = false }) {
+export function ChallengeCard({ challenge, onOpen, preview = false, className = "w-72 shrink-0" }) {
   return (
     <div
       role="link"
@@ -41,7 +52,7 @@ export function ChallengeCard({ challenge, onOpen, preview = false }) {
           onOpen(challenge.id);
         }
       }}
-      className="flex w-72 shrink-0 cursor-pointer flex-col overflow-hidden rounded-3xl border border-border-subtle bg-surface"
+      className={`flex cursor-pointer flex-col overflow-hidden rounded-3xl border border-border-subtle bg-surface ${className}`}
     >
       <div className={`relative flex h-28 items-center justify-center overflow-hidden bg-gradient-to-br ${challenge.accent}`}>
         {challenge.imageUrl ? (
@@ -121,72 +132,99 @@ export function ChallengeCard({ challenge, onOpen, preview = false }) {
   );
 }
 
-// One section: its first SECTION_SIZE cards in a swipeable row, the total, and "See all" (the full
-// challenge menu with this section's filters).
-function ChallengeSection({ title, hint, items, seeAll, onOpen, progress = false, testId }) {
+// One section of the Challenges page: a heading that opens the category's page (its challenges as
+// full cards, grouped), the first SECTION_SIZE challenges as compact rows, and "See all".
+function ListSection({ name, title, items, launched = true, locked = false, progress = false, onOpen, testId }) {
   const router = useRouter();
+  const url = categoryUrl(name);
   const shown = items.slice(0, SECTION_SIZE);
   return (
-    <section className="mt-10" data-testid={testId}>
-      <div className="flex items-start justify-between gap-3 px-4">
-        <div className="min-w-0">
-          <h2 className="text-heading text-foreground">
-            {title}
-            <span className="ml-2 text-meta font-normal text-muted-2">{items.length}</span>
-          </h2>
-          {hint && <p className="mt-0.5 text-meta text-muted-2">{hint}</p>}
-        </div>
-        {seeAll && (
-          <button onClick={() => router.push(seeAll)} className="-my-1 min-h-11 shrink-0 px-1 text-meta font-semibold text-rival-red">
-            See all
-          </button>
+    <section className="mt-8 px-4" data-testid={testId}>
+      <button
+        type="button"
+        onClick={() => router.push(url)}
+        className="flex min-h-11 w-full items-center gap-2 text-left"
+        data-testid={`open-${testId}`}
+      >
+        {name !== "mine" && name !== "past" && <CategoryIcon category={name} size={18} className="shrink-0 text-rival-red" />}
+        <h2 className="min-w-0 truncate text-subheading text-foreground">
+          {title}
+          {!locked && ` (${items.length})`}
+        </h2>
+        {!launched && <ComingSoonBadge />}
+        {!locked && (
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="ml-auto shrink-0 text-muted-2" aria-hidden>
+            <path d="m9 6 6 6-6 6" />
+          </svg>
         )}
-      </div>
-      <div className="mt-4">
-        {shown.length > 0 ? (
-          <CardCarousel label={title} dots={false}>
-            {shown.map((c) => (progress ? <HomeChallengeCard key={c.id} c={c} showProgress /> : <ChallengeCard key={c.id} challenge={c} onOpen={onOpen} />))}
-          </CardCarousel>
-        ) : (
-          <div className="mx-4 flex min-h-20 items-center justify-center rounded-3xl border border-dashed border-border-subtle px-6 text-center text-meta text-muted-2">
-            Nothing here right now. Check back soon.
-          </div>
-        )}
-      </div>
+      </button>
+      {locked ? (
+        <p className="mt-2 rounded-2xl border border-dashed border-border-subtle px-4 py-4 text-center text-meta text-muted-2">
+          {title} challenges are on the way. Check back soon.
+        </p>
+      ) : shown.length === 0 ? (
+        <p className="mt-2 rounded-2xl border border-dashed border-border-subtle px-4 py-4 text-center text-meta text-muted-2">
+          No {title} challenges right now. Check back soon.
+        </p>
+      ) : (
+        <>
+          <ul className="mt-2 space-y-2">
+            {shown.map((c) => (
+              <ChallengeListRow key={c.id} c={c} onOpen={onOpen} progress={progress} />
+            ))}
+          </ul>
+          {items.length > SECTION_SIZE && (
+            <button
+              type="button"
+              onClick={() => router.push(url)}
+              className="mt-2 flex min-h-11 w-full items-center justify-center gap-1 rounded-2xl border border-border-subtle bg-surface text-meta font-semibold text-rival-red"
+              data-testid={`see-all-${testId}`}
+            >
+              See all {items.length} ›
+            </button>
+          )}
+        </>
+      )}
     </section>
   );
 }
 
-// The Challenges page: My Challenges, then Starting soon / Compete / Personal, three cards each
-// (app/lib/challengeLayout.js), each with "See all" to the full menu (/challenges/browse) where
-// members filter by category, type, length and joined, and search.
-export default function ChallengesScreen() {
-  const router = useRouter();
-  const { challenges, points, judgingCount } = useChallenges();
+// What the Challenges page and a category's page list. `mine`, `past`, and per category: its
+// challenges, whether it has launched, and whether this account can open it.
+export function useChallengeLists() {
+  const { challenges } = useChallenges();
   const { user } = useAuth();
   const isTrainer = Boolean(user?.isTrainer);
   const [now] = useState(() => Date.now());
-
-  // Categories that haven't launched are left out here (the menu shows them as Coming Soon);
-  // trainer/admin accounts see them.
   const visible = challenges.filter((c) => canOpenChallenge(c, isTrainer));
-  const listed = visible.filter(isListed);
-  const mine = orderChallenges(
-    listed.filter((c) => c.joined),
-    now
-  );
-  const bySection = Object.fromEntries(
-    SECTIONS.map(({ key }) => [
-      key,
-      orderChallenges(
-        listed.filter((c) => !c.joined && sectionOf(c) === key),
-        now
-      ),
-    ])
-  );
-  const past = orderChallenges(visible.filter(isPast), now).reverse();
-  const totalOpen = listed.length;
+  const listed = orderChallenges(visible.filter(isListed), now);
+  // The four categories, plus any other with challenges this account can see (trainer accounts).
+  const names = [...CATEGORY_FILTERS, ...new Set(listed.map((c) => c.category))].filter((n, i, all) => all.indexOf(n) === i);
+  const categories = names.map((name) => {
+    const category = CHALLENGE_CATEGORIES.find((c) => c.name === name);
+    return {
+      name,
+      items: listed.filter((c) => c.category === name),
+      launched: category ? category.launched : true,
+      locked: category ? !canOpenChallengeCategory(name, isTrainer) : false,
+    };
+  });
+  return {
+    mine: listed.filter((c) => c.joined),
+    past: orderChallenges(visible.filter(isPast), now).reverse(),
+    categories,
+  };
+}
 
+// The Challenges page: My Challenges (hidden if none), then each category (Running, HYROX, DEKA,
+// Strength) as a heading with a count and its first challenges as compact rows. Tapping a heading
+// or "See all" opens the category's page with full cards; tapping a challenge opens it. Pinned
+// challenges (Admin > Challenges) come first in their category.
+export default function ChallengesScreen() {
+  const router = useRouter();
+  const { points, judgingCount } = useChallenges();
+  const { user } = useAuth();
+  const { mine, past, categories } = useChallengeLists();
   const openChallenge = (id) => router.push(`/challenges/${id}`);
 
   return (
@@ -194,7 +232,7 @@ export default function ChallengesScreen() {
       <TopBar />
 
       {/* Phone-width column everywhere except desktop (lg+), where the page widens so the "How
-          Challenges Work" steps can sit side by side and more cards fit in each row. */}
+          Challenges Work" steps can sit side by side. */}
       <main className="mx-auto w-full max-w-md flex-1 pb-28 lg:max-w-3xl">
         <div className="px-4 pt-8">
           <div className="flex items-center justify-between gap-3">
@@ -224,52 +262,103 @@ export default function ChallengesScreen() {
               <span className="shrink-0 text-meta font-bold text-foreground">Judge</span>
             </button>
           )}
-          {/* The full menu: filters and every category. */}
-          <button
-            onClick={() => router.push(browseUrl())}
-            className="mt-5 flex min-h-12 w-full items-center gap-3 rounded-2xl border border-border-subtle bg-surface px-4 py-3 text-left"
-            data-testid="browse-all"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-muted-2" aria-hidden>
-              <path d="M4 6h16M7 12h10M10 18h4" />
-            </svg>
-            <span className="flex-1 text-body text-muted-2">Browse and filter all challenges</span>
-            <span className="text-meta text-muted-2">{totalOpen}</span>
-          </button>
         </div>
 
         <div className="px-4 pt-6 empty:hidden">
           <ChallengesIntroCard />
         </div>
 
-        {mine.length > 0 && (
-          <ChallengeSection
-            testId="section-mine"
-            title="My Challenges"
-            items={mine}
-            progress
-            seeAll={browseUrl({ joined: "yes" })}
-            onOpen={openChallenge}
-          />
-        )}
-        {SECTIONS.map((section) => (
-          <ChallengeSection
-            key={section.key}
-            testId={`section-${section.key}`}
-            title={section.title}
-            hint={section.hint}
-            items={bySection[section.key]}
-            seeAll={browseUrl(section.filters)}
-            onOpen={openChallenge}
-          />
+        {mine.length > 0 && <ListSection name="mine" title="My Challenges" items={mine} progress onOpen={openChallenge} testId="section-mine" />}
+        {categories.map((cat) => (
+          <ListSection key={cat.name} {...cat} title={cat.name} onOpen={openChallenge} testId={`category-${categorySlug(cat.name)}`} />
         ))}
-        {past.length > 0 && (
-          <ChallengeSection testId="section-past" title="Past Challenges" items={past} seeAll={browseUrl({ past: true })} onOpen={openChallenge} />
-        )}
+        {past.length > 0 && <ListSection name="past" title="Past Challenges" items={past} onOpen={openChallenge} testId="section-past" />}
 
-        <OverallRankings />
+        <div className="mt-4">
+          <OverallRankings />
+        </div>
       </main>
 
+      <BottomNav wide />
+    </div>
+  );
+}
+
+// A category's page (/challenges/category/<slug>): its challenges as full cards, grouped under
+// Weekly, Monthly, Max reps, For time and Personal (100-day); empty groups are left out. "mine" and
+// "past" list My Challenges / Past Challenges the same way, without groups.
+export function ChallengeCategoryScreen({ slug }) {
+  const router = useRouter();
+  const { mine, past, categories } = useChallengeLists();
+  const { loaded } = useChallenges();
+  const openChallenge = (id) => router.push(`/challenges/${id}`);
+
+  const cat =
+    slug === "mine"
+      ? { name: "mine", title: "My Challenges", items: mine, launched: true, locked: false, flat: true }
+      : slug === "past"
+        ? { name: "past", title: "Past Challenges", items: past, launched: true, locked: false, flat: true }
+        : (() => {
+            const found = categories.find((c) => categorySlug(c.name) === slug);
+            return found ? { ...found, title: found.name } : null;
+          })();
+  const groups = !cat
+    ? []
+    : cat.flat
+      ? [{ key: "all", title: null, items: cat.items }]
+      : CATEGORY_GROUPS.map((g) => ({ ...g, items: cat.items.filter((c) => groupOf(c) === g.key) })).filter((g) => g.items.length > 0);
+
+  return (
+    <div className="flex min-h-screen flex-1 flex-col bg-background">
+      <TopBar />
+      <main className="mx-auto w-full max-w-md flex-1 pb-28 lg:max-w-3xl">
+        <div className="px-4 pt-6">
+          <button type="button" onClick={() => router.push("/challenges")} className="-ml-1 min-h-11 px-1 text-meta font-semibold text-muted">
+            ← Challenges
+          </button>
+          {cat ? (
+            <h1 className="mt-1 flex items-center gap-2.5 text-display text-foreground" data-testid="category-title">
+              {!cat.flat && <CategoryIcon category={cat.name} size={26} className="shrink-0 text-rival-red" />}
+              <span className="min-w-0">
+                {cat.title}
+                {!cat.locked && <span className="ml-2 text-heading font-normal text-muted-2">{cat.items.length}</span>}
+              </span>
+              {!cat.launched && <ComingSoonBadge />}
+            </h1>
+          ) : (
+            <h1 className="mt-1 text-display text-foreground">{loaded ? "Category not found" : "Loading…"}</h1>
+          )}
+        </div>
+
+        {cat?.locked ? (
+          <p className="mx-4 mt-6 rounded-2xl border border-dashed border-border-subtle px-4 py-6 text-center text-meta text-muted-2">
+            {cat.title} challenges are on the way. Check back soon.
+          </p>
+        ) : cat && groups.length === 0 ? (
+          <p className="mx-4 mt-6 rounded-2xl border border-dashed border-border-subtle px-4 py-6 text-center text-meta text-muted-2">
+            No {cat.title} challenges right now. Check back soon.
+          </p>
+        ) : (
+          groups.map((g) => (
+            <section key={g.key} className="mt-6 px-4" data-testid={`group-${g.key}`}>
+              {g.title && (
+                <h2 className="text-label uppercase text-muted-2">
+                  {g.title} <span className="font-normal">· {g.items.length}</span>
+                </h2>
+              )}
+              <div className="mt-3 grid gap-4 lg:grid-cols-2">
+                {g.items.map((c) =>
+                  cat.name === "mine" ? (
+                    <HomeChallengeCard key={c.id} c={c} showProgress className="w-full" />
+                  ) : (
+                    <ChallengeCard key={c.id} challenge={c} onOpen={openChallenge} className="w-full" />
+                  )
+                )}
+              </div>
+            </section>
+          ))
+        )}
+      </main>
       <BottomNav wide />
     </div>
   );

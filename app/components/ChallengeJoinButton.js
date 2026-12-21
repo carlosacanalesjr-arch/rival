@@ -19,7 +19,9 @@ import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
 //     for it ("Join Next Week"); once joined, a muted "Starts Mon, Dec 14" until it starts.
 // Leaving is deliberately NOT available here — that lives on the detail page behind a
 // confirmation, since it deletes the athlete's results and points.
-export default function ChallengeJoinButton({ challenge, size = "md", className = "" }) {
+// `compact`: the short label for list rows that already show the dates ("Join" instead of
+// "Join · Starts Jan 1" / "Join Next Week").
+export default function ChallengeJoinButton({ challenge, size = "md", className = "", compact = false }) {
   const router = useRouter();
   const { user } = useAuth();
   const [showJoin, setShowJoin] = useState(false);
@@ -46,7 +48,7 @@ export default function ChallengeJoinButton({ challenge, size = "md", className 
   } else if ((challenge.kind === "running-goal" || challenge.custom) && !challenge.joinable) {
     label = "Joining Closed";
     variant = "btn-secondary text-muted";
-  } else if (challenge.upcoming) {
+  } else if (challenge.upcoming && !compact) {
     label =
       challenge.kind !== "running-goal" || challenge.custom
         ? `Join · Starts ${challenge.startLabel}`

@@ -788,8 +788,8 @@ function Manage({ data, onEdit, onDuplicate, onChanged }) {
       <section className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3" data-testid="pinned-list">
         <p className="text-sm font-bold text-foreground">Pinned to the top</p>
         <p className="text-[11px] text-muted-2">
-          Pinned challenges show first in their section (Starting soon, Compete, Personal) on the Challenges page and Home, in this order. Monthly
-          tests stay pinned every month. Use Pin to top on a challenge below.
+          Pinned challenges show first in their category on the Challenges page (and first in Home&apos;s Upcoming Challenges), in this order.
+          Monthly tests stay pinned every month. Use Pin to top on a challenge below.
         </p>
         {pins.length === 0 ? (
           <p className="text-[11px] text-muted-3">Nothing pinned. Sections order by start date, then members joined.</p>

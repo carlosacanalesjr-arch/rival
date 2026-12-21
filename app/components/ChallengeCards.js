@@ -10,7 +10,7 @@ import { endsInLabel, isChallengeNotStarted } from "@/app/lib/challengeDates";
 import CardCarousel from "@/app/components/CardCarousel";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
 import { formatChallengeScore } from "@/app/lib/customChallenges";
-import { SECTION_SIZE, browseUrl, orderChallenges } from "@/app/lib/challengeLayout";
+import { SECTION_SIZE, orderChallenges } from "@/app/lib/challengeLayout";
 import { useState } from "react";
 
 // Home's two challenge rows, each SECTION_SIZE cards and a "See all" link to the full challenge
@@ -26,7 +26,7 @@ export function whenLabel(c) {
   return c.upcoming ? `Starts ${c.startLabel}` : endsInLabel(c);
 }
 
-function Progress({ c }) {
+export function ChallengeProgress({ c }) {
   if (c.disqualified) return <p className="mt-3 text-meta text-muted-2">Result removed after review</p>;
   const runningGoal = c.kind === "running-goal";
   const training = c.trainingProgress; // Strength training challenges
@@ -59,7 +59,7 @@ function Progress({ c }) {
 }
 
 // Also the My Challenges cards on the Challenges page.
-export function HomeChallengeCard({ c, showProgress }) {
+export function HomeChallengeCard({ c, showProgress, className = "w-64 shrink-0" }) {
   const router = useRouter();
   const open = () => router.push(`/challenges/${c.id}`);
   return (
@@ -73,7 +73,7 @@ export function HomeChallengeCard({ c, showProgress }) {
           open();
         }
       }}
-      className="flex w-64 shrink-0 cursor-pointer flex-col rounded-3xl border border-border-subtle bg-surface p-5"
+      className={`flex cursor-pointer flex-col rounded-3xl border border-border-subtle bg-surface p-5 ${className}`}
     >
       <div className="flex items-center gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rival-red/10 text-rival-red">
@@ -86,7 +86,7 @@ export function HomeChallengeCard({ c, showProgress }) {
       </div>
       <p className="mt-3 line-clamp-2 text-body text-muted">{c.summary}</p>
       {showProgress ? (
-        <Progress c={c} />
+        <ChallengeProgress c={c} />
       ) : (
         <p className="mt-3 text-meta text-muted-2">{c.participants.toLocaleString()} joined</p>
       )}
@@ -154,11 +154,11 @@ export default function ChallengeCards() {
           title="My Challenges"
           items={mine}
           showProgress
-          seeAll={mine.length ? browseUrl({ joined: "yes" }) : null}
+          seeAll={mine.length ? "/challenges" : null}
           empty="You haven't joined any challenges yet. Join one below to start earning points."
         />
       )}
-      <Row title="Upcoming Challenges" items={upcoming} seeAll={browseUrl({ joined: "no" })} empty="No upcoming challenges right now. Check back soon." />
+      <Row title="Upcoming Challenges" items={upcoming} seeAll="/challenges" empty="No upcoming challenges right now. Check back soon." />
     </>
   );
 }
