@@ -4,8 +4,10 @@
 //   challenge_controls     pause / end early on code-made challenges (weekly Run, Strength, …)
 //   challenge_templates    edits to the weekly/monthly templates (runningGoals.js GOAL_SPORTS and
 //                          strengthChallenges.js COMPETITIVE_STRENGTH_TEMPLATES)
-// Read with the public (anon) key, so row-level security decides: drafts and challenges that
-// haven't gone live yet aren't returned. Cached for a few seconds per server instance; an admin save
+// Read with the service role (SUPABASE_SERVICE_ROLE_KEY) and the same filter the "Published
+// challenges are public" policy uses: drafts and challenges that haven't gone live yet aren't
+// returned. The public (anon) key is the fallback without it; since the signed-out lockdown
+// (20270108000000_members_only.sql) the anon key can no longer read these tables. Cached for a few seconds per server instance; an admin save
 // refreshes it right away on the instance that saved. Before the migration is run every table is
 // missing, the registry stays empty, and challenges work exactly as before.
 import { createClient } from "@supabase/supabase-js";
@@ -15,6 +17,7 @@ import { applyCompetitiveOverrides, applyMaxRepOverrides } from "@/app/lib/stren
 import { applyChallengePins } from "@/app/lib/challengeLayout";
 import { applyDekaOverrides } from "@/app/lib/dekaTests";
 import { applyWallBallOverrides } from "@/app/lib/hyroxWallBalls";
+import { serviceSupabase } from "@/app/lib/server/serviceSupabase";
 
 const TTL_MS = 15_000;
 const MISSING = new Set(["PGRST205", "PGRST202", "42P01", "42883"]);
@@ -28,9 +31,9 @@ function anonClient() {
   });
 }
 
-async function readTable(client, table, columns) {
+async function readTable(client, table, columns, filter = (q) => q) {
   try {
-    const { data, error } = await client.from(table).select(columns);
+    const { data, error } = await filter(client.from(table).select(columns));
     if (error) {
       if (!isMissingTable(error)) console.error(`Couldn't load ${table}`, error);
       return null;
@@ -55,9 +58,14 @@ export function applyTemplates(templates) {
 }
 
 async function load() {
-  const client = anonClient();
+  const service = serviceSupabase();
+  const client = service || anonClient();
+  // Only what members can see (the service role skips row-level security, so filter here).
+  const published = service
+    ? (q) => q.neq("visibility", "draft").not("publish_at", "is", null).lte("publish_at", new Date().toISOString())
+    : undefined;
   const [rows, controls, templates] = await Promise.all([
-    readTable(client, "custom_challenges", "id, def, visibility, publish_at, paused, hidden, ended_early_at"),
+    readTable(client, "custom_challenges", "id, def, visibility, publish_at, paused, hidden, ended_early_at", published),
     readTable(client, "challenge_controls", "challenge_id, paused, hidden, ended_early_at"),
     readTable(client, "challenge_templates", "key, data"),
   ]);

@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import { readViewAsMember, setViewAsMember, subscribeViewAsMember } from "@/app/lib/viewAsMember";
 import { supabase } from "@/app/lib/supabase";
 import { isTrainerEmail } from "@/app/lib/trainerAccess";
+import { clearSessionCookie, writeSessionCookie } from "@/app/lib/sessionCookie";
 
 const AuthContext = createContext(null);
 
@@ -30,6 +31,9 @@ function buildUser(session, profile) {
     businessName: session.user.user_metadata?.businessName || "",
     // Seen the one-time "what Kairos means" screen (app/lib/kairosIntro.js).
     kairosIntroSeen: Boolean(session.user.user_metadata?.kairosIntroSeen),
+    // Onboarding (AgreementGate): the main sport picked, and the free month started (/start).
+    primarySport: session.user.user_metadata?.primarySport || "",
+    welcomeDone: Boolean(session.user.user_metadata?.welcomeDone),
     // Used by the Cardio Converter to pick male/female ratios (see
     // supabase/migrations/20261222000000_cardio_converter.sql) — null until the athlete sets it in Settings, or for
     // anyone who signed up before this field existed. user_metadata is the fallback for the
@@ -53,6 +57,7 @@ export function AuthProvider({ children }) {
         data: { session },
       } = await supabase.auth.getSession();
       if (!mounted) return;
+      writeSessionCookie(session);
       if (session?.user) {
         const { data: profile } = await supabase
           .from("profiles")
@@ -71,6 +76,8 @@ export function AuthProvider({ children }) {
 
     const { data: listener } = supabase.auth.onAuthStateChange(
       async (_event, session) => {
+        // Before anything async, so the cookie is in place before the app navigates on.
+        writeSessionCookie(session);
         if (session?.user) {
           const { data: profile } = await supabase
             .from("profiles")
@@ -118,12 +125,22 @@ export function AuthProvider({ children }) {
       password,
     });
     if (error) throw error;
+    writeSessionCookie(data?.session);
     return data;
   };
 
   // Returns to whichever site the user started on (production or a preview deploy), not the
-  // project's Site URL. The origin must be in Supabase's Redirect URLs allow list.
-  const logInWithProvider = async (provider) => {
+  // project's Site URL. The origin must be in Supabase's Redirect URLs allow list. It comes back
+  // to "/", which proxy.js (no session cookie yet) sends on to the welcome screen with the
+  // sign-in still in the URL; the welcome screen then goes on to `next`. `next` is kept on this
+  // device for that, since the redirect URL must stay a plain allow-listed one.
+  const logInWithProvider = async (provider, next = "/") => {
+    try {
+      if (next && next !== "/") window.sessionStorage.setItem("kairos_oauth_next_v1", next);
+      else window.sessionStorage.removeItem("kairos_oauth_next_v1");
+    } catch {
+      // Without storage they land on Home.
+    }
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: { redirectTo: `${window.location.origin}/` },
@@ -149,6 +166,7 @@ export function AuthProvider({ children }) {
 
   const logOut = async () => {
     await supabase.auth.signOut();
+    clearSessionCookie();
   };
 
   // "View as member" (app/lib/viewAsMember.js): a trainer/admin account with it on gets

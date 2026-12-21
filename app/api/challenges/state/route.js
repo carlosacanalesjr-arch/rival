@@ -1,5 +1,5 @@
 import { getRedis, INVALID_RESULTS_KEY } from "@/app/lib/kv";
-import { getVerifiedUser } from "@/app/lib/server/auth";
+import { getVerifiedUser, unauthorized } from "@/app/lib/server/auth";
 import {
   getAllParticipants,
   publicParticipation,
@@ -22,19 +22,21 @@ import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore"
 export const dynamic = "force-dynamic";
 
 // One call the app makes on load: real participant counts per challenge, seeded results an
-// admin removed, and — for a signed-in caller — their own participations, points, and unread
+// admin removed, and the signed-in caller's own participations, points, and unread
 // notification count. Also the lazy trigger for awarding placement bonuses on ended challenges and
 // for sending the caller any reminder that's due (Running join reminders, daily challenge
 // reminders, including "log the program workout you checked off today"), skipping any the caller
 // turned off in Settings.
 export async function GET(request) {
+  // Members only: a signed-out visitor gets nothing (proxy.js already turns most away).
+  const caller = await getVerifiedUser(request);
+  if (!caller) return unauthorized();
   await loadChallengeDefinitions();
   // Disputes first (replace late judges, make votes final), so a challenge whose last dispute just
   // closed can be finalized in the same call.
   await processDisputes();
   await finalizeEndedChallenges();
 
-  const caller = await getVerifiedUser(request);
   const [participants, removed] = await Promise.all([
     getAllParticipants(),
     getRedis().hkeys(INVALID_RESULTS_KEY),

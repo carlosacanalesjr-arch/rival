@@ -1,5 +1,10 @@
+import { Suspense } from "react";
 import SelectSportsScreen from "@/app/components/SelectSportsScreen";
 
 export default function SelectSportsPage() {
-  return <SelectSportsScreen />;
+  return (
+    <Suspense fallback={null}>
+      <SelectSportsScreen />
+    </Suspense>
+  );
 }

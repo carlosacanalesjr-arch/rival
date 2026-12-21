@@ -1,5 +1,5 @@
 import { getRedis, REPORTS_KEY } from "@/app/lib/kv";
-import { getVerifiedUser } from "@/app/lib/server/auth";
+import { getVerifiedUser, unauthorized } from "@/app/lib/server/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -18,12 +18,14 @@ export async function GET(request) {
   return Response.json(Object.values(reportsMap));
 }
 
-// Open to anyone, signed in or not. The reporter's email is taken from their verified token when
-// they're signed in — never from the request body, so a report can't be attributed to someone else.
+// Signed-in members only. The reporter's email is taken from their verified token — never from the
+// request body, so a report can't be attributed to someone else.
 export async function POST(request) {
-  const body = await request.json();
+  const caller = await getVerifiedUser(request);
+  if (!caller) return unauthorized();
+  const body = await request.json().catch(() => null);
   const { kind, itemId = null, itemLabel = null, reason = null, details = null, screenshotUrl = null } = body || {};
-  const reporterEmail = (await getVerifiedUser(request))?.email ?? null;
+  const reporterEmail = caller.email ?? null;
 
   if (!VALID_KINDS.has(kind)) {
     return Response.json({ error: "Invalid kind" }, { status: 400 });

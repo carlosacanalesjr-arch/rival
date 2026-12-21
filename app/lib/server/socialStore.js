@@ -77,7 +77,8 @@ export async function removeActivity(userId, ref) {
 // --- settings -------------------------------------------------------------------------------
 
 function cleanSettings(row) {
-  const s = { ...DEFAULT_SOCIAL_SETTINGS };
+  // A fresh share object: the defaults must never be changed by one member's settings.
+  const s = { privacy: DEFAULT_SOCIAL_SETTINGS.privacy, share: { ...DEFAULT_SOCIAL_SETTINGS.share } };
   if (row) {
     if (PRIVACY_LEVELS.includes(row.privacy)) s.privacy = row.privacy;
     for (const kind of ACTIVITY_KINDS) if (typeof row[shareKey(kind)] === "boolean") s.share[kind] = row[shareKey(kind)];

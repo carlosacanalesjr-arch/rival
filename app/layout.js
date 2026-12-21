@@ -10,7 +10,6 @@ import { EventsProvider } from "@/app/lib/EventsContext";
 import { DealsProvider } from "@/app/lib/DealsContext";
 import { ThemeProvider } from "@/app/lib/ThemeContext";
 import AgreementGate from "@/app/components/legal/AgreementGate";
-import AccessGate from "@/app/components/access/AccessGate";
 import PointsCelebration from "@/app/components/PointsCelebration";
 import DailyChallengeReminder from "@/app/components/DailyChallengeReminder";
 import PushPrompt from "@/app/components/PushPrompt";
@@ -83,12 +82,10 @@ export default function RootLayout({ children }) {
                             <EventsProvider>
                               <DealsProvider>
                                 <AgreementGate>
-                                  <AccessGate>
-                                    {children}
-                                    <PointsCelebration />
-                                    <DailyChallengeReminder />
-                                    <PushPrompt />
-                                  </AccessGate>
+                                  {children}
+                                  <PointsCelebration />
+                                  <DailyChallengeReminder />
+                                  <PushPrompt />
                                 </AgreementGate>
                               </DealsProvider>
                             </EventsProvider>

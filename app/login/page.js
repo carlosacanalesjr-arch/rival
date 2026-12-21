@@ -1,5 +1,10 @@
+import { Suspense } from "react";
 import LoginScreen from "@/app/components/LoginScreen";
 
 export default function LoginPage() {
-  return <LoginScreen />;
+  return (
+    <Suspense fallback={null}>
+      <LoginScreen />
+    </Suspense>
+  );
 }

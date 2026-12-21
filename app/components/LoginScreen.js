@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import AuthHeader from "@/app/components/AuthHeader";
 import { useAuth } from "@/app/lib/AuthContext";
 import { supabase } from "@/app/lib/supabase";
 import { inputClass, Field, PasswordField } from "@/app/components/authFormKit";
+import { safeNext } from "@/app/components/legal/AgreementGate";
 
 function AppleIcon() {
   return (
@@ -15,7 +16,7 @@ function AppleIcon() {
   );
 }
 
-function GoogleIcon() {
+export function GoogleIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
       <path fill="#4285F4" d="M23.52 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.47c-.28 1.48-1.13 2.73-2.4 3.57v2.96h3.88c2.27-2.09 3.57-5.17 3.57-8.72z" />
@@ -28,6 +29,9 @@ function GoogleIcon() {
 
 export default function LoginScreen() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // The page they tried to open before being sent to the welcome screen (proxy.js).
+  const next = safeNext(searchParams.get("next"));
   const { logIn, logInWithProvider, sendPasswordReset } = useAuth();
   // "login" or "forgot": the forgot-password form reuses the email field.
   const [mode, setMode] = useState("login");
@@ -56,9 +60,9 @@ export default function LoginScreen() {
           .eq("id", loggedInUser.id)
           .single();
         const hasInterests = Array.isArray(profile?.sport_interests) && profile.sport_interests.length > 0;
-        router.push(hasInterests ? "/" : "/select-sports");
+        router.replace(hasInterests ? next : `/select-sports?next=${encodeURIComponent(next)}`);
       } else {
-        router.push("/");
+        router.replace(next);
       }
     } catch (err) {
       setError(err.message || "Couldn't log in. Please try again.");
@@ -68,11 +72,12 @@ export default function LoginScreen() {
   };
 
   // The browser leaves for the provider and comes back to this site's origin; AgreementGate then
-  // sends anyone who hasn't accepted the current agreements to /accept-agreements.
+  // asks an account with no invite code for one, and sends anyone who hasn't accepted the current
+  // agreements to /accept-agreements.
   const handleProvider = async (provider) => {
     setError("");
     try {
-      await logInWithProvider(provider);
+      await logInWithProvider(provider, next);
     } catch (err) {
       setError(err.message || "Couldn't start sign-in. Please try again.");
     }
@@ -225,7 +230,10 @@ export default function LoginScreen() {
 
         <p className="mt-8 text-center text-sm text-muted-2">
           Don&apos;t have an account?{" "}
-          <button onClick={() => router.push("/welcome")} className="font-semibold text-rival-red hover:text-red-400">
+          <button
+            onClick={() => router.push(next !== "/" ? `/signup/athlete?next=${encodeURIComponent(next)}` : "/signup/athlete")}
+            className="font-semibold text-rival-red hover:text-red-400"
+          >
             Sign up
           </button>
         </p>

@@ -102,8 +102,9 @@ export function ChallengesProvider({ children }) {
   // Bumped when custom challenges / controls / templates load, so definitions rebuild.
   const [registryLoads, setRegistryLoads] = useState(0);
 
+  // Nothing loads for a signed-out visitor: they only see the welcome and auth screens.
   useEffect(() => {
-    if (initializing) return;
+    if (initializing || !user) return;
     let cancelled = false;
     loadChallengeData().then(() => {
       if (!cancelled) setRegistryLoads((n) => n + 1);
@@ -128,7 +129,7 @@ export function ChallengesProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (initializing) return;
+    if (initializing || !user) return;
     let cancelled = false;
     callApi("/api/challenges/state").then((result) => {
       if (cancelled) return;
