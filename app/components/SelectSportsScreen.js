@@ -1,18 +1,40 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AuthHeader from "@/app/components/AuthHeader";
 import { supabase } from "@/app/lib/supabase";
-import SportInterestsChecklist from "@/app/components/SportInterestsChecklist";
+import SportPicker from "@/app/components/SportPicker";
+import { loadSports, saveMySports } from "@/app/lib/mySports";
 
+// Onboarding (after sign-up) and Home's "Pick your sport" prompt: the member's main sport and any
+// extras (app/lib/homeSports.js). Home shows challenges for these.
 export default function SelectSportsScreen() {
   const router = useRouter();
-  const [selected, setSelected] = useState([]);
+  const [sports, setSports] = useState({ main: null, extras: [] });
+  const [previous, setPrevious] = useState([]);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const isValid = selected.length > 0;
+  // Start from what's saved (the sport picked at sign-up, or earlier answers).
+  useEffect(() => {
+    let live = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (!data?.user || !live) return;
+      loadSports(data.user.id)
+        .then((s) => {
+          if (!live) return;
+          setSports({ main: s.main, extras: s.extras });
+          setPrevious(s.interests);
+        })
+        .catch(() => {});
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const isValid = Boolean(sports.main);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -27,18 +49,9 @@ export default function SelectSportsScreen() {
       setSubmitting(false);
       return;
     }
-    // TODO: sport_interests save is non-blocking until the Supabase schema-cache bug
-    // (profiles.sport_interests not recognized by PostgREST — see open support ticket)
-    // is resolved. Re-enable strict error handling (block Continue, show red error)
-    // once that's fixed.
-    const { error: updateError } = await supabase
-      .from("profiles")
-      .update({ sport_interests: selected })
-      .eq("id", user.id);
-    if (updateError) {
-      console.error("Failed to save sport_interests:", updateError);
-    }
+    const result = await saveMySports(user.id, { main: sports.main, extras: sports.extras, previousInterests: previous });
     setSubmitting(false);
+    if (result.error) return setError(result.error);
     router.push("/");
   };
 
@@ -48,13 +61,11 @@ export default function SelectSportsScreen() {
       <main className="mx-auto w-full max-w-md flex-1 px-6 pb-12">
         <div className="mb-6 text-center">
           <h2 className="text-2xl font-extrabold text-foreground">Select your sports</h2>
-          <p className="mt-1 text-sm text-muted-2">
-            Pick what you&apos;re into so we can show you relevant deals and content.
-          </p>
+          <p className="mt-1 text-sm text-muted-2">Pick your main sport, plus any others. Home shows challenges for them.</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          <SportInterestsChecklist value={selected} onChange={setSelected} />
+          <SportPicker main={sports.main} extras={sports.extras} onChange={setSports} />
 
           {error && <p className="text-sm text-red-500">{error}</p>}
 

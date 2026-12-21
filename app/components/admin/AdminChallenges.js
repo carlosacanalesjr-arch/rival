@@ -24,6 +24,7 @@ import ImageCropper from "@/app/components/shop/ImageCropper";
 import ChallengeDetail from "@/app/components/ChallengeDetail";
 import { DEKA_MOVEMENTS, equipmentFields } from "@/app/lib/dekaTests";
 import { ChallengeCard } from "@/app/components/ChallengesScreen";
+import { HOME_SPORT_CATEGORIES, HOME_SPORTS } from "@/app/lib/homeSports";
 
 // Admin > Challenges (/admin/challenges): build custom challenges, manage every challenge (custom
 // and the automatic weekly/monthly ones) and edit the automatic templates. Everything is saved by
@@ -1143,6 +1144,72 @@ function TestSettings({ tests, onSaved }) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Home by sport (app/lib/homeSports.js): which challenge categories Home shows for each sport.
+function HomeSports({ homeSports, onSaved }) {
+  const [map, setMap] = useState(() => homeSports?.current || homeSports?.defaults || {});
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
+  if (!homeSports) return null;
+  const toggle = (sport, category) =>
+    setMap((m) => {
+      const list = m[sport] || [];
+      return { ...m, [sport]: list.includes(category) ? list.filter((c) => c !== category) : [...list, category] };
+    });
+  const save = async (reset) => {
+    setBusy(true);
+    setMessage(null);
+    const r = await api(reset ? { action: "home-sports", reset: true } : { action: "home-sports", map });
+    setBusy(false);
+    if (!r.ok) return setMessage({ error: r.data.error || "Couldn't save." });
+    setMap(r.data.map);
+    setMessage({ ok: "Saved. Home uses it the next time members open the app." });
+    onSaved?.();
+  };
+  return (
+    <section className="space-y-3 rounded-2xl border border-border-subtle bg-surface p-3" data-testid="home-sports-editor">
+      <div>
+        <p className="text-sm font-bold text-foreground">Home by sport</p>
+        <p className="text-[11px] text-muted-2">
+          Members pick a main sport (and any extras). Home only shows challenges from the categories checked for their sports. The
+          Challenges page still shows everything.
+        </p>
+      </div>
+      {HOME_SPORTS.map((sport) => (
+        <fieldset key={sport} className="rounded-xl border border-border-subtle p-2">
+          <legend className={`${labelCls} px-1`}>{sport}</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {HOME_SPORT_CATEGORIES.map((category) => {
+              const on = (map[sport] || []).includes(category);
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={`${sport}: ${category}`}
+                  onClick={() => toggle(sport, category)}
+                  className={`${smallBtn} ${on ? "border-rival-red bg-rival-red/10 text-rival-red" : ""}`}
+                >
+                  {category}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
+      {message?.error && <p className="text-xs text-rival-red">{message.error}</p>}
+      {message?.ok && <p className="text-xs text-emerald-400">{message.ok}</p>}
+      <div className="flex gap-2">
+        <button type="button" className="btn btn-primary flex-1 px-4 py-2 text-xs" disabled={busy} onClick={() => save(false)}>
+          Save
+        </button>
+        <button type="button" className={smallBtn} disabled={busy} onClick={() => save(true)}>
+          Reset to default
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export default function AdminChallenges() {
   const [tab, setTab] = useState("manage");
   const [data, setData] = useState(null);
@@ -1239,6 +1306,7 @@ export default function AdminChallenges() {
       )}
       {tab === "templates" && (
         <>
+          <HomeSports key={`home-sports-${data.now}`} homeSports={data.templates.homeSports} />
           <TestSettings key="test-settings" tests={data.templates.tests} onSaved={refresh} />
           <Templates key={data.now} templates={data.templates} onSaved={refresh} />
         </>

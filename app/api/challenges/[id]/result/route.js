@@ -35,6 +35,8 @@ import {
   verifyProofCode,
 } from "@/app/lib/server/proofStore";
 import { divisionFor, readProfileDivision } from "@/app/lib/server/divisionStore";
+import { recordActivity } from "@/app/lib/server/socialStore";
+import { formatChallengeScore } from "@/app/lib/customChallenges";
 import { challengeYear } from "@/app/lib/leaderboardDivisions";
 import { addPastAttempt, attemptCount, beatsBest, hasBest } from "@/app/lib/challengeAttempts";
 
@@ -244,6 +246,14 @@ export async function POST(request, { params }) {
       );
       if (previousVideo) {
         getUserSupabase(request).storage.from(VIDEO_BUCKET).remove([previousVideo]).catch(() => {});
+      }
+
+      // The Friends feed (socialStore.js): a new personal best, or the first result posted.
+      const scoreText = formatChallengeScore(challenge, score);
+      if (improvedOn != null) {
+        await recordActivity(caller.userId, { kind: "pr", title: `New best: ${scoreText}`, detail: challenge.title, ref: `pr:${challenge.id}:${score}` });
+      } else if (!hasBest(p)) {
+        await recordActivity(caller.userId, { kind: "challenge", title: `Posted ${scoreText}`, detail: challenge.title, ref: `result:${challenge.id}` });
       }
 
       if (finishRule) {

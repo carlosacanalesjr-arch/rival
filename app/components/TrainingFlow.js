@@ -434,6 +434,15 @@ export default function TrainingFlow({ id, justStarted = false }) {
 
     if (wasComplete) return; // unchecking — no celebration, no notification
 
+    // The Friends feed (app/lib/server/socialStore.js). Best effort.
+    if (user) {
+      authFetch("/api/social", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "workout", programId: program.id, week: week.week, day: day.day }),
+      }).catch(() => {});
+    }
+
     // In a challenge this workout can be logged to: offer to log it (never logged automatically).
     const loggable = challengeCategory ? loggableInCategory(challenges, challengeCategory) : [];
     if (loggable.length > 0) setLogPrompt(loggable);

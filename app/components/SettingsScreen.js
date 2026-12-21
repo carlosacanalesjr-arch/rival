@@ -6,12 +6,14 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useTheme } from "@/app/lib/ThemeContext";
 import { supabase } from "@/app/lib/supabase";
-import SportInterestsChecklist from "@/app/components/SportInterestsChecklist";
+import SportPicker from "@/app/components/SportPicker";
+import FriendsPrivacySection from "@/app/components/social/FriendsPrivacySection";
+import { readSports, interestsToSave } from "@/app/lib/homeSports";
 import ProfilePhotoSection from "@/app/components/ProfilePhotoSection";
 import NotificationSettingsSection from "@/app/components/NotificationSettingsSection";
 import PushNotificationsGuide from "@/app/components/PushNotificationsGuide";
 import { Field, ChipGroup } from "@/app/components/authFormKit";
-import { PRIMARY_SPORT_OPTIONS, SKILL_LEVEL_OPTIONS } from "@/app/lib/sportOptions";
+import { SKILL_LEVEL_OPTIONS } from "@/app/lib/sportOptions";
 import { KAIROS_COPY } from "@/app/lib/kairosCopy";
 import { isMissingColumnError } from "@/app/lib/notificationPrefs";
 import { authFetch } from "@/app/lib/authFetch";
@@ -65,8 +67,10 @@ const BIRTH_YEARS = Array.from({ length: new Date().getFullYear() - 10 - 1920 + 
 export default function SettingsScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  // profiles.sport_interests as saved (kept so older answers aren't lost), and the main / extra
+  // sports Home uses (app/lib/homeSports.js).
   const [selected, setSelected] = useState([]);
-  const [primarySport, setPrimarySport] = useState("");
+  const [sports, setSports] = useState({ main: null, extras: [] });
   const [skillLevel, setSkillLevel] = useState("");
   // Used by the Cardio Converter to pick male/female ratios (see
   // supabase/migrations/20261222000000_cardio_converter.sql) — "" means not set, shown as both M/F there.
@@ -117,7 +121,7 @@ export default function SettingsScreen() {
         const signupYear = String(authData?.user?.user_metadata?.dob || "").slice(0, 4);
         setBirthYear(birth.data?.birth_year ? String(birth.data.birth_year) : /^\d{4}$/.test(signupYear) ? signupYear : "");
       }
-      setPrimarySport(authData?.user?.user_metadata?.primarySport || "");
+      setSports(readSports({ metadata: authData?.user?.user_metadata, interests: fetchError ? [] : data?.sport_interests }));
       setSkillLevel(authData?.user?.user_metadata?.skillLevel || "");
       setLoading(false);
     })();
@@ -132,15 +136,16 @@ export default function SettingsScreen() {
     setSaved(false);
     setSaving(true);
     const { error: metadataError } = await supabase.auth.updateUser({
-      data: { primarySport, skillLevel },
+      data: { primarySport: sports.main || "", extraSports: sports.extras, skillLevel },
     });
     // TODO: sport_interests save is non-blocking until the Supabase schema-cache bug
     // (profiles.sport_interests not recognized by PostgREST — see open support ticket)
     // is resolved. Re-enable strict error handling (block on failure, show red error)
     // once that's fixed.
+    const interests = interestsToSave(sports.main, sports.extras, selected);
     const { error: updateError } = await supabase
       .from("profiles")
-      .update(sexAvailable ? { sport_interests: selected, sex: sex ? sex.toLowerCase() : null } : { sport_interests: selected })
+      .update(sexAvailable ? { sport_interests: interests, sex: sex ? sex.toLowerCase() : null } : { sport_interests: interests })
       .eq("id", user.id);
     if (updateError) {
       // Same non-blocking treatment as sport_interests above — if this is a fresh
@@ -164,7 +169,7 @@ export default function SettingsScreen() {
     // year on every challenge that hasn't ended. Best effort: the next submission updates it anyway.
     if (sexAvailable || birthYearAvailable) authFetch("/api/challenges/divisions", { method: "POST" }).catch(() => {});
     if (metadataError) {
-      setError(metadataError.message || "Couldn't save your primary sport / skill level. Please try again.");
+      setError(metadataError.message || "Couldn't save your sports / skill level. Please try again.");
     } else {
       setSaved(true);
     }
@@ -206,12 +211,11 @@ export default function SettingsScreen() {
           ) : (
           <section>
             <h2 className="text-lg font-extrabold text-foreground">Sport Profile</h2>
-            <p className="mt-1 text-sm text-muted-2">Your primary sport and skill level.</p>
+            <p className="mt-1 text-sm text-muted-2">Your sports and skill level.</p>
 
-            <div className="mt-4 space-y-4">
-              <Field label="Primary sport">
-                <ChipGroup options={PRIMARY_SPORT_OPTIONS} value={primarySport} onChange={setPrimarySport} />
-              </Field>
+            <div className="mt-4 space-y-4" id="sports">
+              <SportPicker main={sports.main} extras={sports.extras} onChange={setSports} />
+              <p className="-mt-2 text-[11px] text-muted-2">Home shows challenges for these sports. The Challenges page shows everything.</p>
               <Field label="Skill level">
                 <ChipGroup options={SKILL_LEVEL_OPTIONS} value={skillLevel} onChange={setSkillLevel} />
               </Field>
@@ -246,15 +250,6 @@ export default function SettingsScreen() {
               )}
             </div>
 
-            <h2 className="mt-8 text-lg font-extrabold text-foreground">Sport Interests</h2>
-            <p className="mt-1 text-sm text-muted-2">
-              Choose the sports you care about so we can show you relevant deals and content.
-            </p>
-
-            <div className="mt-4">
-              <SportInterestsChecklist value={selected} onChange={setSelected} />
-            </div>
-
             {error && <p className="mt-3 text-sm text-red-500">{error}</p>}
             {warning && <p className="mt-3 text-sm text-amber-400">{warning}</p>}
             {saved && <p className="mt-3 text-sm text-emerald-400">Saved.</p>}
@@ -270,6 +265,12 @@ export default function SettingsScreen() {
           </section>
           )}
         </div>
+
+        {user && !user.isBusiness && (
+          <div className="mt-10 scroll-mt-20" id="friends">
+            <FriendsPrivacySection />
+          </div>
+        )}
 
         <Link
           href="/about"

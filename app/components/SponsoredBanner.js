@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { fetchActiveAds } from "@/app/lib/shop/shopData";
+import { HOUSE_ADS, HOUSE_AD_SECONDS } from "@/app/lib/homeConfig";
 
 const DISMISS_KEY = "rival_ad_dismissed_v1";
 
@@ -23,7 +25,7 @@ function SponsoredLabel({ className = "" }) {
 function ImageBanner({ ad, onDismiss }) {
   const hasText = ad.headline || ad.discount_text || ad.link_url;
   return (
-    <section className="relative mx-4 mt-4 overflow-hidden rounded-2xl border border-border-subtle bg-surface">
+    <section className="relative mx-4 mt-4 overflow-hidden rounded-2xl border border-border-subtle bg-surface" data-testid="sponsored-slot" data-ad="ad">
       <div className="relative w-full" style={{ aspectRatio: "1200 / 400" }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={ad.image_url} alt={ad.headline || ad.business_name} className="absolute inset-0 h-full w-full object-cover" />
@@ -62,13 +64,22 @@ function ImageBanner({ ad, onDismiss }) {
 }
 
 // Text banner: used when an ad has no image.
-function TextBanner({ ad, onDismiss }) {
+function TextBanner({ ad, onDismiss, onPause }) {
   const brand = ad.business_name;
   const tagline = [ad.discount_text, ad.headline].filter(Boolean).join(" · ");
   const badge = (brand || "?").slice(0, 2).toUpperCase();
   const button = "shrink-0 rounded-full bg-rival-red px-4 py-2 text-xs font-bold text-white transition hover:bg-red-600";
   return (
-    <section className="mx-4 mt-4 overflow-hidden rounded-2xl border border-border-subtle bg-surface">
+    <section
+      className="mx-4 mt-4 overflow-hidden rounded-2xl border border-border-subtle bg-surface"
+      data-testid="sponsored-slot"
+      data-ad={ad.house ? ad.id : "ad"}
+      aria-label="Sponsored"
+      onPointerEnter={() => onPause?.(true)}
+      onPointerLeave={() => onPause?.(false)}
+      onFocus={() => onPause?.(true)}
+      onBlur={() => onPause?.(false)}
+    >
       <div className="flex items-center justify-between px-4 pt-3">
         <SponsoredLabel className="text-muted" />
         <DismissButton onClick={onDismiss} className="text-muted hover:text-foreground-secondary" />
@@ -81,22 +92,35 @@ function TextBanner({ ad, onDismiss }) {
           <p className="truncate text-sm font-semibold text-foreground">{brand}</p>
           {tagline && <p className="line-clamp-2 text-xs text-muted">{tagline}</p>}
         </div>
-        {ad.link_url && (
-          <a href={ad.link_url} target="_blank" rel="noopener noreferrer sponsored" className={button}>
-            Shop now
-          </a>
-        )}
+        {ad.link_url &&
+          (ad.house && ad.link_url.startsWith("/") ? (
+            <Link href={ad.link_url} className={button}>
+              {ad.cta}
+            </Link>
+          ) : (
+            <a
+              href={ad.link_url}
+              {...(ad.house ? {} : { target: "_blank", rel: "noopener noreferrer sponsored" })}
+              className={button}
+            >
+              {ad.cta || "Shop now"}
+            </a>
+          ))}
       </div>
     </section>
   );
 }
 
-// Home-screen ad. Shows one active ad from /shop/manage (picked at random when there are several);
-// with no image it falls back to the text banner, and with no active ads it shows nothing.
-// Dismissing hides it for the rest of the session.
+// Home's Sponsored slot. Shows one active ad from /shop/manage (picked at random when there are
+// several); with no image it falls back to the text banner. With no active ad it rotates the
+// house ads (app/lib/homeConfig.js) in the same format, pausing while hovered or focused.
+// Dismissing hides the slot for the rest of the session.
 export default function SponsoredBanner() {
   const [ad, setAd] = useState(null);
+  const [loaded, setLoaded] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [houseIndex, setHouseIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,14 +135,27 @@ export default function SponsoredBanner() {
     }
     fetchActiveAds()
       .then((ads) => {
-        if (cancelled || ads.length === 0) return;
-        setAd(ads[Math.floor(Math.random() * ads.length)]);
+        if (cancelled) return;
+        if (ads.length > 0) setAd(ads[Math.floor(Math.random() * ads.length)]);
+        setLoaded(true);
       })
-      .catch((err) => console.error("Couldn't load ads", err));
+      .catch((err) => {
+        console.error("Couldn't load ads", err);
+        if (!cancelled) setLoaded(true);
+      });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const showingHouse = loaded && !ad && !dismissed;
+  useEffect(() => {
+    if (!showingHouse || paused || HOUSE_ADS.length < 2) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") setHouseIndex((i) => (i + 1) % HOUSE_ADS.length);
+    }, HOUSE_AD_SECONDS * 1000);
+    return () => clearInterval(timer);
+  }, [showingHouse, paused]);
 
   const dismiss = () => {
     setDismissed(true);
@@ -129,7 +166,11 @@ export default function SponsoredBanner() {
     }
   };
 
-  if (dismissed || !ad) return null;
-  if (ad?.image_url) return <ImageBanner ad={ad} onDismiss={dismiss} />;
+  if (dismissed || !loaded) return null;
+  if (!ad) {
+    const house = HOUSE_ADS[houseIndex % HOUSE_ADS.length];
+    return <TextBanner key={house.id} ad={{ ...house, house: true }} onDismiss={dismiss} onPause={setPaused} />;
+  }
+  if (ad.image_url) return <ImageBanner ad={ad} onDismiss={dismiss} />;
   return <TextBanner ad={ad} onDismiss={dismiss} />;
 }

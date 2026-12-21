@@ -3,7 +3,8 @@ import { getVerifiedUser } from "@/app/lib/server/auth";
 
 export const dynamic = "force-dynamic";
 
-const VALID_KINDS = new Set(["event", "deal", "app_feedback"]);
+// activity / comment / member: the Friends feed (Report on a post, a comment or a person).
+const VALID_KINDS = new Set(["event", "deal", "app_feedback", "activity", "comment", "member"]);
 
 // Reports are stored as a Redis hash (id -> report JSON) rather than one big array blob, so
 // concurrent submissions (POST) never race on a read-modify-write of the whole list — each
@@ -28,13 +29,14 @@ export async function POST(request) {
     return Response.json({ error: "Invalid kind" }, { status: 400 });
   }
 
+  const clip = (v, n) => (v == null ? null : String(v).slice(0, n));
   const report = {
     id: `rp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     kind,
-    itemId,
-    itemLabel,
-    reason,
-    details,
+    itemId: clip(itemId, 200),
+    itemLabel: clip(itemLabel, 500),
+    reason: clip(reason, 200),
+    details: clip(details, 4000),
     screenshotUrl,
     reporterEmail,
     reviewed: false,
