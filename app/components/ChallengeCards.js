@@ -7,14 +7,15 @@ import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import { endsInLabel, isChallengeNotStarted } from "@/app/lib/challengeDates";
-import CardCarousel from "@/app/components/CardCarousel";
+import ChallengeListRow from "@/app/components/ChallengeListRow";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
 import { formatChallengeScore } from "@/app/lib/customChallenges";
-import { SECTION_SIZE, orderChallenges } from "@/app/lib/challengeLayout";
+import { SECTION_SIZE, categoryUrl, orderChallenges } from "@/app/lib/challengeLayout";
 import { useState } from "react";
 
-// Home's two challenge rows, each SECTION_SIZE cards and a "See all" link to the full challenge
-// menu (/challenges/browse). Ended challenges never show here.
+// Home's two challenge lists, each the first SECTION_SIZE challenges as compact rows (the same rows
+// as the Challenges page) and "See all": My Challenges → its page with full cards, Upcoming → the
+// Challenges page. Ended challenges never show here.
 //   My Challenges        what the member has joined that hasn't ended (including next week's /
 //                        month's Running goals before they start), with progress.
 //   Upcoming Challenges  challenges that haven't started yet and can be joined now.
@@ -103,9 +104,9 @@ function Row({ title, items, empty, showProgress, seeAll }) {
   return (
     <section className="mt-8">
       <div className="flex items-baseline justify-between px-4">
-        <h2 className="text-heading text-foreground">
+        <h2 className="text-subheading text-foreground">
           {title}
-          {items.length > 0 && <span className="ml-2 text-meta font-normal text-muted-2">{items.length}</span>}
+          {items.length > 0 && ` (${items.length})`}
         </h2>
         {seeAll && (
           <button onClick={() => router.push(seeAll)} className="-my-2 min-h-11 px-1 text-meta font-semibold text-rival-red">
@@ -113,15 +114,15 @@ function Row({ title, items, empty, showProgress, seeAll }) {
           </button>
         )}
       </div>
-      <div className="mt-4">
+      <div className="mt-2">
         {shown.length > 0 ? (
-          <CardCarousel label={title} dots={false}>
+          <ul className="space-y-2 px-4" data-testid={`home-${title === "My Challenges" ? "mine" : "upcoming"}`}>
             {shown.map((c) => (
-              <HomeChallengeCard key={c.id} c={c} showProgress={showProgress} />
+              <ChallengeListRow key={c.id} c={c} progress={showProgress} onOpen={(id) => router.push(`/challenges/${id}`)} />
             ))}
-          </CardCarousel>
+          </ul>
         ) : (
-          <div className="mx-4 flex min-h-24 items-center justify-center rounded-3xl border border-dashed border-border-subtle px-6 text-center text-meta text-muted-2">
+          <div className="mx-4 flex min-h-20 items-center justify-center rounded-2xl border border-dashed border-border-subtle px-6 text-center text-meta text-muted-2">
             {empty}
           </div>
         )}
@@ -154,7 +155,7 @@ export default function ChallengeCards() {
           title="My Challenges"
           items={mine}
           showProgress
-          seeAll={mine.length ? "/challenges" : null}
+          seeAll={mine.length > SECTION_SIZE ? categoryUrl("mine") : null}
           empty="You haven't joined any challenges yet. Join one below to start earning points."
         />
       )}
