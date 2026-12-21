@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import AuthHeader from "@/app/components/AuthHeader";
 import { supabase } from "@/app/lib/supabase";
 import { inputClass, Field } from "@/app/components/authFormKit";
+import { writeSessionCookie } from "@/app/lib/sessionCookie";
+import { safeNext } from "@/app/components/legal/AgreementGate";
 
 export default function VerifyEmailScreen() {
   const router = useRouter();
@@ -32,8 +34,10 @@ export default function VerifyEmailScreen() {
         type: "signup",
       });
       if (verifyError) throw verifyError;
-      const accountType = data?.user?.user_metadata?.accountType || "athlete";
-      router.push(accountType === "athlete" ? "/select-sports" : "/");
+      writeSessionCookie(data?.session);
+      // Signed in now. AgreementGate takes a new member through the agreements, the Kairos
+      // meaning screen, their main sport and the free month, then on to `next`.
+      router.replace(safeNext(searchParams.get("next")));
     } catch (err) {
       setError(err.message || "That code is invalid or has expired.");
     } finally {

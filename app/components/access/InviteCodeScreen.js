@@ -1,14 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AuthHeader from "@/app/components/AuthHeader";
 import CodeInput from "@/app/components/access/CodeInput";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useAccess } from "@/app/lib/AccessContext";
 import { codeMessage, describeBenefit, redeemCode } from "@/app/lib/accessCodes";
+import { takePendingInvite } from "@/app/lib/onboarding";
 
-// Shown by AccessGate to a signed-in account that still needs an invite code (signed up with
-// Google or Apple while Kairos is invite-only).
+// Shown by AgreementGate, before anything else, to a signed-in account that still needs an invite
+// code: someone who signed in with Google or Apple without having used a valid code. They can only
+// enter one or log out. A code typed on the signup screen before "Continue with Google" is used
+// here automatically.
 export default function InviteCodeScreen() {
   const { user, logOut } = useAuth();
   const { refresh } = useAccess();
@@ -17,17 +20,35 @@ export default function InviteCodeScreen() {
   const [error, setError] = useState(null);
   const [joined, setJoined] = useState(null);
 
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!code || busy) return;
+  const redeem = async (value) => {
     setBusy(true);
     setError(null);
-    const r = await redeemCode(code);
+    const r = await redeemCode(value);
     setBusy(false);
     if (r.status !== "ok") return setError("We couldn't check that code. Try again.");
     if (!r.result?.ok) return setError(codeMessage(r.result, { atGate: true }));
     setJoined(r.result);
     setTimeout(refresh, 1200);
+  };
+
+  // The code from the signup screen, if they came back from Google or Apple with one.
+  const triedPending = useRef(false);
+  useEffect(() => {
+    if (triedPending.current) return;
+    triedPending.current = true;
+    const pending = takePendingInvite();
+    if (!pending) return;
+    Promise.resolve().then(() => {
+      setCode(pending);
+      redeem(pending);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+  }, []);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!code || busy) return;
+    redeem(code);
   };
 
   return (

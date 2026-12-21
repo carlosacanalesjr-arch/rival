@@ -1,86 +1,92 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useAuth } from "@/app/lib/AuthContext";
+import { KAIROS_COPY } from "@/app/lib/kairosCopy";
+import { safeNext } from "@/app/components/legal/AgreementGate";
+import SplashScreen from "@/app/components/SplashScreen";
 
-function AthleteIcon() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M13 3 4 14h6l-1 7 9-11h-6l1-7Z" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function BusinessIcon() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path
-        d="M4 21V8l8-4 8 4v13M4 21h16M9 21v-5h6v5M9 12h.01M15 12h.01M9 8h.01M15 8h.01"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-const ACCOUNT_TYPES = [
-  {
-    key: "athlete",
-    title: "Athlete",
-    description: "Track workouts, join challenges, and climb the leaderboard.",
-    icon: <AthleteIcon />,
-    href: "/signup/athlete",
-  },
-  {
-    key: "business",
-    title: "Business",
-    description: "List your gym, run events, and reach competitive athletes.",
-    icon: <BusinessIcon />,
-    href: "/signup/business",
-  },
-];
-
+// Where a signed-out visitor lands: every page but the auth and legal ones sends them here
+// (proxy.js), with ?next= the page they tried to open. Logging in goes back to it. A signed-in
+// member who ends up here (back from Google, or an expired session cookie the browser just
+// renewed) goes straight on.
 export default function WelcomeScreen() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const { user, initializing } = useAuth();
+  const rawNext = searchParams.get("next");
+  const next = safeNext(rawNext);
+  const withNext = (path) => (next !== "/" ? `${path}?next=${encodeURIComponent(next)}` : path);
+  const providerError = searchParams.get("error_description");
 
+  useEffect(() => {
+    if (initializing || !user) return;
+    // Back from Google or Apple: the page they were opening when they chose it (LoginScreen).
+    let target = next;
+    try {
+      const saved = window.sessionStorage.getItem("kairos_oauth_next_v1");
+      window.sessionStorage.removeItem("kairos_oauth_next_v1");
+      if (target === "/" && saved) target = safeNext(saved);
+    } catch {
+      // Home, then.
+    }
+    router.replace(target);
+  }, [initializing, user, next, router]);
+
+  if (initializing || user) return <SplashScreen />;
+
+  const copy = KAIROS_COPY.intro;
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-6 py-10">
         <div className="text-center">
-          <h1 className="text-4xl font-extrabold tracking-tight text-foreground">
+          <h1 className="text-5xl font-extrabold tracking-tight text-foreground">
             KAIROS<span className="text-rival-red">.</span>
           </h1>
-          <p className="mt-2 text-sm text-muted">Train. Compete. Conquer.</p>
+          <p className="mt-4 text-base font-semibold text-rival-red">{copy.subtitle}</p>
+          <p className="mt-3 text-sm leading-relaxed text-muted">{copy.text}</p>
         </div>
+
+        {rawNext && rawNext !== "/" && (
+          <p className="mt-8 rounded-xl border border-border-subtle bg-surface p-3 text-center text-sm text-foreground-secondary" role="status">
+            Log in to open that page. Kairos is for members only.
+          </p>
+        )}
+        {providerError && (
+          <p className="mt-4 text-center text-sm text-red-500" role="alert">
+            {providerError}
+          </p>
+        )}
 
         <div className="mt-10 space-y-3">
-          <p className="text-center text-xs font-semibold uppercase tracking-wide text-muted-2">
-            Choose your account type
-          </p>
-          {ACCOUNT_TYPES.map((type) => (
-            <button
-              key={type.key}
-              onClick={() => router.push(type.href)}
-              className="flex w-full items-center gap-4 rounded-2xl border border-border-subtle bg-surface p-4 text-left transition hover:border-rival-red/60 hover:bg-surface-raised"
-            >
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-rival-red/15 text-rival-red">
-                {type.icon}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-base font-bold text-foreground">{type.title}</span>
-                <span className="mt-0.5 block text-xs text-muted-2">{type.description}</span>
-              </span>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-muted-3">
-                <path d="m9 18 6-6-6-6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          ))}
+          <Link
+            href={withNext("/login")}
+            className="block w-full rounded-full bg-rival-red py-3.5 text-center text-sm font-extrabold tracking-wide text-white transition hover:bg-red-600"
+          >
+            Log in
+          </Link>
+          <Link
+            href={withNext("/signup/athlete")}
+            className="block w-full rounded-full border border-border-subtle bg-surface py-3.5 text-center text-sm font-extrabold tracking-wide text-foreground transition hover:border-rival-red/60 hover:bg-surface-raised"
+          >
+            Sign up with invite code
+          </Link>
         </div>
 
-        <p className="mt-10 text-center text-sm text-muted-2">
-          Already have an account?{" "}
-          <button onClick={() => router.push("/login")} className="font-semibold text-rival-red hover:text-red-400">
-            Log in
-          </button>
+        <p className="mt-10 text-center text-xs text-muted-2">
+          A gym or brand?{" "}
+          <Link href="/signup/business" className="font-semibold text-foreground-secondary underline">
+            Create a business account
+          </Link>
+        </p>
+        <p className="mt-3 text-center text-xs text-muted-3">
+          <Link href="/terms" className="hover:underline">Terms</Link>
+          {" · "}
+          <Link href="/waiver" className="hover:underline">Waiver</Link>
+          {" · "}
+          <Link href="/guidelines" className="hover:underline">Guidelines</Link>
         </p>
       </main>
     </div>

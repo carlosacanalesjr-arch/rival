@@ -6,36 +6,32 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { missingDocuments } from "@/app/lib/legal/agreements";
 import { fetchMyAcceptances } from "@/app/lib/legal/acceptances";
 import { INTRO_PATH, hasSeenIntro } from "@/app/lib/kairosIntro";
+import { SPORT_PATH, START_PATH, needsSport, needsStart } from "@/app/lib/onboarding";
+import { isPublicPath, welcomeUrlFor } from "@/app/lib/publicPaths";
+import { useAccess } from "@/app/lib/AccessContext";
 import SplashScreen from "@/app/components/SplashScreen";
+import InviteCodeScreen from "@/app/components/access/InviteCodeScreen";
 
 export const ACCEPT_PATH = "/accept-agreements";
 
-// Pages a signed-in user can open without having accepted the current versions: the accept
-// screen itself, the documents (readable before accepting), the signed-out auth screens, and
-// password reset (a recovery link signs the user in, and they should be able to finish it).
-const OPEN_PATHS = [
-  ACCEPT_PATH,
-  "/terms",
-  "/waiver",
-  "/guidelines",
-  "/welcome",
-  "/login",
-  "/signup",
-  "/verify-email",
-  "/reset-password",
-];
-
+// Pages a signed-in user can open whatever onboarding step they're on: the accept screen itself,
+// and the pages anyone can open signed out (app/lib/publicPaths.js): the documents (readable
+// before accepting), the auth screens, and password reset (a recovery link signs the user in, and
+// they should be able to finish it).
 export function isOpenPath(pathname) {
-  return OPEN_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  return pathname === ACCEPT_PATH || isPublicPath(pathname);
 }
 
-// Where to go after the accept screen or the Kairos intro: the page the user was sent away from.
+// The onboarding screens after the agreements, in order.
+const ONBOARDING_PATHS = [INTRO_PATH, SPORT_PATH, START_PATH];
+
+// Where to go after an onboarding step or logging in: the page the user was sent away from.
 // Only same-site paths count ("//evil.com" is another site), and never back to an auth screen or
-// the intro itself.
+// an onboarding screen.
 export function safeNext(raw) {
   if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return "/";
   const path = raw.split(/[?#]/)[0];
-  return isOpenPath(path) || path === INTRO_PATH ? "/" : raw;
+  return isOpenPath(path) || ONBOARDING_PATHS.includes(path) ? "/" : raw;
 }
 
 // How long the splash stays up at least on a fresh load, so its line can be read.
@@ -52,20 +48,29 @@ export function useAgreementStatus() {
   return ctx;
 }
 
-// Blocks the app for a signed-in user until they've accepted every required document at its
-// current version (app/lib/legal/agreements.js). Anyone who owes an acceptance is sent to
-// /accept-agreements, whatever page they land on after logging in (email, Google, a recovery
-// link, or an old session). That covers a version bump, an account made before agreements existed,
-// an OAuth signup that skipped the signup form, and a signup whose record didn't save.
+// The door to the app.
 //
-// Acceptances are read from agreement_acceptances once per user per page load. A user who has a
-// row for the current version of every document never sees the screen; it comes back only when
-// a version in AGREEMENT_VERSIONS changes.
+// Signed out: only the welcome screen, the auth screens and the legal pages
+// (app/lib/publicPaths.js). Any other page goes to /welcome?next=<the page>, and logging in comes
+// back to it. proxy.js does the same on the server, so this mostly covers a session that ends
+// while the app is open.
 //
-// It also holds the app on the splash screen while the session loads, and, once agreements are
-// done, sends a member who hasn't seen the one-time Kairos intro (app/lib/kairosIntro.js) there.
+// Signed in, a member goes through each step they still owe before any other page, in order
+// (app/lib/onboarding.js):
+//   1. invite code: an account that joined without a valid one (Google or Apple with no code)
+//      sees "Enter your invite code" and can only enter one or log out
+//   2. agreements: anyone who hasn't accepted every required document at its current version
+//      (app/lib/legal/agreements.js) goes to /accept-agreements. That covers a version bump, an
+//      account made before agreements existed and an OAuth signup.
+//   3. the one-time Kairos meaning screen (/meaning; not for business accounts)
+//   4. main sport (/select-sports) and 5. start the free month (/start): new members only
+// Each step returns to the page they were going to (?next=).
+//
+// Acceptances are read from agreement_acceptances once per user per page load. It also holds the
+// app on the splash screen while the session loads.
 export default function AgreementGate({ children }) {
   const { user, initializing } = useAuth();
+  const access = useAccess();
   const pathname = usePathname();
   const router = useRouter();
   // { userId, missing, firstTime } once checked.
@@ -99,30 +104,46 @@ export default function AgreementGate({ children }) {
   }, [userId, isBusiness]);
 
   const current = userId && status?.userId === userId ? status : null;
-  const owes = Boolean(current && current.missing.length > 0);
   const open = isOpenPath(pathname);
+  const signedOutHere = !initializing && !user && !isPublicPath(pathname);
 
-  // Business accounts skip the intro: it speaks to members who train.
-  const needsIntro =
-    Boolean(current) && !owes && !open && pathname !== INTRO_PATH && !user.isBusiness && !hasSeenIntro(user);
+  // The step this member owes first: "invite", a page to go to, or null. undefined while checking.
+  let step = null;
+  if (user && !open) {
+    if (!access.loaded) step = undefined;
+    else if (!access.hasAccess) step = "invite";
+    else if (!current) step = undefined;
+    else if (current.missing.length > 0) step = ACCEPT_PATH;
+    else if (!user.isBusiness && !hasSeenIntro(user)) step = INTRO_PATH;
+    else if (needsSport(user)) step = SPORT_PATH;
+    else if (needsStart(user)) step = START_PATH;
+  }
+  const redirectTo = typeof step === "string" && step !== "invite" && step !== pathname ? step : null;
 
   useEffect(() => {
-    if (open || !(owes || needsIntro)) return;
-    const next = encodeURIComponent(`${pathname}${window.location.search}`);
-    router.replace(owes ? `${ACCEPT_PATH}?next=${next}` : `${INTRO_PATH}?next=${next}`);
-  }, [owes, needsIntro, open, pathname, router]);
+    if (signedOutHere) {
+      router.replace(welcomeUrlFor(`${pathname}${window.location.search}`));
+      return;
+    }
+    if (!redirectTo) return;
+    // From an onboarding screen, keep where they were going in the first place.
+    const here = ONBOARDING_PATHS.includes(pathname)
+      ? new URLSearchParams(window.location.search).get("next") || "/"
+      : `${pathname}${window.location.search}`;
+    router.replace(`${redirectTo}?next=${encodeURIComponent(here)}`);
+  }, [signedOutHere, redirectTo, pathname, router]);
 
   const markAccepted = useCallback(() => {
     setStatus((s) => (s && s.userId === userId ? { ...s, missing: [] } : s));
   }, [userId]);
 
-  // Hold a protected page back while checking (rather than flash it and then leave) and while
-  // the redirect to the accept screen or the intro is under way.
-  const blocked = Boolean(user) && !open && (!current || owes || needsIntro);
+  // Hold a protected page back while checking (rather than flash it and then leave) and while a
+  // redirect is under way.
+  const blocked = signedOutHere || step === undefined || Boolean(redirectTo);
 
-  return (
-    <AgreementsContext.Provider value={{ status: current, markAccepted }}>
-      {initializing || !splashDone || blocked ? <SplashScreen /> : children}
-    </AgreementsContext.Provider>
-  );
+  let content = children;
+  if (initializing || !splashDone || blocked) content = <SplashScreen />;
+  else if (step === "invite") content = <InviteCodeScreen />;
+
+  return <AgreementsContext.Provider value={{ status: current, markAccepted }}>{content}</AgreementsContext.Provider>;
 }

@@ -1,5 +1,5 @@
 import { getRedis, CHALLENGE_FLAGS_KEY, INVALID_RESULTS_KEY } from "@/app/lib/kv";
-import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
+import { getVerifiedUser, getUserSupabase, unauthorized } from "@/app/lib/server/auth";
 import { signVideoUrls } from "@/app/lib/server/strengthStore";
 import { withLock, lockedResponse } from "@/app/lib/server/locks";
 import { FLAG_REASONS, resultKey } from "@/app/lib/challengeFlagReasons";
@@ -11,16 +11,17 @@ export const dynamic = "force-dynamic";
 const MAX_NOTE_LENGTH = 500;
 
 // GET has three scopes:
-//   ?scope=removed — public: keys of results an admin marked invalid, so every leaderboard can
+//   ?scope=removed — any signed-in member: keys of results an admin marked invalid, so every leaderboard can
 //                    drop them. Only keys are returned, never the records.
 //   ?scope=mine    — keys of results the signed-in caller has already flagged, so the UI can
 //                    show "Flagged" instead of the button after a reload.
 //   (default)      — admin only: every open flagged result with all of its flags.
 // The caller is identified from their verified Supabase token (app/lib/server/auth.js).
 export async function GET(request) {
+  const caller = await getVerifiedUser(request);
+  if (!caller) return unauthorized();
   await loadChallengeDefinitions();
   const scope = new URL(request.url).searchParams.get("scope");
-  const caller = await getVerifiedUser(request);
   const email = caller?.email ?? null;
   const redis = getRedis();
 

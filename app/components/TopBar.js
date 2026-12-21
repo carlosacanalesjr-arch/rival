@@ -53,7 +53,7 @@ export default function TopBar() {
   const handleSignOut = async () => {
     setMenuOpen(false);
     await logOut();
-    router.push("/login");
+    router.replace("/welcome");
   };
 
   return (
