@@ -13,6 +13,19 @@
 // without its month ("strength-max-air-squats-30s"), so it keeps pinning the same test every month.
 import { challengeStartsAt } from "@/app/lib/challengeDates";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
+import { canOpenChallenge, getChallengeCategory } from "@/app/lib/challengeCategories";
+import { isPublished } from "@/app/lib/customChallenges";
+
+// Why members can't see this challenge yet, or null when they can: its category hasn't launched
+// ("Coming Soon"), it's a draft or scheduled custom challenge ("Draft"), or it's hidden ("Hidden").
+// Trainer/admin accounts see these anyway, with an "Admin preview" label (AdminPreviewBadge.js).
+export function memberHiddenReason(c) {
+  if (!c) return null;
+  if (!canOpenChallenge(c, false)) return getChallengeCategory(c.category) ? "Coming Soon" : "Not launched";
+  if (!isPublished(c)) return "Draft";
+  if (c.hidden && !c.joined) return "Hidden";
+  return null;
+}
 
 export const SECTION_SIZE = 3;
 export const MAX_PINS = 12;

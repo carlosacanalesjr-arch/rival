@@ -1,5 +1,6 @@
 "use client";
 
+import AdminPreviewBadge from "@/app/components/AdminPreviewBadge";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import TopBar from "@/app/components/TopBar";
@@ -151,6 +152,7 @@ export default function ChallengeBrowser({ initial }) {
                   {!g.locked && ` (${g.items.length})`}
                 </span>
                 {!g.launched && <ComingSoonBadge />}
+                {!g.launched && <AdminPreviewBadge />}
               </h2>
               {g.locked ? (
                 <p className="mt-2 rounded-2xl border border-dashed border-border-subtle px-4 py-4 text-center text-meta text-muted-2">

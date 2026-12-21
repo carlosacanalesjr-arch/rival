@@ -92,6 +92,7 @@ const EMPTY_STATE = { counts: {}, removed: [], me: null, videoRetentionDays: DEF
 
 export function ChallengesProvider({ children }) {
   const { user, initializing } = useAuth();
+  const adminPreview = Boolean(user?.isTrainer);
   const [serverState, setServerState] = useState(EMPTY_STATE);
   const [loaded, setLoaded] = useState(false);
   // Bumped after any change that affects a leaderboard, so open detail pages refetch.
@@ -146,9 +147,11 @@ export function ChallengesProvider({ children }) {
   const definitions = useMemo(() => {
     // Competitive Strength challenges run monthly the same way (this month's and next month's).
     // Custom ones (Admin > Challenges) once published; hidden ones only to members already in them.
+    // Trainer/admin accounts (not while viewing as a member) also get drafts and hidden ones, marked
+    // "Admin preview" (memberHiddenReason in challengeLayout.js).
     void registryLoads;
-    const visible = (c) => !c.hidden || Boolean(participations[c.id]);
-    const custom = registeredChallenges().filter((c) => isPublished(c) && visible(c));
+    const visible = (c) => adminPreview || !c.hidden || Boolean(participations[c.id]);
+    const custom = registeredChallenges().filter((c) => (adminPreview || isPublished(c)) && visible(c));
     const current = [
       ...currentRunningGoalChallenges(),
       ...nextRunningGoalChallenges(),
@@ -167,7 +170,7 @@ export function ChallengesProvider({ children }) {
       })
       .filter(Boolean);
     return [...seeds, ...current, ...custom, ...past].filter(visible);
-  }, [participations, registryLoads]);
+  }, [participations, registryLoads, adminPreview]);
 
   const challenges = useMemo(() => {
     const removed = new Set(serverState.removed);

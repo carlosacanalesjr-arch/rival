@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { isTrainerEmail } from "@/app/lib/trainerAccess";
+import { VIEW_AS_MEMBER_HEADER, isTrainerEmail } from "@/app/lib/trainerAccess";
 
 // Server-only. Establishes who's calling an API route from the Supabase access token the
 // client sends as `Authorization: Bearer <token>` (see app/lib/authFetch.js) — never from
@@ -30,7 +30,10 @@ export async function getVerifiedUser(request) {
     const claims = data?.claims;
     if (error || !claims?.sub || claims.role !== "authenticated") return null;
     const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : null;
-    return { userId: claims.sub, email, isAdmin: isTrainerEmail(email) };
+    // "View as member" (app/lib/viewAsMember.js): a trainer looking at the app as a member gets
+    // member answers. The header can only remove admin rights.
+    const asMember = request.headers.get(VIEW_AS_MEMBER_HEADER) === "1";
+    return { userId: claims.sub, email, isAdmin: isTrainerEmail(email) && !asMember };
   } catch (err) {
     console.error("Token verification failed", err);
     return null;

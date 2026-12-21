@@ -1,5 +1,6 @@
 "use client";
 
+import AdminPreviewBadge from "@/app/components/AdminPreviewBadge";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import TopBar from "@/app/components/TopBar";
@@ -22,7 +23,7 @@ import ImageSlot from "@/app/components/ImageSlot";
 import { getSectionSlug } from "@/app/components/ExerciseBreakdown";
 import { CheckIcon } from "@/app/components/CategoryIcon";
 import Link from "next/link";
-import { canOpenLiftAnalyzer } from "@/app/lib/liftAnalyzer/liftConfig";
+import { LIFT_ANALYZER_LAUNCHED, canOpenLiftAnalyzer } from "@/app/lib/liftAnalyzer/liftConfig";
 
 function TrophyIcon({ className }) {
   return (
@@ -300,8 +301,9 @@ function LiftAnalyzerLink({ isTrainer }) {
         <p className="text-[11px] text-muted-2">Film a snatch or clean &amp; jerk, see your bar path and speed</p>
       </div>
       {open ? (
-        <span className="shrink-0 text-muted" aria-hidden>
-          →
+        <span className="flex shrink-0 items-center gap-2 text-muted">
+          {!LIFT_ANALYZER_LAUNCHED && <AdminPreviewBadge />}
+          <span aria-hidden>→</span>
         </span>
       ) : (
         <span className="shrink-0 rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">Coming soon</span>
@@ -324,9 +326,8 @@ function CategoryDropdown({
   onCompletionAction,
 }) {
   // Coming-soon categories still show their header (so athletes see what's on the way) but
-  // don't expand — there's nothing enrollable inside yet. A trainer can open the ones in
-  // trainerPreviewCategories (Pilates) to review them; the badge stays so it's clear they
-  // aren't live yet.
+  // don't expand — there's nothing enrollable inside yet. Trainer/admin accounts can open every
+  // one to review it, marked "Admin preview" so it's clear it isn't live yet.
   // A program access code (Admin > Codes) opens a Coming Soon category for that member.
   const comingSoon = isLockedFor(category, isTrainer) && !unlockedByCode;
   const trainerPreview = !comingSoon && !unlockedByCode && isComingSoon(category);
@@ -385,11 +386,7 @@ function CategoryDropdown({
             </span>
           ) : (
             <div className="flex shrink-0 items-center gap-2">
-            {trainerPreview && (
-              <span className="rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[11px] font-bold text-white">
-                Coming soon · Trainer preview
-              </span>
-            )}
+            {trainerPreview && <AdminPreviewBadge detail="Coming Soon" className="bg-black/60" />}
             {unlockedByCode && isComingSoon(category) && (
               <span className="rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[11px] font-bold text-white">
                 Early access · code
@@ -451,7 +448,7 @@ export default function ProgramsScreen() {
     const status = program ? getEnrollmentStatus(program) : "not-enrolled";
     router.push(status === "enrolled" ? `/programs/${id}/train` : `/programs/${id}`);
   };
-  const myPrograms = programs.filter((p) => p.joined && (!isComingSoon(p) || hasProgramCode(p.category)));
+  const myPrograms = programs.filter((p) => p.joined && (!isComingSoon(p) || hasProgramCode(p.category) || isTrainer));
 
   // "continue" repeats the same program at the same level for a fresh 3-month block.
   // "level-up" / "same-program" re-enrolls that exact program at the next level (only

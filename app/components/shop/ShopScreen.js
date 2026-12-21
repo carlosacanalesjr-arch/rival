@@ -1,5 +1,6 @@
 "use client";
 
+import AdminPreviewBadge from "@/app/components/AdminPreviewBadge";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import TopBar from "@/app/components/TopBar";
@@ -435,8 +436,9 @@ function ShopBody({ user }) {
   return (
     <>
       {!SHOP_LAUNCHED && (
-        <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-[11px] font-bold text-amber-400">
-          Trainer preview · members see &quot;Coming soon&quot; until SHOP_LAUNCHED is on. Redemptions here are real.
+        <div className="flex flex-wrap items-center gap-2 border-b border-sky-400/30 bg-sky-500/10 px-4 py-2 text-[11px] font-bold text-sky-300">
+          <AdminPreviewBadge />
+          <span>Members see &quot;Coming soon&quot; until SHOP_LAUNCHED is on. Redemptions here are real.</span>
         </div>
       )}
       <div className="flex items-center justify-between gap-3 px-4 pt-5">
@@ -461,8 +463,9 @@ function ShopBody({ user }) {
 
       <CategoryChips user={user} selected={category} onSelect={setCategory} />
       {selectedCategory && !selectedCategory.launched && (
-        <p className="mx-4 mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-400">
-          Trainer preview · members see {selectedCategory.label} as Coming Soon until its launch switch is on.
+        <p className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-[11px] font-bold text-sky-300">
+          <AdminPreviewBadge />
+          <span>Members see {selectedCategory.label} as Coming Soon until its launch switch is on.</span>
         </p>
       )}
 

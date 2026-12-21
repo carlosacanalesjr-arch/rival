@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { readViewAsMember, setViewAsMember, subscribeViewAsMember } from "@/app/lib/viewAsMember";
 import { supabase } from "@/app/lib/supabase";
 import { isTrainerEmail } from "@/app/lib/trainerAccess";
 
@@ -150,10 +151,20 @@ export function AuthProvider({ children }) {
     await supabase.auth.signOut();
   };
 
+  // "View as member" (app/lib/viewAsMember.js): a trainer/admin account with it on gets
+  // `isTrainer: false` everywhere, so every screen shows what members see. `isRealTrainer` stays
+  // true (the /admin pages and the switch itself use it).
+  const viewAsMember = useSyncExternalStore(subscribeViewAsMember, readViewAsMember, () => false);
+  const shownUser = useMemo(() => {
+    if (!user?.isTrainer) return user ? { ...user, isRealTrainer: false, viewingAsMember: false } : user;
+    return { ...user, isRealTrainer: true, isTrainer: !viewAsMember, viewingAsMember: viewAsMember };
+  }, [user, viewAsMember]);
+
   return (
     <AuthContext.Provider
       value={{
-        user,
+        user: shownUser,
+        setViewAsMember,
         initializing,
         signUpAthlete,
         signUpBusiness,

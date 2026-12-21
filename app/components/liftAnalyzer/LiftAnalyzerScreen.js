@@ -1,5 +1,6 @@
 "use client";
 
+import AdminPreviewBadge from "@/app/components/AdminPreviewBadge";
 import { useState } from "react";
 import Link from "next/link";
 import TopBar from "@/app/components/TopBar";
@@ -59,9 +60,7 @@ export default function LiftAnalyzerScreen() {
             <p className="text-xs text-muted-2">Bar path, speed, timing and positions from a side-view video.</p>
           </div>
           {!LIFT_ANALYZER_LAUNCHED && (
-            <span className="shrink-0 rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-[10px] font-bold text-muted">
-              Trainer preview
-            </span>
+            <AdminPreviewBadge detail="Coming Soon" />
           )}
         </div>
         <div className="mt-4 grid grid-cols-2 rounded-full border border-border-subtle bg-surface p-1" role="tablist">

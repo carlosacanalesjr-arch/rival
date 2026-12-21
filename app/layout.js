@@ -14,6 +14,7 @@ import AccessGate from "@/app/components/access/AccessGate";
 import PointsCelebration from "@/app/components/PointsCelebration";
 import DailyChallengeReminder from "@/app/components/DailyChallengeReminder";
 import PushPrompt from "@/app/components/PushPrompt";
+import { ViewAsMemberBanner } from "@/app/components/AdminPreviewBadge";
 import { AccessProvider } from "@/app/lib/AccessContext";
 import { CardioConversionsProvider } from "@/app/lib/CardioConversionsContext";
 import { CardioLogProvider } from "@/app/lib/CardioLogContext";
@@ -70,6 +71,7 @@ export default function RootLayout({ children }) {
         <Script id="no-flash-theme" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: NO_FLASH_THEME_SCRIPT }} />
         <ThemeProvider>
           <AuthProvider>
+            <ViewAsMemberBanner />
             <AccessProvider>
               <ChallengesProvider>
                 <FoundationProvider>

@@ -1,5 +1,7 @@
 "use client";
 
+import AdminPreviewBadge from "@/app/components/AdminPreviewBadge";
+import { memberHiddenReason } from "@/app/lib/challengeLayout";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useChallenges, useChallengeLeaderboard } from "@/app/lib/ChallengesContext";
@@ -1148,6 +1150,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
           <BackIcon />
         </button>
         <h1 className="truncate text-base font-bold text-foreground">{challenge.title}</h1>
+        {memberHiddenReason(challenge) && <AdminPreviewBadge detail={memberHiddenReason(challenge)} className="ml-auto" />}
       </header>
 
       <main className={`mx-auto w-full max-w-md flex-1 ${preview ? "pb-4" : "pb-32"}`}>

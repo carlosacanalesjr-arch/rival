@@ -30,10 +30,11 @@ function BusinessIcon() {
 }
 
 export default function TopBar() {
-  const { user, logOut } = useAuth();
+  const { user, logOut, setViewAsMember } = useAuth();
   const { unreadNotifications } = useChallenges();
   const router = useRouter();
-  const isTrainer = Boolean(user?.isTrainer);
+  // The real role: the Admin link and the "View as member" switch stay while viewing as a member.
+  const isTrainer = Boolean(user?.isRealTrainer);
   const isBusiness = Boolean(user?.isBusiness);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
@@ -116,6 +117,16 @@ export default function TopBar() {
                 >
                   View Profile
                 </Link>
+                {isTrainer && (
+                  <button
+                    type="button"
+                    onClick={() => setViewAsMember(!user.viewingAsMember)}
+                    className="block w-full px-4 py-2.5 text-left text-sm text-amber-400 hover:bg-black/40"
+                    data-testid="menu-view-as-member"
+                  >
+                    {user.viewingAsMember ? "Back to admin view" : "View as member"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleSignOut}
