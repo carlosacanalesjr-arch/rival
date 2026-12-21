@@ -230,7 +230,7 @@ export async function getReviewQueue() {
         rank: entry.awardRank,
         overallRank: entry.rank,
         score: p.score,
-        unit: challenge.custom || challenge.hyroxTest || challenge.dekaTest || challenge.wallBallTest ? challenge.unit : "push-ups",
+        unit: challenge.custom || challenge.hyroxTest || challenge.dekaTest || challenge.wallBallTest || challenge.maxRepTest ? challenge.unit : "push-ups",
         scoreFormat: challenge.scoreFormat || null,
         submittedAt: p.submittedAt,
         videoPath: p.videoExpiredAt ? null : p.videoPath || null,

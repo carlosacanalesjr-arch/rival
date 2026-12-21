@@ -1315,6 +1315,14 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                       `Do the full set with a ${challenge.seconds === 60 ? "1-minute" : `${challenge.seconds}-second`} timer, your whole body and the ${challenge.equipment?.item || "ball"} in frame${challenge.divisionStandards ? " and the target" : ""}.`,
                       `End by showing or saying your code (at most ${challenge.videoMaxSeconds} seconds in all), then enter your rep count and attach the video.`,
                     ]
+                : challenge.maxRepTest
+                  ? [
+                      "Read the movement standard below before you record.",
+                      "Tap Submit Results to get your one-time code (valid 30 minutes).",
+                      `Set up your phone side-on so your whole body and a ${challenge.seconds === 60 ? "1-minute" : `${challenge.seconds}-second`} timer are in frame.`,
+                      `Do as many ${challenge.unit} as you can, then show or say your code (at most ${challenge.videoMaxSeconds} seconds in all).`,
+                      "Enter your rep count and attach the video.",
+                    ]
                 : isDekaTest(challenge)
                   ? [
                       "Read the movement standard below before you record.",

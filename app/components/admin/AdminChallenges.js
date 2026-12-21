@@ -17,7 +17,8 @@ import {
 } from "@/app/lib/customChallenges";
 import { setPreviewSport } from "@/app/lib/challengeRegistry";
 import { centralInputToMs } from "@/app/lib/challengeTimeZone";
-import { MAX_VIDEO_SECONDS, trainingProgress, TRAINING_KIND } from "@/app/lib/strengthChallenges";
+import { MAX_REP_MOVEMENTS, MAX_VIDEO_SECONDS, trainingProgress, TRAINING_KIND } from "@/app/lib/strengthChallenges";
+import { MAX_PINS, pinKey } from "@/app/lib/challengeLayout";
 import { uploadChallengeImage } from "@/app/lib/challengeImages";
 import ImageCropper from "@/app/components/shop/ImageCropper";
 import ChallengeDetail from "@/app/components/ChallengeDetail";
@@ -604,7 +605,7 @@ function CodesPanel({ id }) {
 // ---------------------------------------------------------------------------------------------
 // Manage list
 // ---------------------------------------------------------------------------------------------
-function Row({ item, onEdit, onDuplicate, onAction, busy }) {
+function Row({ item, onEdit, onDuplicate, onAction, busy, pinned, onPin }) {
   const [showCodes, setShowCodes] = useState(false);
   const ended = item.status === "ended";
   const started = Number.isFinite(item.startsAt) && item.status !== "upcoming" && item.status !== "draft" && item.status !== "scheduled";
@@ -612,7 +613,10 @@ function Row({ item, onEdit, onDuplicate, onAction, busy }) {
     <li className="rounded-2xl border border-border-subtle bg-surface p-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-foreground">{item.title}</p>
+          <p className="truncate text-sm font-bold text-foreground">
+            {pinned && <span className="mr-1 text-rival-red">📌</span>}
+            {item.title}
+          </p>
           <p className="text-[11px] text-muted-2">
             {item.category} · {item.custom ? TYPE_LABELS[item.type] || "Custom" : SOURCE_LABELS[item.source] || "Auto"} · {dayFmt(item.startsAt)} –{" "}
             {dayFmt(Number.isFinite(item.endsAt) ? item.endsAt - 1 : null)}
@@ -638,6 +642,9 @@ function Row({ item, onEdit, onDuplicate, onAction, busy }) {
         )}
         {!ended && item.status !== "draft" && (
           <>
+            <button type="button" className={smallBtn} disabled={busy} onClick={() => onPin(item)} data-testid={`pin-${item.id}`}>
+              {pinned ? "Unpin" : "Pin to top"}
+            </button>
             <button type="button" className={smallBtn} disabled={busy} onClick={() => onAction(item, { paused: !item.paused })}>
               {item.paused ? "Resume" : "Pause"}
             </button>
@@ -689,6 +696,37 @@ function Manage({ data, onEdit, onDuplicate, onChanged }) {
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
+  // Pinned challenges (app/lib/challengeLayout.js): shown first in their section on the
+  // Challenges page and Home. Saved as the id without its month, so a monthly test stays pinned.
+  const [pins, setPins] = useState(() => data.templates?.pins || []);
+  const titles = useMemo(() => {
+    const out = {};
+    for (const c of [...data.custom, ...data.auto]) if (!out[pinKey(c.id)]) out[pinKey(c.id)] = c.title.replace(/ · [A-Z][a-z]+$/, "");
+    return out;
+  }, [data]);
+
+  async function savePins(next) {
+    setBusy(true);
+    setMessage(null);
+    const r = await api({ action: "pins", ids: next });
+    setBusy(false);
+    if (!r.ok) return setMessage({ error: r.data.error || "Couldn't save the pins." });
+    setPins(r.data.pins || next);
+  }
+  const togglePin = (item) => {
+    const key = pinKey(item.id);
+    if (pins.includes(key)) return savePins(pins.filter((p) => p !== key));
+    if (pins.length >= MAX_PINS) return setMessage({ error: `Up to ${MAX_PINS} pins. Unpin one first.` });
+    return savePins([...pins, key]);
+  };
+  const movePin = (key, delta) => {
+    const i = pins.indexOf(key);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= pins.length) return;
+    const next = [...pins];
+    [next[i], next[j]] = [next[j], next[i]];
+    savePins(next);
+  };
 
   const items = useMemo(() => {
     const all = [...data.custom.map((c) => ({ ...c, custom: true })), ...data.auto.map((c) => ({ ...c, custom: false }))];
@@ -747,10 +785,47 @@ function Manage({ data, onEdit, onDuplicate, onChanged }) {
         </label>
       </div>
       {message?.error && <p className="text-xs text-rival-red">{message.error}</p>}
+      <section className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3" data-testid="pinned-list">
+        <p className="text-sm font-bold text-foreground">Pinned to the top</p>
+        <p className="text-[11px] text-muted-2">
+          Pinned challenges show first in their section (Starting soon, Compete, Personal) on the Challenges page and Home, in this order. Monthly
+          tests stay pinned every month. Use Pin to top on a challenge below.
+        </p>
+        {pins.length === 0 ? (
+          <p className="text-[11px] text-muted-3">Nothing pinned. Sections order by start date, then members joined.</p>
+        ) : (
+          <ol className="space-y-1.5">
+            {pins.map((key, i) => (
+              <li key={key} className="flex items-center justify-between gap-2 text-xs">
+                <span className="min-w-0 truncate text-foreground">
+                  {i + 1}. {titles[key] || key}
+                </span>
+                <span className="flex shrink-0 gap-1">
+                  <button type="button" className={smallBtn} disabled={busy || i === 0} onClick={() => movePin(key, -1)} aria-label={`Move ${titles[key] || key} up`}>
+                    ↑
+                  </button>
+                  <button type="button" className={smallBtn} disabled={busy} onClick={() => savePins(pins.filter((p) => p !== key))}>
+                    Unpin
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
       <p className="text-[11px] text-muted-2">{items.length} challenge{items.length === 1 ? "" : "s"}</p>
       <ul className="space-y-2">
         {items.map((item) => (
-          <Row key={`${item.custom ? "c" : "a"}:${item.id}`} item={item} onEdit={onEdit} onDuplicate={onDuplicate} onAction={onAction} busy={busy} />
+          <Row
+            key={`${item.custom ? "c" : "a"}:${item.id}`}
+            item={item}
+            onEdit={onEdit}
+            onDuplicate={onDuplicate}
+            onAction={onAction}
+            busy={busy}
+            pinned={pins.includes(pinKey(item.id))}
+            onPin={togglePin}
+          />
         ))}
       </ul>
     </div>
@@ -933,6 +1008,8 @@ function TestSettings({ tests, onSaved }) {
   const [wall, setWall] = useState(() => tests?.hyrox_wall_balls || { movementStandard: "", divisions: {} });
   // DEKA movements with equipment (Dead Ball, Box, RAM): app/lib/dekaTests.js.
   const [deka, setDeka] = useState(() => tests?.deka_tests?.movements || {});
+  // Max Air Squats / Max Burpees (app/lib/strengthChallenges.js): one movement standard each.
+  const [maxRep, setMaxRep] = useState(() => tests?.strength_max_tests?.movements || {});
   const [busy, setBusy] = useState(null);
   const [message, setMessage] = useState(null);
 
@@ -942,7 +1019,9 @@ function TestSettings({ tests, onSaved }) {
     const body =
       which === "wall"
         ? { action: "test-settings", key: "hyrox_wall_balls", patch: wall }
-        : { action: "test-settings", key: "deka_tests", group: which, patch: deka[which] || {} };
+        : MAX_REP_MOVEMENTS[which]
+          ? { action: "test-settings", key: "strength_max_tests", group: which, patch: { movementStandard: maxRep[which]?.movementStandard || "" } }
+          : { action: "test-settings", key: "deka_tests", group: which, patch: deka[which] || {} };
     const result = await api(body);
     setBusy(null);
     if (!result.ok) return setMessage({ which, error: result.data.error || "Couldn't save." });
@@ -956,6 +1035,26 @@ function TestSettings({ tests, onSaved }) {
 
   return (
     <div className="space-y-4" data-testid="test-settings">
+      {Object.entries(MAX_REP_MOVEMENTS).map(([movement, m]) => (
+        <section key={movement} className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3" data-testid={`max-rep-settings-${movement}`}>
+          <p className="text-sm font-bold text-foreground">Strength · Max {m.name} (30 seconds, 1 minute)</p>
+          <label className="block">
+            <span className="text-[11px] text-muted-2">Movement standard, shown before members record</span>
+            <textarea
+              className={`${inputCls} min-h-20`}
+              maxLength={2000}
+              aria-label={`Max ${m.name} movement standard`}
+              placeholder={movement === "burpees" ? "e.g. Chest touches the floor, then jump at the top with hands overhead." : "e.g. Hip crease below the knee, then stand up to full hip extension."}
+              value={maxRep[movement]?.movementStandard || ""}
+              onChange={(e) => setMaxRep((d) => ({ ...d, [movement]: { movementStandard: e.target.value } }))}
+            />
+          </label>
+          {note(movement)}
+          <button type="button" onClick={() => save(movement)} disabled={busy === movement} className="btn btn-primary w-full">
+            {busy === movement ? "Saving…" : `Save Max ${m.name}`}
+          </button>
+        </section>
+      ))}
       <section className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3">
         <p className="text-sm font-bold text-foreground">HYROX · Wall Balls (30 seconds, 1 minute)</p>
         <p className="text-[11px] text-muted-2">Each division&apos;s ball and target, shown before members record. Tests are listed in app/lib/hyroxWallBalls.js.</p>

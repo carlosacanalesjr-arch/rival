@@ -17,6 +17,7 @@ import {
 } from "@/app/lib/runningGoals";
 import {
   applyCompetitiveOverrides,
+  applyMaxRepOverrides,
   currentCompetitiveStrengthChallenges,
   getCompetitiveStrengthChallenge,
   isTrainingChallenge,
@@ -30,6 +31,7 @@ import { applyGoalSportOverrides } from "@/app/lib/runningGoals";
 import { isCustomJoinable, isPublished, setChallengeData, withControls } from "@/app/lib/customChallenges";
 import { registeredChallenge, registeredChallenges } from "@/app/lib/challengeRegistry";
 import { supabase } from "@/app/lib/supabase";
+import { applyChallengePins } from "@/app/lib/challengeLayout";
 
 // Custom challenges, the admin's pause / hide / end-early controls and template edits (Admin >
 // Challenges; supabase/migrations/20270101000000_challenge_builder.sql). Each read fails quietly
@@ -54,6 +56,8 @@ async function loadChallengeData() {
     applyCompetitiveOverrides(byKey.strength_competitive || {});
     applyDekaOverrides(byKey.deka_tests || {});
     applyWallBallOverrides(byKey.hyrox_wall_balls || {});
+    applyMaxRepOverrides(byKey.strength_max_tests || {});
+    applyChallengePins(byKey.challenge_pins || {});
   }
   // The trainer's account also reads drafts; they're filtered out below (isPublished).
   setChallengeData({ rows: rows || [], controls: controls || [] });

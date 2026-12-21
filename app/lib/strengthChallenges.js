@@ -238,7 +238,86 @@ export const COMPETITIVE_STRENGTH_TEMPLATES = [
     goal: "Most push-ups in 1 minute",
     seconds: 60,
   },
+  // Max-rep tests with a typed rep count and the one-time code in the video (MAX_REP_MOVEMENTS
+  // below): `movement` picks the movement standard the admin writes, `maxReps` the highest count
+  // accepted. The video can run `seconds` + MAX_REP_VIDEO_EXTRA (35 s / 65 s), for the code.
+  {
+    key: "max-air-squats-30s",
+    movement: "air-squats",
+    title: "Max Air Squats – 30 Seconds",
+    summary: "As many air squats as you can in 30 seconds, on video.",
+    description: "Set a 30-second timer and do as many air squats as you can. Film the full set and your one-time code, and submit your rep count.",
+    goal: "Most air squats in 30 seconds",
+    seconds: 30,
+    maxReps: 80,
+  },
+  {
+    key: "max-air-squats-60s",
+    movement: "air-squats",
+    title: "Max Air Squats – 1 Minute",
+    summary: "As many air squats as you can in 1 minute, on video.",
+    description: "Set a 1-minute timer and do as many air squats as you can. Film the full set and your one-time code, and submit your rep count.",
+    goal: "Most air squats in 1 minute",
+    seconds: 60,
+    maxReps: 150,
+  },
+  {
+    key: "max-burpees-30s",
+    movement: "burpees",
+    title: "Max Burpees – 30 Seconds",
+    summary: "As many burpees as you can in 30 seconds, on video.",
+    description: "Set a 30-second timer and do as many burpees as you can. Film the full set and your one-time code, and submit your rep count.",
+    goal: "Most burpees in 30 seconds",
+    seconds: 30,
+    maxReps: 30,
+  },
+  {
+    key: "max-burpees-60s",
+    movement: "burpees",
+    title: "Max Burpees – 1 Minute",
+    summary: "As many burpees as you can in 1 minute, on video.",
+    description: "Set a 1-minute timer and do as many burpees as you can. Film the full set and your one-time code, and submit your rep count.",
+    goal: "Most burpees in 1 minute",
+    seconds: 60,
+    maxReps: 60,
+  },
 ];
+
+// The max-rep tests' movements. Their movement standard is written by the admin (on the challenge
+// page, or Admin > Challenges > Templates), saved in challenge_templates under "strength_max_tests"
+// (supabase/migrations/20270106000000_strength_max_tests_and_pins.sql), and shown before members
+// record. One text per movement, shared by its 30-second and 1-minute tests.
+export const MAX_REP_MOVEMENTS = {
+  "air-squats": { name: "Air Squats", noun: "air squats" },
+  burpees: { name: "Burpees", noun: "burpees" },
+};
+export const MAX_REP_VIDEO_EXTRA = 5;
+export const MAX_REP_STANDARD_MAX = 2000;
+// Before this month the max-rep tests don't run (YYYY-MM).
+export const MAX_REP_FIRST_MONTH = "2027-01";
+
+const maxRepSettings = { movements: {} };
+const cleanStandard = (v) => (typeof v === "string" ? v.replace(/\r\n/g, "\n").trim().slice(0, MAX_REP_STANDARD_MAX) : "");
+
+export function cleanMaxRepSettings(raw) {
+  return {
+    movements: Object.fromEntries(Object.keys(MAX_REP_MOVEMENTS).map((k) => [k, { movementStandard: cleanStandard(raw?.movements?.[k]?.movementStandard) }])),
+  };
+}
+
+// `current` with one movement's text changed.
+export function mergeMaxRepSettings(current, movement, patch) {
+  const base = cleanMaxRepSettings(current);
+  if (!MAX_REP_MOVEMENTS[movement] || typeof patch?.movementStandard !== "string") return base;
+  return cleanMaxRepSettings({ movements: { ...base.movements, [movement]: { movementStandard: patch.movementStandard } } });
+}
+
+export function applyMaxRepOverrides(raw) {
+  Object.assign(maxRepSettings, cleanMaxRepSettings(raw));
+}
+
+export const maxRepMovementStandard = (movement) => maxRepSettings.movements[movement]?.movementStandard || "";
+export const isMaxRepTest = (c) => Boolean(c?.maxRepTest);
 // The first month they run (YYYY-MM). January 2027 keeps the ids it launched with
 // ("strength-max-pushups-30s"), so anyone who already joined stays joined; later months add the
 // month ("strength-max-pushups-30s-2027-02").
@@ -274,12 +353,39 @@ const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "Ju
 const pad2 = (n) => String(n).padStart(2, "0");
 const COMPETITIVE_ID = /^strength-([a-z0-9-]+?)(?:-(\d{4})-(\d{2}))?$/;
 
+// The max-rep tests' extra fields (typed rep count, video limit, code, movement standard).
+function maxRepFields(template) {
+  const movement = MAX_REP_MOVEMENTS[template.movement];
+  const seconds = template.seconds;
+  const span = seconds === 60 ? "1 minute" : `${seconds} seconds`;
+  const videoMaxSeconds = seconds + MAX_REP_VIDEO_EXTRA;
+  return {
+    maxRepTest: { test: template.key, movement: template.movement, seconds },
+    unit: movement.noun,
+    minScore: 1,
+    maxScore: template.maxReps,
+    videoMaxSeconds,
+    settingsKey: "strength_max_tests",
+    settingsGroup: template.movement,
+    movementStandard: maxRepMovementStandard(template.movement),
+    standard: [
+      `Set a ${span} timer; only reps finished before it ends count.`,
+      `One continuous take of the full set, side-on, with your whole body in view.`,
+      `End by showing your one-time code on screen (paper or another phone) or saying it out loud. At most ${videoMaxSeconds} seconds in all.`,
+    ],
+  };
+}
+
+// The max-rep tests (with a `movement`) always have the month in their id, and start in
+// MAX_REP_FIRST_MONTH; only Max Push-Ups has a January id without it.
+const firstMonthOf = (template) => (template.movement ? MAX_REP_FIRST_MONTH : COMPETITIVE_FIRST_MONTH);
+
 function competitiveFor(template, y, m) {
   const month = `${y}-${pad2(m)}`;
-  if (month < COMPETITIVE_FIRST_MONTH) return null;
+  if (month < firstMonthOf(template)) return null;
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const legacy = month === COMPETITIVE_FIRST_MONTH;
-  return toChallenge({
+  const legacy = !template.movement && month === COMPETITIVE_FIRST_MONTH;
+  const challenge = toChallenge({
     ...template,
     id: legacy ? `strength-${template.key}` : `strength-${template.key}-${month}`,
     type: "competitive",
@@ -289,6 +395,7 @@ function competitiveFor(template, y, m) {
     period: "monthly",
     standard: PUSH_UP_STANDARD,
   });
+  return template.movement ? { ...challenge, ...maxRepFields(template), badgeDetail: `Strength · ${template.goal} · ${challenge.startDate} – ${challenge.endDate}` } : challenge;
 }
 
 // The competitive challenge for an id (any month), or null.
@@ -299,11 +406,12 @@ export function getCompetitiveStrengthChallenge(id) {
   const template = COMPETITIVE_STRENGTH_TEMPLATES.find((t) => t.key === key);
   if (!template) return null;
   if (!y) {
+    if (template.movement) return null;
     const [fy, fm] = COMPETITIVE_FIRST_MONTH.split("-").map(Number);
     return competitiveFor(template, fy, fm);
   }
   const month = Number(m);
-  if (month < 1 || month > 12 || `${y}-${m}` === COMPETITIVE_FIRST_MONTH) return null;
+  if (month < 1 || month > 12 || (!template.movement && `${y}-${m}` === COMPETITIVE_FIRST_MONTH)) return null;
   return competitiveFor(template, Number(y), month);
 }
 

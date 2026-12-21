@@ -16,7 +16,7 @@ import {
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
-import { isCompetitiveStrength, isTrainingChallenge, MAX_VIDEO_SECONDS, VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
+import { isCompetitiveStrength, isMaxRepTest, isTrainingChallenge, MAX_VIDEO_SECONDS, VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
 import { checkUploadedVideo, isOwnVideoPath } from "@/app/lib/server/strengthStore";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 import { isHyroxTest, isValidHyroxScore } from "@/app/lib/hyroxTests";
@@ -100,7 +100,7 @@ export async function POST(request, { params }) {
       if (!isValidHyroxScore(challenge, score)) {
         return Response.json({ error: challenge.lowerIsBetter ? "Enter your time as m:ss.t" : "Enter your meters" }, { status: 400 });
       }
-    } else if (isDekaTest(challenge) || isWallBallTest(challenge)) {
+    } else if (isDekaTest(challenge) || isWallBallTest(challenge) || isMaxRepTest(challenge)) {
       if (!isValidDekaScore(challenge, score)) {
         return Response.json({ error: `Enter your rep count (${challenge.minScore}–${challenge.maxScore}).` }, { status: 400 });
       }

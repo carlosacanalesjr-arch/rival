@@ -10,14 +10,17 @@ import { endsInLabel, isChallengeNotStarted } from "@/app/lib/challengeDates";
 import CardCarousel from "@/app/components/CardCarousel";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
 import { formatChallengeScore } from "@/app/lib/customChallenges";
+import { SECTION_SIZE, browseUrl, orderChallenges } from "@/app/lib/challengeLayout";
+import { useState } from "react";
 
-// Home's two challenge rows. Ended challenges never show here (the Challenges tab lists them
-// under Past Challenges).
-//   My Challenges        everything the member has joined that hasn't ended (including next
-//                        week's / month's Running goals before they start), with progress.
+// Home's two challenge rows, each SECTION_SIZE cards and a "See all" link to the full challenge
+// menu (/challenges/browse). Ended challenges never show here.
+//   My Challenges        what the member has joined that hasn't ended (including next week's /
+//                        month's Running goals before they start), with progress.
 //   Upcoming Challenges  challenges that haven't started yet and can be joined now.
+// Order: pinned first, then the soonest start, then the most joined (app/lib/challengeLayout.js).
 
-function whenLabel(c) {
+export function whenLabel(c) {
   if (c.rolling) return c.joined && c.trainingProgress?.hundred ? `Day ${c.trainingProgress.hundred.day} of 100` : "Starts the day you join";
   if (c.kind === "running-goal") return `${c.dateRange} · ${c.upcoming ? `Starts ${c.startLabel}` : endsInLabel(c)}`;
   return c.upcoming ? `Starts ${c.startLabel}` : endsInLabel(c);
@@ -55,7 +58,8 @@ function Progress({ c }) {
   );
 }
 
-function HomeChallengeCard({ c, showProgress }) {
+// Also the My Challenges cards on the Challenges page.
+export function HomeChallengeCard({ c, showProgress }) {
   const router = useRouter();
   const open = () => router.push(`/challenges/${c.id}`);
   return (
@@ -95,20 +99,24 @@ function HomeChallengeCard({ c, showProgress }) {
 
 function Row({ title, items, empty, showProgress, seeAll }) {
   const router = useRouter();
+  const shown = items.slice(0, SECTION_SIZE);
   return (
     <section className="mt-8">
       <div className="flex items-baseline justify-between px-4">
-        <h2 className="text-heading text-foreground">{title}</h2>
+        <h2 className="text-heading text-foreground">
+          {title}
+          {items.length > 0 && <span className="ml-2 text-meta font-normal text-muted-2">{items.length}</span>}
+        </h2>
         {seeAll && (
-          <button onClick={() => router.push("/challenges")} className="-my-2 min-h-11 px-1 text-meta font-semibold text-rival-red">
+          <button onClick={() => router.push(seeAll)} className="-my-2 min-h-11 px-1 text-meta font-semibold text-rival-red">
             See all
           </button>
         )}
       </div>
       <div className="mt-4">
-        {items.length > 0 ? (
+        {shown.length > 0 ? (
           <CardCarousel label={title} dots={false}>
-            {items.map((c) => (
+            {shown.map((c) => (
               <HomeChallengeCard key={c.id} c={c} showProgress={showProgress} />
             ))}
           </CardCarousel>
@@ -125,12 +133,19 @@ function Row({ title, items, empty, showProgress, seeAll }) {
 export default function ChallengeCards() {
   const { challenges } = useChallenges();
   const { user } = useAuth();
+  const [now] = useState(() => Date.now());
 
   // Categories that haven't launched (challengeCategories.js) are left out, except for
   // trainer/admin accounts.
   const visible = challenges.filter((c) => canOpenChallenge(c, user?.isTrainer));
-  const mine = visible.filter((c) => c.joined && !c.ended);
-  const upcoming = visible.filter((c) => !c.joined && !c.ended && c.joinable && isChallengeNotStarted(c));
+  const mine = orderChallenges(
+    visible.filter((c) => c.joined && !c.ended),
+    now
+  );
+  const upcoming = orderChallenges(
+    visible.filter((c) => !c.joined && !c.ended && c.joinable && isChallengeNotStarted(c)),
+    now
+  );
 
   return (
     <>
@@ -139,10 +154,11 @@ export default function ChallengeCards() {
           title="My Challenges"
           items={mine}
           showProgress
+          seeAll={mine.length ? browseUrl({ joined: "yes" }) : null}
           empty="You haven't joined any challenges yet. Join one below to start earning points."
         />
       )}
-      <Row title="Upcoming Challenges" items={upcoming} seeAll empty="No upcoming challenges right now. Check back soon." />
+      <Row title="Upcoming Challenges" items={upcoming} seeAll={browseUrl({ joined: "no" })} empty="No upcoming challenges right now. Check back soon." />
     </>
   );
 }
