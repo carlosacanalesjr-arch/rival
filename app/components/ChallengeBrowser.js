@@ -31,30 +31,40 @@ export function ComingSoonBadge() {
   return <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-400">Coming Soon</span>;
 }
 
-function Chip({ on, onClick, children, testId }) {
+// One dropdown filter. `value` is a list of keys (empty = All). "See all" links can open the menu
+// with more than one key (Compete: Max reps + For time); that combination shows as its own option.
+function Select({ label, value, options, onChange, testId, extra }) {
+  const current = value.join(",");
+  const known = current === "" || options.some((o) => o.key === current) || extra?.key === current;
+  const combined = known ? null : { key: current, label: value.map((k) => options.find((o) => o.key === k)?.label || k).join(" + ") };
   return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      data-testid={testId}
-      className={`shrink-0 rounded-full border px-3.5 py-1.5 text-meta font-semibold transition ${
-        on ? "border-rival-red bg-rival-red/15 text-rival-red" : "border-border-subtle bg-surface text-foreground-secondary"
-      }`}
-    >
-      {children}
-    </button>
+    <label className="block min-w-0">
+      <span className="text-label uppercase text-muted-2">{label}</span>
+      <span className="relative mt-1.5 block">
+        <select
+          value={current}
+          onChange={(e) => onChange(e.target.value ? e.target.value.split(",") : [])}
+          data-testid={testId}
+          className="min-h-11 w-full appearance-none rounded-xl border border-border-subtle bg-surface py-2 pl-3 pr-8 text-body font-semibold text-foreground focus:border-rival-red focus:outline-none"
+        >
+          <option value="">All</option>
+          {options.map((o) => (
+            <option key={o.key} value={o.key}>
+              {o.label}
+            </option>
+          ))}
+          {combined && <option value={combined.key}>{combined.label}</option>}
+          {extra && <option value={extra.key}>{extra.label}</option>}
+        </select>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-2" aria-hidden>
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </span>
+    </label>
   );
 }
 
-function FilterRow({ label, children }) {
-  return (
-    <div className="mt-3">
-      <p className="px-4 text-label uppercase text-muted-2">{label}</p>
-      <div className="mt-1.5 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">{children}</div>
-    </div>
-  );
-}
+const CATEGORY_OPTIONS = CATEGORY_FILTERS.map((name) => ({ key: name, label: name }));
 
 function ResultRow({ c, onOpen }) {
   const type = challengeType(c);
@@ -87,8 +97,8 @@ function ResultRow({ c, onOpen }) {
   );
 }
 
-// The full challenge menu (/challenges/browse): filters (category, type, length, joined), a search
-// bar, and results grouped by category with counts. Categories that haven't launched still show,
+// The full challenge menu (/challenges/browse): dropdown filters (category, type, length, status)
+// and results grouped by category with counts. Categories that haven't launched still show,
 // with their Coming Soon badge (trainer/admin accounts see their challenges). The filters live in
 // the URL, so "See all" links open it filtered and Back returns to the same view.
 export default function ChallengeBrowser({ initial }) {
@@ -104,8 +114,11 @@ export default function ChallengeBrowser({ initial }) {
     setFilters(next);
     router.replace(browseUrl(next), { scroll: false });
   };
-  const toggle = (field, key) => update({ [field]: filters[field].includes(key) ? filters[field].filter((x) => x !== key) : [...filters[field], key] });
-  const active = filters.categories.length + filters.type.length + filters.length.length + (filters.joined ? 1 : 0) + (filters.past ? 1 : 0) > 0 || filters.q.trim() !== "";
+  const active = filters.categories.length + filters.type.length + filters.length.length + (filters.joined ? 1 : 0) + (filters.past ? 1 : 0) > 0;
+  // Status: All / Joined / Not joined. "Ended" is offered only when the Past Challenges "See all"
+  // link opened the menu.
+  const status = filters.past ? ["past"] : filters.joined ? [filters.joined] : [];
+  const setStatus = ([v]) => update({ joined: v === "yes" || v === "no" ? v : null, past: v === "past" });
 
   const groups = useMemo(() => {
     const pool = challenges.filter((c) => canOpenChallenge(c, isTrainer) && (filters.past ? isPast(c) : isListed(c)) && matchesFilters(c, filters));
@@ -119,7 +132,7 @@ export default function ChallengeBrowser({ initial }) {
         if (filters.past) items.reverse();
         return { name, items, launched: category ? category.launched : true, locked: category ? !canOpenChallengeCategory(name, isTrainer) : false };
       })
-      .filter((g) => g.items.length > 0 || (!g.launched && !filters.q.trim()));
+      .filter((g) => g.items.length > 0 || !g.launched);
   }, [challenges, filters, isTrainer, now]);
   const total = groups.reduce((sum, g) => sum + g.items.length, 0);
 
@@ -134,63 +147,35 @@ export default function ChallengeBrowser({ initial }) {
             ← Challenges
           </button>
           <h1 className="mt-1 text-display text-foreground">All Challenges</h1>
-          <label className="mt-4 flex min-h-12 items-center gap-3 rounded-2xl border border-border-subtle bg-surface px-4">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-muted-2" aria-hidden>
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
-            </svg>
-            <input
-              type="search"
-              value={filters.q}
-              onChange={(e) => update({ q: e.target.value })}
-              placeholder="Search challenges"
-              aria-label="Search challenges"
-              className="min-w-0 flex-1 bg-transparent py-3 text-body text-foreground placeholder:text-muted-3 focus:outline-none"
-            />
-          </label>
         </div>
 
-        <FilterRow label="Category">
-          {CATEGORY_FILTERS.map((name) => (
-            <Chip key={name} on={filters.categories.includes(name)} onClick={() => toggle("categories", name)} testId={`filter-category-${name}`}>
-              {name}
-            </Chip>
-          ))}
-        </FilterRow>
-        <FilterRow label="Type">
-          {TYPE_FILTERS.map((t) => (
-            <Chip key={t.key} on={filters.type.includes(t.key)} onClick={() => toggle("type", t.key)} testId={`filter-type-${t.key}`}>
-              {t.label}
-            </Chip>
-          ))}
-        </FilterRow>
-        <FilterRow label="Length">
-          {LENGTH_FILTERS.map((t) => (
-            <Chip key={t.key} on={filters.length.includes(t.key)} onClick={() => toggle("length", t.key)} testId={`filter-length-${t.key}`}>
-              {t.label}
-            </Chip>
-          ))}
-        </FilterRow>
-        <FilterRow label="Show">
-          {JOINED_FILTERS.map((t) => (
-            <Chip key={t.key} on={filters.joined === t.key} onClick={() => update({ joined: filters.joined === t.key ? null : t.key })} testId={`filter-joined-${t.key}`}>
-              {t.label}
-            </Chip>
-          ))}
-          <Chip on={filters.past} onClick={() => update({ past: !filters.past })} testId="filter-past">
-            Ended
-          </Chip>
-        </FilterRow>
+        <div className="mt-4 grid grid-cols-2 gap-3 px-4 lg:grid-cols-4" data-testid="browse-filters">
+          <Select label="Category" value={filters.categories} options={CATEGORY_OPTIONS} onChange={(v) => update({ categories: v })} testId="filter-category" />
+          <Select label="Type" value={filters.type} options={TYPE_FILTERS} onChange={(v) => update({ type: v })} testId="filter-type" />
+          <Select label="Length" value={filters.length} options={LENGTH_FILTERS} onChange={(v) => update({ length: v })} testId="filter-length" />
+          <Select
+            label="Status"
+            value={status}
+            options={JOINED_FILTERS}
+            onChange={setStatus}
+            testId="filter-status"
+            extra={filters.past ? { key: "past", label: "Ended" } : null}
+          />
+        </div>
 
         <div className="mt-4 flex items-center justify-between px-4">
           <p className="text-meta text-muted-2" data-testid="browse-total">
             {total} {total === 1 ? "challenge" : "challenges"}
           </p>
-          {active && (
-            <button type="button" onClick={() => update({ categories: [], type: [], length: [], joined: null, past: false, q: "" })} className="min-h-11 px-1 text-meta font-semibold text-rival-red">
-              Clear filters
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={!active}
+            onClick={() => update({ categories: [], type: [], length: [], joined: null, past: false })}
+            className="min-h-11 rounded-xl border border-border-subtle px-3 text-meta font-semibold text-rival-red disabled:text-muted-3"
+            data-testid="clear-filters"
+          >
+            Clear filters
+          </button>
         </div>
 
         <div className="space-y-6 px-4">

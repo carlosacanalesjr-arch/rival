@@ -224,17 +224,16 @@ export default function ChallengesScreen() {
               <span className="shrink-0 text-meta font-bold text-foreground">Judge</span>
             </button>
           )}
-          {/* The full menu: filters, search, every category. */}
+          {/* The full menu: filters and every category. */}
           <button
             onClick={() => router.push(browseUrl())}
             className="mt-5 flex min-h-12 w-full items-center gap-3 rounded-2xl border border-border-subtle bg-surface px-4 py-3 text-left"
             data-testid="browse-all"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-muted-2" aria-hidden>
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
+              <path d="M4 6h16M7 12h10M10 18h4" />
             </svg>
-            <span className="flex-1 text-body text-muted-2">Search and filter all challenges</span>
+            <span className="flex-1 text-body text-muted-2">Browse and filter all challenges</span>
             <span className="text-meta text-muted-2">{totalOpen}</span>
           </button>
         </div>

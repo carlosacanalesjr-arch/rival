@@ -115,15 +115,13 @@ export function orderChallenges(list, now) {
 }
 
 // Does a challenge match the menu's filters? `filters`: { categories: [], type: [], length: [],
-// joined: "yes" | "no" | null, q: "" }.
+// joined: "yes" | "no" | null }.
 export function matchesFilters(c, f) {
   if (f.categories?.length && !f.categories.includes(c.category)) return false;
   if (f.type?.length && !f.type.includes(challengeType(c))) return false;
   if (f.length?.length && !f.length.includes(challengeLength(c))) return false;
   if (f.joined === "yes" && !c.joined) return false;
   if (f.joined === "no" && c.joined) return false;
-  const q = (f.q || "").trim().toLowerCase();
-  if (q && !`${c.title} ${c.summary || ""} ${c.category}`.toLowerCase().includes(q)) return false;
   return true;
 }
 
@@ -142,7 +140,6 @@ export function browseUrl(filters = {}) {
   if (filters.length?.length) params.set("length", filters.length.join(","));
   if (filters.joined) params.set("joined", filters.joined);
   if (filters.past) params.set("past", "1");
-  if (filters.q) params.set("q", filters.q);
   const s = params.toString();
   return `/challenges/browse${s ? `?${s}` : ""}`;
 }
@@ -159,6 +156,5 @@ export function filtersFromParams(params = {}) {
     length: list(params.length, LENGTH_FILTERS.map((t) => t.key)),
     joined: ["yes", "no"].includes(params.joined) ? params.joined : null,
     past: params.past === "1",
-    q: typeof params.q === "string" ? params.q.slice(0, 80) : "",
   };
 }
