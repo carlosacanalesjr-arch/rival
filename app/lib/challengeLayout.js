@@ -54,6 +54,11 @@ export function groupOf(c) {
   return challengeLength(c) === "weekly" ? "weekly" : "monthly";
 }
 
+// A category's page on the Challenges tab: /challenges/category/<slug>. "mine" and "past" are the
+// My Challenges and Past Challenges lists.
+export const categorySlug = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+export const categoryUrl = (name) => `/challenges/category/${categorySlug(name)}`;
+
 export const SECTIONS = [
   { key: "soon", title: "Starting soon", hint: "Weekly and monthly goals open to join", filters: { type: ["goal"], joined: "no" } },
   { key: "compete", title: "Compete", hint: "Max reps, for time and machine tests", filters: { type: ["max", "time"] } },

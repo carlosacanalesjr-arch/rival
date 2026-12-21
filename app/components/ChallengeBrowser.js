@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
 import CategoryIcon from "@/app/components/CategoryIcon";
-import { whenLabel } from "@/app/components/ChallengeCards";
+import ChallengeListRow, { ComingSoonBadge } from "@/app/components/ChallengeListRow";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
 import { CHALLENGE_CATEGORIES, canOpenChallenge, canOpenChallengeCategory } from "@/app/lib/challengeCategories";
@@ -16,21 +16,12 @@ import {
   SECTION_SIZE,
   TYPE_FILTERS,
   browseUrl,
-  challengeLength,
-  challengeType,
   isListed,
   isPast,
   matchesFilters,
   orderChallenges,
-  pinRank,
 } from "@/app/lib/challengeLayout";
 
-const TYPE_LABEL = Object.fromEntries(TYPE_FILTERS.map((t) => [t.key, t.label]));
-const LENGTH_LABEL = Object.fromEntries(LENGTH_FILTERS.map((t) => [t.key, t.label]));
-
-export function ComingSoonBadge() {
-  return <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-400">Coming Soon</span>;
-}
 
 // One dropdown filter. `value` is a list of keys (empty = All). "See all" links can open the menu
 // with more than one key (Compete: Max reps + For time); that combination shows as its own option.
@@ -66,37 +57,6 @@ function Select({ label, value, options, onChange, testId, extra }) {
 }
 
 const CATEGORY_OPTIONS = CATEGORY_FILTERS.map((name) => ({ key: name, label: name }));
-
-function ResultRow({ c, onOpen }) {
-  const type = challengeType(c);
-  const length = challengeLength(c);
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={() => onOpen(c.id)}
-        className="flex w-full items-center gap-3 rounded-2xl border border-border-subtle bg-surface px-3.5 py-3 text-left"
-        data-testid="browse-result"
-      >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rival-red/10 text-rival-red">
-          <CategoryIcon category={c.category} size={20} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-body font-semibold text-foreground">{c.title}</span>
-          <span className="block truncate text-meta text-muted-2">
-            {c.ended ? `Ended ${c.endDate}` : whenLabel(c)} · {c.participants.toLocaleString()} joined
-          </span>
-          <span className="mt-1 flex flex-wrap gap-1.5">
-            <span className="rounded-full bg-surface-raised px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted">{TYPE_LABEL[type]}</span>
-            {length && <span className="rounded-full bg-surface-raised px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted">{LENGTH_LABEL[length]}</span>}
-            {pinRank(c) >= 0 && <span className="rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rival-red">Featured</span>}
-          </span>
-        </span>
-        {c.joined && <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-400">Joined</span>}
-      </button>
-    </li>
-  );
-}
 
 // The full challenge menu (/challenges/browse): dropdown filters (category, type, length, status)
 // and results grouped by category with counts. Categories that haven't launched still show,
@@ -202,7 +162,7 @@ export default function ChallengeBrowser({ initial }) {
                 <>
                   <ul className="mt-2 space-y-2">
                     {(expanded[g.name] ? g.items : g.items.slice(0, SECTION_SIZE)).map((c) => (
-                      <ResultRow key={c.id} c={c} onOpen={openChallenge} />
+                      <ChallengeListRow key={c.id} c={c} onOpen={openChallenge} />
                     ))}
                   </ul>
                   {g.items.length > SECTION_SIZE && (

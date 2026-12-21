@@ -26,7 +26,7 @@ export function whenLabel(c) {
   return c.upcoming ? `Starts ${c.startLabel}` : endsInLabel(c);
 }
 
-function Progress({ c }) {
+export function ChallengeProgress({ c }) {
   if (c.disqualified) return <p className="mt-3 text-meta text-muted-2">Result removed after review</p>;
   const runningGoal = c.kind === "running-goal";
   const training = c.trainingProgress; // Strength training challenges
@@ -59,7 +59,7 @@ function Progress({ c }) {
 }
 
 // Also the My Challenges cards on the Challenges page.
-export function HomeChallengeCard({ c, showProgress }) {
+export function HomeChallengeCard({ c, showProgress, className = "w-64 shrink-0" }) {
   const router = useRouter();
   const open = () => router.push(`/challenges/${c.id}`);
   return (
@@ -73,7 +73,7 @@ export function HomeChallengeCard({ c, showProgress }) {
           open();
         }
       }}
-      className="flex w-64 shrink-0 cursor-pointer flex-col rounded-3xl border border-border-subtle bg-surface p-5"
+      className={`flex cursor-pointer flex-col rounded-3xl border border-border-subtle bg-surface p-5 ${className}`}
     >
       <div className="flex items-center gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rival-red/10 text-rival-red">
@@ -86,7 +86,7 @@ export function HomeChallengeCard({ c, showProgress }) {
       </div>
       <p className="mt-3 line-clamp-2 text-body text-muted">{c.summary}</p>
       {showProgress ? (
-        <Progress c={c} />
+        <ChallengeProgress c={c} />
       ) : (
         <p className="mt-3 text-meta text-muted-2">{c.participants.toLocaleString()} joined</p>
       )}
