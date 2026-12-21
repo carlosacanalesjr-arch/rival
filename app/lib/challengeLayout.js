@@ -17,6 +17,10 @@ import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 export const SECTION_SIZE = 3;
 export const MAX_PINS = 12;
 
+// The menu's category filter. Other categories (Olympic Weightlifting) still show in the results,
+// with their Coming Soon badge.
+export const CATEGORY_FILTERS = ["Running", "HYROX", "DEKA", "Strength"];
+
 export const TYPE_FILTERS = [
   { key: "goal", label: "Goal" },
   { key: "max", label: "Max reps" },

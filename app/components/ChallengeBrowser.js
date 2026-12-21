@@ -10,6 +10,7 @@ import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
 import { CHALLENGE_CATEGORIES, canOpenChallenge, canOpenChallengeCategory } from "@/app/lib/challengeCategories";
 import {
+  CATEGORY_FILTERS,
   JOINED_FILTERS,
   LENGTH_FILTERS,
   TYPE_FILTERS,
@@ -150,9 +151,9 @@ export default function ChallengeBrowser({ initial }) {
         </div>
 
         <FilterRow label="Category">
-          {CHALLENGE_CATEGORIES.map((c) => (
-            <Chip key={c.name} on={filters.categories.includes(c.name)} onClick={() => toggle("categories", c.name)} testId={`filter-category-${c.name}`}>
-              {c.name}
+          {CATEGORY_FILTERS.map((name) => (
+            <Chip key={name} on={filters.categories.includes(name)} onClick={() => toggle("categories", name)} testId={`filter-category-${name}`}>
+              {name}
             </Chip>
           ))}
         </FilterRow>
