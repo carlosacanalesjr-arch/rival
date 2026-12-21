@@ -5,7 +5,8 @@ import { addTrainingLog, deleteTrainingLog, StrengthError } from "@/app/lib/serv
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { formatRunDay, isValidRunDate } from "@/app/lib/runningGoals";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
-import { isTrainingChallenge, logUnitWord, MAX_LOG_VALUE } from "@/app/lib/strengthChallenges";
+import { formatLogValue, isTrainingChallenge, logUnitWord, MAX_LOG_VALUE } from "@/app/lib/strengthChallenges";
+import { recordActivity, removeActivity } from "@/app/lib/server/socialStore";
 import { BACKFILL_DAYS, MAX_SET, addDays, centralToday, isHundredDays } from "@/app/lib/hundredDays";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
@@ -121,6 +122,9 @@ export async function POST(request, { params }) {
       await rememberMedia(selfKey, { challengeId: challenge.id, userId: caller.userId, item: "log", itemId: logId, day: body.date }, fingerprints).catch(
         (err) => console.error("Couldn't record media fingerprints", err)
       );
+      // The Friends feed (socialStore.js).
+      await recordActivity(caller.userId, { kind: "run", title: `Logged ${formatLogValue(challenge, value)}`, detail: challenge.title, ref: `log:${logId}` });
+      if (newlyCompleted) await recordActivity(caller.userId, { kind: "challenge", title: `Finished ${challenge.title}`, ref: `finished:${challenge.id}` });
       return Response.json({ participation: publicParticipation(updated), completed: newlyCompleted }, { status: 201 });
     })
   );
@@ -144,6 +148,13 @@ async function logHundredDays(request, caller, challenge, body) {
   return handled(() =>
     withUserLock(caller.userId, async () => {
       const { updated, newlyCompleted, newMilestones } = await addTrainingLog(challenge, caller.userId, { id: randomUUID().slice(0, 8), value, date });
+      // The Friends feed (socialStore.js): each badge, and the finish.
+      for (const m of newMilestones) {
+        await recordActivity(caller.userId, { kind: "badge", title: `Earned the Day ${m} badge`, detail: challenge.title, ref: `badge:${challenge.id}:${m}` });
+      }
+      if (newlyCompleted) {
+        await recordActivity(caller.userId, { kind: "badge", title: `Finished all 100 days`, detail: challenge.title, ref: `badge:${challenge.id}:100` });
+      }
       return Response.json({ participation: publicParticipation(updated), completed: newlyCompleted, milestones: newMilestones }, { status: 201 });
     })
   );
@@ -162,6 +173,7 @@ export async function DELETE(request, { params }) {
       const { updated, log } = await deleteTrainingLog(challenge, caller.userId, logId);
       // A deleted log's photo no longer counts as used before.
       await forgetMedia(logMediaKey(caller.userId, logId), log?.mediaKeys || []).catch(() => {});
+      await removeActivity(caller.userId, `log:${logId}`);
       return Response.json({ participation: publicParticipation(updated) });
     })
   );

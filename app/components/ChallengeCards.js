@@ -6,20 +6,18 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import CategoryIcon from "@/app/components/CategoryIcon";
-import { endsInLabel, isChallengeNotStarted } from "@/app/lib/challengeDates";
+import { endsInLabel } from "@/app/lib/challengeDates";
 import ChallengeListRow from "@/app/components/ChallengeListRow";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
 import { formatChallengeScore } from "@/app/lib/customChallenges";
 import { SECTION_SIZE, categoryUrl, orderChallenges } from "@/app/lib/challengeLayout";
 import { useState } from "react";
 
-// Home's two challenge lists, each the first SECTION_SIZE challenges as compact rows (the same rows
-// as the Challenges page) and "See all": My Challenges → its page with full cards, Upcoming → the
-// Challenges page. Ended challenges never show here.
-//   My Challenges        what the member has joined that hasn't ended (including next week's /
-//                        month's Running goals before they start), with progress.
-//   Upcoming Challenges  challenges that haven't started yet and can be joined now.
+// Home's My Challenges: the first SECTION_SIZE joined challenges as compact rows (the same rows as
+// the Challenges page) and "See all" → its page with full cards. Ended challenges never show here;
+// next week's / month's Running goals do before they start.
 // Order: pinned first, then the soonest start, then the most joined (app/lib/challengeLayout.js).
+// The rotating "for you" card below it is app/components/HomeChallenges.js.
 
 export function whenLabel(c) {
   if (c.rolling) return c.joined && c.trainingProgress?.hundred ? `Day ${c.trainingProgress.hundred.day} of 100` : "Starts the day you join";
@@ -116,7 +114,7 @@ function Row({ title, items, empty, showProgress, seeAll }) {
       </div>
       <div className="mt-2">
         {shown.length > 0 ? (
-          <ul className="space-y-2 px-4" data-testid={`home-${title === "My Challenges" ? "mine" : "upcoming"}`}>
+          <ul className="space-y-2 px-4" data-testid="home-mine">
             {shown.map((c) => (
               <ChallengeListRow key={c.id} c={c} progress={showProgress} onOpen={(id) => router.push(`/challenges/${id}`)} />
             ))}
@@ -131,35 +129,19 @@ function Row({ title, items, empty, showProgress, seeAll }) {
   );
 }
 
-export default function ChallengeCards() {
+// Home's My Challenges (app/page.js): what the member has joined that hasn't ended, as compact
+// rows with progress. Shown only once they've joined something.
+export default function MyChallenges() {
   const { challenges } = useChallenges();
   const { user } = useAuth();
   const [now] = useState(() => Date.now());
-
+  if (!user) return null;
   // Categories that haven't launched (challengeCategories.js) are left out, except for
   // trainer/admin accounts.
-  const visible = challenges.filter((c) => canOpenChallenge(c, user?.isTrainer));
   const mine = orderChallenges(
-    visible.filter((c) => c.joined && !c.ended),
+    challenges.filter((c) => canOpenChallenge(c, user.isTrainer) && c.joined && !c.ended),
     now
   );
-  const upcoming = orderChallenges(
-    visible.filter((c) => !c.joined && !c.ended && c.joinable && isChallengeNotStarted(c)),
-    now
-  );
-
-  return (
-    <>
-      {user && (
-        <Row
-          title="My Challenges"
-          items={mine}
-          showProgress
-          seeAll={mine.length > SECTION_SIZE ? categoryUrl("mine") : null}
-          empty="You haven't joined any challenges yet. Join one below to start earning points."
-        />
-      )}
-      <Row title="Upcoming Challenges" items={upcoming} seeAll="/challenges" empty="No upcoming challenges right now. Check back soon." />
-    </>
-  );
+  if (mine.length === 0) return null;
+  return <Row title="My Challenges" items={mine} showProgress seeAll={mine.length > SECTION_SIZE ? categoryUrl("mine") : null} />;
 }

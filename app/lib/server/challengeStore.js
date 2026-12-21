@@ -62,6 +62,7 @@ import { withLock, withUserLock, LockBusyError } from "@/app/lib/server/locks";
 import { addToBothBalances, readBalances } from "@/app/lib/server/pointsWallet";
 import { queuePointsAward } from "@/app/lib/server/pointsCelebrations";
 import { CELEBRATED_REASONS } from "@/app/lib/pointsMessages";
+import { recordActivity } from "@/app/lib/server/socialStore";
 import {
   getCompetitiveStrengthChallenge,
   isCompetitiveStrength,
@@ -338,7 +339,22 @@ export async function addPoints(userId, delta, { reason, challenge = null, progr
       spendableBefore: spendable - spendableApplied,
     }).catch((err) => console.error("Couldn't queue the points message", err));
   }
+  if (delta > 0) await postPointsActivity(userId, reason, { challenge, program, rank });
   return { total, applied, spendable };
+}
+
+const ordinal = (n) => `${n}${["th", "st", "nd", "rd"][(n % 100 >= 11 && n % 100 <= 13) || n % 10 > 3 ? 0 : n % 10]}`;
+
+// The Friends feed (socialStore.js): a finished challenge, a placement, a finished program.
+// Best effort, like the pop-up above.
+async function postPointsActivity(userId, reason, { challenge, program, rank }) {
+  if (reason === "finished_challenge" && challenge) {
+    await recordActivity(userId, { kind: "challenge", title: `Finished ${challenge.title}`, ref: `finished:${challenge.id}` });
+  } else if (reason === "placement" && challenge && rank) {
+    await recordActivity(userId, { kind: "challenge", title: `Placed ${ordinal(rank)} in ${challenge.title}`, ref: `placement:${challenge.id}:${rank}` });
+  } else if (reason === "program_complete" && program) {
+    await recordActivity(userId, { kind: "workout", title: `Finished the ${program.title} program`, ref: `program:${program.id}` });
+  }
 }
 
 // Appends to the member's points history (newest first, last 200 kept).

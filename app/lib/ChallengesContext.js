@@ -32,6 +32,7 @@ import { isCustomJoinable, isPublished, setChallengeData, withControls } from "@
 import { registeredChallenge, registeredChallenges } from "@/app/lib/challengeRegistry";
 import { supabase } from "@/app/lib/supabase";
 import { applyChallengePins } from "@/app/lib/challengeLayout";
+import { applyHomeSportMap } from "@/app/lib/homeSports";
 
 // Custom challenges, the admin's pause / hide / end-early controls and template edits (Admin >
 // Challenges; supabase/migrations/20270101000000_challenge_builder.sql). Each read fails quietly
@@ -58,6 +59,7 @@ async function loadChallengeData() {
     applyWallBallOverrides(byKey.hyrox_wall_balls || {});
     applyMaxRepOverrides(byKey.strength_max_tests || {});
     applyChallengePins(byKey.challenge_pins || {});
+    applyHomeSportMap(byKey.home_sport_map || null);
   }
   // The trainer's account also reads drafts; they're filtered out below (isPublished).
   setChallengeData({ rows: rows || [], controls: controls || [] });

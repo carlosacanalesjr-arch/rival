@@ -4,17 +4,24 @@ import { useState } from "react";
 import Link from "next/link";
 import { useReports } from "@/app/lib/ReportsContext";
 import { useEvents } from "@/app/lib/EventsContext";
+import { authFetch } from "@/app/lib/authFetch";
 
 const KIND_LABELS = {
   event: "Event",
   deal: "Deal",
   app_feedback: "App Feedback",
+  activity: "Friends post",
+  comment: "Comment",
+  member: "Member",
 };
 
 const KIND_STYLES = {
   event: "bg-rival-red/15 text-rival-red",
   deal: "bg-emerald-500/15 text-emerald-400",
   app_feedback: "bg-sky-500/15 text-sky-400",
+  activity: "bg-amber-500/15 text-amber-400",
+  comment: "bg-violet-500/15 text-violet-400",
+  member: "bg-fuchsia-500/15 text-fuchsia-400",
 };
 
 function formatTimestamp(iso) {
@@ -39,6 +46,21 @@ export default function AdminReportsList() {
     setRemoveError(null);
     const result = await removeEvent(r.itemId);
     if (result?.status !== "ok") return setRemoveError(result?.error || "Couldn't remove the event.");
+    setRemoved((prev) => new Set(prev).add(r.itemId));
+    markReviewed(r.id);
+  };
+
+  // A reported Friends post or comment: taken down for everyone (app/api/social).
+  const removeSocial = async (r) => {
+    if (!window.confirm(`Remove this ${r.kind === "comment" ? "comment" : "post"} for everyone?`)) return;
+    setRemoveError(null);
+    const res = await authFetch("/api/social", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "admin_remove", kind: r.kind, id: r.itemId }),
+    }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res?.ok || data.available === false) return setRemoveError(data.error || "Couldn't remove it.");
     setRemoved((prev) => new Set(prev).add(r.itemId));
     markReviewed(r.id);
   };
@@ -102,6 +124,17 @@ export default function AdminReportsList() {
                   {removed.has(r.itemId) ? "Removed" : "Remove event"}
                 </button>
               </div>
+            )}
+
+            {(r.kind === "activity" || r.kind === "comment") && r.itemId && (
+              <button
+                type="button"
+                disabled={removed.has(r.itemId)}
+                onClick={() => removeSocial(r)}
+                className="mt-3 min-h-11 w-full rounded-full border border-rival-red/50 text-xs font-bold text-rival-red disabled:opacity-50"
+              >
+                {removed.has(r.itemId) ? "Removed" : r.kind === "comment" ? "Remove comment" : "Remove post"}
+              </button>
             )}
 
             <button

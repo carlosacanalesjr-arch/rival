@@ -6,6 +6,7 @@ import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { formatAmount, formatRunDay, goalSport, goalWords, isValidRunDate } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
+import { recordActivity, removeActivity } from "@/app/lib/server/socialStore";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 import {
   consumeProofCode,
@@ -164,6 +165,13 @@ export async function POST(request, { params }) {
       }
     }
     const [primary] = outcome.results;
+    // The Friends feed (socialStore.js).
+    await recordActivity(caller.userId, {
+      kind: "run",
+      title: `Logged ${formatAmount(challenge.sport, miles)}`,
+      detail: outcome.results.map((r) => r.challenge.title).join(" · "),
+      ref: `run:${runId}`,
+    });
     return Response.json(
       {
         participation: publicParticipation(primary.participant),
@@ -193,6 +201,7 @@ export async function DELETE(request, { params }) {
       const { participants, total, run } = await deleteRunEverywhere(challenge, caller.userId, runId, { isAdmin: caller.isAdmin });
       // A deleted run's photo no longer counts as used before.
       await forgetMedia(runMediaKey(caller.userId, runId), run?.mediaKeys || []).catch(() => {});
+      await removeActivity(caller.userId, `run:${runId}`);
       return Response.json({
         participation: publicParticipation(participants[0]),
         participations: Object.fromEntries(participants.map((p) => [p.challengeId, publicParticipation(p)])),

@@ -1,3 +1,4 @@
+import { cleanHomeSportMap, DEFAULT_HOME_SPORT_MAP } from "@/app/lib/homeSports";
 import { randomBytes } from "node:crypto";
 import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import { getAllParticipants, getChallenge } from "@/app/lib/server/challengeStore";
@@ -57,6 +58,7 @@ export const dynamic = "force-dynamic";
 //   test-settings { key: "strength_max_tests", group: "air-squats" | "burpees", patch }  the
 //                Max Air Squats / Max Burpees movement standards (app/lib/strengthChallenges.js)
 //   pins       { ids }  challenges pinned to the top of their section (app/lib/challengeLayout.js)
+//   home-sports { map } | { reset: true }  Home's categories for each sport (app/lib/homeSports.js)
 //
 // Before the migration is run, GET still lists the code-made challenges (with `ready: false`) and
 // every POST answers 503 with what to run.
@@ -177,6 +179,8 @@ function templatesPayload(saved) {
       strength_max_tests: cleanMaxRepSettings(saved?.strength_max_tests || {}),
     },
     pins: cleanPins(saved?.challenge_pins || {}).ids,
+    // Home by sport (app/lib/homeSports.js): saved with the "home-sports" action.
+    homeSports: { defaults: DEFAULT_HOME_SPORT_MAP, current: cleanHomeSportMap(saved?.home_sport_map || null) },
   };
 }
 
@@ -482,6 +486,19 @@ async function savePins(supabase, body) {
   return Response.json({ ok: true, pins: data.ids });
 }
 
+// Which challenge categories Home shows for each sport (app/lib/homeSports.js). Needs
+// HOME_SPORTS_MIGRATION (before it, the table's check refuses the key).
+const HOME_SPORTS_MIGRATION = "20270107000000_friends_feed_and_home_sports.sql";
+async function saveHomeSports(supabase, body) {
+  const data = body.reset ? DEFAULT_HOME_SPORT_MAP : cleanHomeSportMap(body.map);
+  const { error } = await supabase
+    .from("challenge_templates")
+    .upsert({ key: "home_sport_map", data, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error?.code === "23514") return bad(`Run supabase/migrations/${HOME_SPORTS_MIGRATION} in Supabase first.`, { ready: false }, 503);
+  if (error) throw error;
+  return Response.json({ ok: true, map: cleanHomeSportMap(data) });
+}
+
 async function saveTestSettings(supabase, body) {
   const kind = TEST_SETTINGS[body.key];
   if (!kind || !body.patch || typeof body.patch !== "object") return bad("Unknown test settings.");
@@ -551,6 +568,9 @@ export async function POST(request) {
         break;
       case "pins":
         response = await savePins(supabase, body);
+        break;
+      case "home-sports":
+        response = await saveHomeSports(supabase, body);
         break;
       // The sit-up throws' movement standard (the challenge page's editor before there were others).
       case "deka":
