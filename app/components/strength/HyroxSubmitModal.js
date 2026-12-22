@@ -188,7 +188,7 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
 
         <div>
           <label className="text-xs font-medium text-muted" htmlFor="hyrox-result">
-            {forTime ? "Your time (m:ss.t)" : "Your meters"}
+            {forTime ? "Your time (m:ss.t)" : `Your ${challenge.monitorUnit === "calories" ? "calories" : "meters"}`}
           </label>
           <input
             id="hyrox-result"
@@ -199,7 +199,7 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
             className={fieldClass}
           />
           {value.trim() && !inRange && (
-            <p className="mt-1 text-xs text-rival-red">{forTime ? "Enter a time like 7:32.4" : "Enter the meters from the monitor"}</p>
+            <p className="mt-1 text-xs text-rival-red">{forTime ? "Enter a time like 7:32.4" : `Enter the ${challenge.monitorUnit === "calories" ? "calories" : "meters"} from the monitor`}</p>
           )}
         </div>
 

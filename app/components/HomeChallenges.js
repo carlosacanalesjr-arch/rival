@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
 import { canOpenChallenge } from "@/app/lib/challengeCategories";
-import { orderChallenges } from "@/app/lib/challengeLayout";
+import { collapseFormats, orderChallenges } from "@/app/lib/challengeLayout";
 import { homeCategories } from "@/app/lib/homeSports";
 import { useMySports } from "@/app/lib/mySports";
 import { HOME_ROTATE_SECONDS } from "@/app/lib/homeConfig";
@@ -54,7 +54,8 @@ export default function HomeChallenges() {
 
   const mySports = [sports.main, ...sports.extras].filter(Boolean);
   const categories = mySports.length ? homeCategories(mySports) : null;
-  const items = orderChallenges(
+  // One card per movement with formats (challengeFormats.js).
+  const items = collapseFormats(orderChallenges(
     challenges.filter(
       (c) =>
         canOpenChallenge(c, user?.isTrainer) &&
@@ -64,7 +65,7 @@ export default function HomeChallenges() {
         (!categories || categories.has(c.category))
     ),
     now
-  ).slice(0, MAX_CARDS);
+  )).slice(0, MAX_CARDS);
 
   const needsSport = Boolean(user) && !user.isBusiness && sports.status === "ready" && !sports.main;
 

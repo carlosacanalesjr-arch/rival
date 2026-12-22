@@ -32,6 +32,8 @@ import { isCustomJoinable, isPublished, setChallengeData, withControls } from "@
 import { registeredChallenge, registeredChallenges } from "@/app/lib/challengeRegistry";
 import { supabase } from "@/app/lib/supabase";
 import { applyChallengePins } from "@/app/lib/challengeLayout";
+import { applyCatalogOverrides, currentCatalogChallenges, getCatalogChallenge } from "@/app/lib/testCatalog";
+import { isFormatOff } from "@/app/lib/challengeFormats";
 import { applyHomeSportMap } from "@/app/lib/homeSports";
 
 // Custom challenges, the admin's pause / hide / end-early controls and template edits (Admin >
@@ -59,6 +61,7 @@ async function loadChallengeData() {
     applyWallBallOverrides(byKey.hyrox_wall_balls || {});
     applyMaxRepOverrides(byKey.strength_max_tests || {});
     applyChallengePins(byKey.challenge_pins || {});
+    applyCatalogOverrides(byKey.challenge_tests || {});
     applyHomeSportMap(byKey.home_sport_map || null);
   }
   // The trainer's account also reads drafts; they're filtered out below (isPublished).
@@ -162,13 +165,17 @@ export function ChallengesProvider({ children }) {
       ...currentHyroxTestChallenges(),
       ...currentDekaTestChallenges(),
       ...currentWallBallChallenges(),
-    ].map(withControls);
+      ...currentCatalogChallenges(),
+    ]
+      // Formats the admin switched off (challengeFormats.js): only members already in one keep it.
+      .filter((c) => !isFormatOff(c) || Boolean(participations[c.id]))
+      .map(withControls);
     const seeds = seedChallenges.map(withControls);
     const known = new Set([...seeds, ...current, ...custom].map((c) => c.id));
     const past = Object.keys(participations)
       .filter((id) => !known.has(id))
       .map((id) => {
-        const builtIn = getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id) || getDekaTestChallenge(id) || getWallBallChallenge(id);
+        const builtIn = getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id) || getDekaTestChallenge(id) || getWallBallChallenge(id) || getCatalogChallenge(id);
         return builtIn ? withControls(builtIn) : registeredChallenge(id);
       })
       .filter(Boolean);

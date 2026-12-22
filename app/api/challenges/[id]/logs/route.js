@@ -93,7 +93,10 @@ export async function POST(request, { params }) {
   if (!isValidRunDate(challenge, body.date)) {
     return Response.json({ error: `Pick a day between ${formatRunDay(challenge.startDay)} and today.` }, { status: 400 });
   }
-  const noProof = challenge.custom && challenge.proofType === "none";
+  // Personal tests (app/lib/testCatalog.js, challengeRules.js): a typed result, a photo optional
+  // (no code or screenshot rules: nothing is ranked).
+  const optionalPhoto = Boolean(challenge.photoOptional);
+  const noProof = (challenge.custom && challenge.proofType === "none") || (optionalPhoto && !body.photoUrl);
   if (!noProof) {
     if (typeof body.photoUrl !== "string" || !PHOTO_PATTERN.test(body.photoUrl)) {
       return Response.json({ error: "Attach a PNG, JPEG, WebP, or GIF photo" }, { status: 400 });
@@ -105,7 +108,7 @@ export async function POST(request, { params }) {
 
   // Anti-cheating (app/lib/challengeProof.js): a display photo needs the one-time code; an app
   // screenshot's activity date is the log's day (already inside the challenge, checked above).
-  const checked = readProof(challenge, body, { photo: !noProof, activityDay: body.date });
+  const checked = readProof(challenge, body, { photo: !noProof && !optionalPhoto, activityDay: body.date });
   if (checked.error) return Response.json({ error: checked.error }, { status: checked.status });
   const logId = randomUUID().slice(0, 8);
   const selfKey = logMediaKey(caller.userId, logId);
@@ -122,7 +125,7 @@ export async function POST(request, { params }) {
         return [];
       });
       const mediaKeys = fingerprints.exact.map(([kind, hash]) => `${kind}:${hash}`);
-      const { updated, newlyCompleted } = await addTrainingLog(challenge, caller.userId, {
+      const { updated, newlyCompleted, newMilestones } = await addTrainingLog(challenge, caller.userId, {
         id: logId,
         value,
         date: body.date,
@@ -137,7 +140,11 @@ export async function POST(request, { params }) {
       // The Friends feed (socialStore.js).
       await recordActivity(caller.userId, { kind: "run", title: `Logged ${formatLogValue(challenge, value)}`, detail: challenge.title, ref: `log:${logId}` });
       if (newlyCompleted) await recordActivity(caller.userId, { kind: "challenge", title: `Finished ${challenge.title}`, ref: `finished:${challenge.id}` });
-      return Response.json({ participation: publicParticipation(updated), completed: newlyCompleted }, { status: 201 });
+      // Personal hold tests: a badge at each milestone (1, 2, 3 and 5 minutes).
+      for (const m of newMilestones || []) {
+        await recordActivity(caller.userId, { kind: "badge", title: `Earned the ${formatLogValue(challenge, m)} badge`, detail: challenge.title, ref: `badge:${challenge.id}:${m}` });
+      }
+      return Response.json({ participation: publicParticipation(updated), completed: newlyCompleted, milestones: newMilestones || [] }, { status: 201 });
     })
   );
   // Same file or near-identical picture as another submission: into the admin flags queue.

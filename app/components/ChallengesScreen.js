@@ -26,6 +26,7 @@ import {
   isListed,
   isPast,
   memberHiddenReason,
+  collapseFormats,
   orderChallenges,
   pinRank,
   previewOf,
@@ -213,7 +214,9 @@ export function useChallengeLists() {
   const isTrainer = Boolean(user?.isTrainer);
   const [now] = useState(() => Date.now());
   const visible = challenges.filter((c) => canOpenChallenge(c, isTrainer));
-  const listed = orderChallenges(visible.filter(isListed), now);
+  const ordered = orderChallenges(visible.filter(isListed), now);
+  // One entry per movement with formats ("RAM Burpees": 30 seconds | 1 minute), challengeFormats.js.
+  const listed = collapseFormats(ordered);
   // The four categories, plus any other with challenges this account can see (trainer accounts).
   const names = [...CATEGORY_FILTERS, ...new Set(listed.map((c) => c.category))].filter((n, i, all) => all.indexOf(n) === i);
   const categories = names.map((name) => {
@@ -227,7 +230,8 @@ export function useChallengeLists() {
   });
   return {
     isTrainer,
-    mine: listed.filter((c) => c.joined),
+    // Each format the member joined, on its own (its own progress and result).
+    mine: ordered.filter((c) => c.joined),
     // Most recently ended first.
     past: visible.filter(isPast).sort((a, b) => endOf(b) - endOf(a) || a.title.localeCompare(b.title)),
     categories,

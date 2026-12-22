@@ -16,6 +16,7 @@ export function ComingSoonBadge() {
 // One challenge as a compact row: icon, name, when + joined count, type/length tags, and a Joined
 // tag. Tapping opens the challenge. `progress`: the member's progress under it (My Challenges).
 // `action`: a Join button (or a Joined tag) on the right instead of the tag (a category's page).
+// A movement with formats (challengeFormats.js) shows its formats as chips and opens the picker.
 // Every row is the same height, whatever it shows. Used on the Challenges page, a category's page
 // and in the challenge menu (/challenges/browse).
 export default function ChallengeListRow({ c, onOpen, progress = false, action = false }) {
@@ -42,6 +43,19 @@ export default function ChallengeListRow({ c, onOpen, progress = false, action =
             <span className="block">
               <ChallengeProgress c={c} />
             </span>
+          ) : c.formatOptions ? (
+            // A movement with formats: its formats as chips (joined ones marked).
+            <span className="mt-1 flex flex-wrap gap-1" data-testid="format-chips">
+              {c.formatOptions.map((f) => (
+                <span
+                  key={f.id}
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${f.joined ? "bg-emerald-500/15 text-emerald-400" : "bg-surface-raised text-muted"}`}
+                >
+                  {f.short}
+                </span>
+              ))}
+              {hiddenReason && <AdminPreviewBadge detail={hiddenReason} />}
+            </span>
           ) : (
             <span className="mt-1 flex flex-wrap gap-1.5">
               <span className="rounded-full bg-surface-raised px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted">{TYPE_LABEL[type]}</span>
@@ -55,7 +69,20 @@ export default function ChallengeListRow({ c, onOpen, progress = false, action =
       </button>
       {action && (
         <span className="shrink-0 pr-3" data-testid="row-status">
-          {c.joined ? <JoinedTag /> : <ChallengeJoinButton challenge={c} size="sm" compact className="min-w-[4.5rem]" />}
+          {c.formatOptions ? (
+            // Formats are joined one by one on the challenge's page.
+            <button
+              type="button"
+              onClick={() => onOpen(c.id)}
+              className="min-w-[4.5rem] rounded-full border border-border-subtle px-3 py-1.5 text-meta font-semibold text-foreground"
+            >
+              {c.joinedFormats ? `${c.joinedFormats}/${c.formatOptions.length} joined` : `${c.formatOptions.length} formats`}
+            </button>
+          ) : c.joined ? (
+            <JoinedTag />
+          ) : (
+            <ChallengeJoinButton challenge={c} size="sm" compact className="min-w-[4.5rem]" />
+          )}
         </span>
       )}
     </li>

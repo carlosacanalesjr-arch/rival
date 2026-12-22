@@ -1144,6 +1144,236 @@ function TestSettings({ tests, onSaved }) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Formats (app/lib/challengeFormats.js): one challenge per movement with selectable formats. Each
+// format can be switched off here (it isn't listed or joinable; members already in it keep it).
+// Competitive or Personal is set by the rule in app/lib/challengeRules.js, shown next to each.
+// Saved in challenge_templates "challenge_tests" (20270109000000_challenge_tests.sql).
+// ---------------------------------------------------------------------------------------------
+function FormatSwitches({ formats, onSaved }) {
+  const [busy, setBusy] = useState(null);
+  const [message, setMessage] = useState(null);
+  const [open, setOpen] = useState(false);
+  async function toggle(group, format) {
+    const id = `${group.base}:${format.key}`;
+    setBusy(id);
+    setMessage(null);
+    const result = await api({ action: "test-settings", key: "challenge_tests", group: "formats", patch: { base: group.base, format: format.key, on: !format.on } });
+    setBusy(null);
+    if (!result.ok) return setMessage(result.data.error || "Couldn't save.");
+    onSaved();
+  }
+  const byCategory = (formats || []).reduce((acc, g) => ((acc[g.category] = acc[g.category] || []).push(g), acc), {});
+  return (
+    <section className="space-y-3 rounded-2xl border border-border-subtle bg-surface p-3" data-testid="format-switches">
+      <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center justify-between text-left">
+        <span>
+          <span className="block text-sm font-bold text-foreground">Formats</span>
+          <span className="block text-[11px] text-muted-2">
+            One challenge per movement; each format has its own leaderboard and points. Switch a format off to stop listing it.
+          </span>
+        </span>
+        <span className="text-xs font-semibold text-rival-red">{open ? "Hide" : "Show"}</span>
+      </button>
+      {open && (
+        <>
+          <p className="rounded-xl bg-background p-2 text-[11px] text-muted-2">
+            Competitive only if it fits a video of 60 seconds or less, or is a machine with a monitor (15–30 s finish clip), or a GPS app / treadmill time trial.
+            Anything longer (holds, carries, sleds, unbroken sets) is Personal: no points, no leaderboard, a badge.
+          </p>
+          {message && <p className="text-xs text-rival-red">{message}</p>}
+          {Object.entries(byCategory).map(([category, groups]) => (
+            <div key={category} className="space-y-2">
+              <p className="text-label uppercase text-muted-2">{category}</p>
+              {groups.map((g) => (
+                <div key={g.base} className="rounded-xl border border-border-subtle bg-background p-2.5" data-testid={`formats-${g.base}`}>
+                  <p className="text-xs font-bold text-foreground">{g.name}</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {g.formats.map((f) => (
+                      <button
+                        key={f.key}
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => toggle(g, f)}
+                        aria-pressed={f.on}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                          f.on ? "border-rival-red/60 bg-rival-red/10 text-foreground" : "border-border-subtle text-muted-3 line-through"
+                        }`}
+                      >
+                        {f.label} · {f.mode === "personal" ? "Personal" : "Competitive"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+
+// The new tests' movement standards and equipment (app/lib/testCatalog.js), and the Olympic
+// Weightlifting complexes (name + movements). The same text can be edited on each challenge page.
+function CatalogSettings({ catalog, settings, onSaved }) {
+  const [values, setValues] = useState(() => settings?.movements || {});
+  const [complexes, setComplexes] = useState(() =>
+    (settings?.complexes || []).map((c) => ({ ...c, movementsText: c.movements.join(" + ") }))
+  );
+  const [busy, setBusy] = useState(null);
+  const [message, setMessage] = useState(null);
+  const [open, setOpen] = useState(null);
+
+  async function save(which, body) {
+    setBusy(which);
+    setMessage(null);
+    const result = await api({ action: "test-settings", key: "challenge_tests", ...body });
+    setBusy(null);
+    if (!result.ok) return setMessage({ which, error: result.data.error || "Couldn't save." });
+    setMessage({ which, ok: "Saved. Members see it on their next load." });
+    onSaved();
+  }
+  const note = (which) =>
+    message?.which === which ? <p className={`text-xs ${message.error ? "text-rival-red" : "text-emerald-400"}`}>{message.error || message.ok}</p> : null;
+  const set = (key, field, value) => setValues((v) => ({ ...v, [key]: { ...(v[key] || {}), [field]: value } }));
+  const categories = [...new Set((catalog || []).map((m) => m.category))];
+
+  return (
+    <div className="space-y-3" data-testid="catalog-settings">
+      {categories.map((category) => (
+        <section key={category} className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3">
+          <button type="button" onClick={() => setOpen((o) => (o === category ? null : category))} className="flex w-full items-center justify-between text-left">
+            <span className="text-sm font-bold text-foreground">{category} · new tests</span>
+            <span className="text-xs font-semibold text-rival-red">{open === category ? "Hide" : "Edit"}</span>
+          </button>
+          {open === category &&
+            catalog
+              .filter((m) => m.category === category)
+              .map((m) => (
+                <div key={m.key} className="space-y-2 rounded-xl border border-border-subtle bg-background p-2.5" data-testid={`catalog-${m.key}`}>
+                  <p className="text-xs font-bold text-foreground">
+                    {m.name} <span className="font-normal text-muted-2">({m.formats.map((f) => f.label).join(", ")})</span>
+                  </p>
+                  {m.equipment && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        ["equipmentMen", "men"],
+                        ["equipmentWomen", "women"],
+                      ].map(([field, who]) => (
+                        <label key={field}>
+                          <span className="text-[11px] text-muted-2">
+                            {m.equipment} ({who})
+                          </span>
+                          <input
+                            className={inputCls}
+                            maxLength={40}
+                            aria-label={`${m.name} ${m.equipment.toLowerCase()} ${who}`}
+                            value={values[m.key]?.[field] || ""}
+                            onChange={(e) => set(m.key, field, e.target.value)}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <label className="block">
+                    <span className="text-[11px] text-muted-2">Movement standard</span>
+                    <textarea
+                      className={`${inputCls} min-h-16`}
+                      maxLength={2000}
+                      aria-label={`${m.name} movement standard`}
+                      value={values[m.key]?.movementStandard || ""}
+                      onChange={(e) => set(m.key, "movementStandard", e.target.value)}
+                    />
+                  </label>
+                  {note(m.key)}
+                  <button
+                    type="button"
+                    onClick={() => save(m.key, { group: m.key, patch: values[m.key] || {} })}
+                    disabled={busy === m.key}
+                    className="btn btn-secondary w-full"
+                  >
+                    {busy === m.key ? "Saving…" : `Save ${m.name}`}
+                  </button>
+                </div>
+              ))}
+        </section>
+      ))}
+
+      <section className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3" data-testid="owl-complexes">
+        <p className="text-sm font-bold text-foreground">Olympic Weightlifting · Complexes</p>
+        <p className="text-[11px] text-muted-2">
+          A name and its movements, joined with + (e.g. Clean + Front Squat + Jerk). Each runs monthly, ranked by Sinclair. Write its movement standard
+          above once saved.
+        </p>
+        {complexes.map((c, i) => (
+          <div key={i} className="space-y-2 rounded-xl border border-border-subtle bg-background p-2.5">
+            <input
+              className={inputCls}
+              maxLength={60}
+              placeholder="Name, e.g. Clean Complex"
+              aria-label={`Complex ${i + 1} name`}
+              value={c.name}
+              onChange={(e) => setComplexes((list) => list.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+            />
+            <input
+              className={inputCls}
+              placeholder="Clean + Front Squat + Jerk"
+              aria-label={`Complex ${i + 1} movements`}
+              value={c.movementsText}
+              onChange={(e) => setComplexes((list) => list.map((x, j) => (j === i ? { ...x, movementsText: e.target.value } : x)))}
+            />
+            <div className="flex items-center gap-3 text-[11px] text-muted">
+              {[1, 3].map((r) => (
+                <label key={r} className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    className="accent-rival-red"
+                    checked={(c.rms || [1]).includes(r)}
+                    onChange={(e) =>
+                      setComplexes((list) =>
+                        list.map((x, j) =>
+                          j === i ? { ...x, rms: e.target.checked ? [...new Set([...(x.rms || [1]), r])] : (x.rms || [1]).filter((y) => y !== r) } : x
+                        )
+                      )
+                    }
+                  />
+                  {r}RM
+                </label>
+              ))}
+              <button type="button" onClick={() => setComplexes((list) => list.filter((_, j) => j !== i))} className="ml-auto font-semibold text-rival-red">
+                Remove
+              </button>
+            </div>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => setComplexes((list) => [...list, { name: "", movementsText: "", rms: [1] }])}
+          className="text-xs font-semibold text-rival-red"
+          disabled={complexes.length >= 20}
+        >
+          + Add a complex
+        </button>
+        {note("complexes")}
+        <button
+          type="button"
+          disabled={busy === "complexes"}
+          onClick={() =>
+            save("complexes", {
+              group: "complexes",
+              patch: { complexes: complexes.map((c) => ({ key: c.key, name: c.name, movements: c.movementsText, rms: c.rms })) },
+            })
+          }
+          className="btn btn-primary w-full"
+        >
+          {busy === "complexes" ? "Saving…" : "Save complexes"}
+        </button>
+      </section>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 // Home by sport (app/lib/homeSports.js): which challenge categories Home shows for each sport.
 function HomeSports({ homeSports, onSaved }) {
   const [map, setMap] = useState(() => homeSports?.current || homeSports?.defaults || {});
@@ -1307,7 +1537,9 @@ export default function AdminChallenges() {
       {tab === "templates" && (
         <>
           <HomeSports key={`home-sports-${data.now}`} homeSports={data.templates.homeSports} />
+          <FormatSwitches formats={data.templates.formats} onSaved={refresh} />
           <TestSettings key="test-settings" tests={data.templates.tests} onSaved={refresh} />
+          <CatalogSettings key={`catalog-${data.now}`} catalog={data.templates.catalog} settings={data.templates.tests?.challenge_tests} onSaved={refresh} />
           <Templates key={data.now} templates={data.templates} onSaved={refresh} />
         </>
       )}

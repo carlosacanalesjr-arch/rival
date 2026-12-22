@@ -27,14 +27,20 @@
 
 import { COMPETITIVE_KIND } from "@/app/lib/strengthChallenges";
 import { zonedDate } from "@/app/lib/challengeTimeZone";
+import { formatGroupFor, secondsLabel, secondsShort } from "@/app/lib/challengeFormats";
 
 // `movement` picks the settings (movement standard, ball weights) a test uses: DEKA_MOVEMENTS.
+// `retired`: no longer runs (not listed, can't be joined); kept so its id still opens.
+// Each movement is one challenge with a format per timer (app/lib/challengeFormats.js).
 export const DEKA_TESTS = [
-  { key: "situp-throws-15s", movement: "situp-throws", seconds: 15, videoMaxSeconds: 20, maxReps: 60, title: "DEKA Med Ball Sit-Up Throws – 15 Seconds" },
-  { key: "situp-throws-30s", movement: "situp-throws", seconds: 30, videoMaxSeconds: 35, maxReps: 100, title: "DEKA Med Ball Sit-Up Throws – 30 Seconds" },
+  { key: "situp-throws-15s", movement: "situp-throws", seconds: 15, videoMaxSeconds: 20, maxReps: 60, title: "DEKA Sit-Ups – 15 Seconds", retired: true },
+  { key: "situp-throws-30s", movement: "situp-throws", seconds: 30, videoMaxSeconds: 35, maxReps: 100, title: "DEKA Sit-Ups – 30 Seconds" },
+  { key: "situp-throws-1min", movement: "situp-throws", seconds: 60, videoMaxSeconds: 65, maxReps: 180, title: "DEKA Sit-Ups – 1 Minute" },
   // The video also shows the ball's weight label first and the code last, so it can run longer.
   { key: "deadball-30s", movement: "dead-ball", seconds: 30, videoMaxSeconds: 50, maxReps: 40, title: "Dead Ball Over the Shoulder – 30 Seconds" },
   { key: "deadball-1min", movement: "dead-ball", seconds: 60, videoMaxSeconds: 80, maxReps: 70, title: "Dead Ball Over the Shoulder – 1 Minute" },
+  { key: "deadball-wall-30s", movement: "dead-ball-wall", seconds: 30, videoMaxSeconds: 50, maxReps: 40, title: "Dead Ball Over the Wall – 30 Seconds" },
+  { key: "deadball-wall-1min", movement: "dead-ball-wall", seconds: 60, videoMaxSeconds: 80, maxReps: 70, title: "Dead Ball Over the Wall – 1 Minute" },
   { key: "box-30s", movement: "box-overs", seconds: 30, videoMaxSeconds: 50, maxReps: 40, title: "Box Step/Jump Overs – 30 Seconds" },
   { key: "box-1min", movement: "box-overs", seconds: 60, videoMaxSeconds: 80, maxReps: 70, title: "Box Step/Jump Overs – 1 Minute" },
   { key: "ram-lunges-30s", movement: "ram-lunges", seconds: 30, videoMaxSeconds: 50, maxReps: 50, title: "RAM Alternating Reverse Lunges – 30 Seconds" },
@@ -53,8 +59,9 @@ const EQUIPMENT = {
 };
 
 export const DEKA_MOVEMENTS = {
-  "situp-throws": { name: "Med Ball Sit-Up Throws", goalNoun: "med ball sit-up throws", equipment: null },
+  "situp-throws": { name: "DEKA Sit-Ups", goalNoun: "med ball sit-up throws", equipment: null },
   "dead-ball": { name: "Dead Ball Over the Shoulder", goalNoun: "dead ball over the shoulder reps", equipment: EQUIPMENT.ball },
+  "dead-ball-wall": { name: "Dead Ball Over the Wall", goalNoun: "dead ball over the wall reps", equipment: EQUIPMENT.ball },
   "box-overs": { name: "Box Step/Jump Overs", goalNoun: "box step-overs or jump-overs", equipment: EQUIPMENT.box },
   "ram-lunges": { name: "RAM Alternating Reverse Lunges", goalNoun: "RAM alternating reverse lunges", equipment: EQUIPMENT.ram },
   "ram-burpees": { name: "RAM Burpees", goalNoun: "RAM burpees", equipment: EQUIPMENT.ram },
@@ -65,6 +72,7 @@ export const DEKA_TESTS_FIRST_MONTH = "2027-01";
 export const DEKA_FIRST_MONTH_BY_MOVEMENT = {
   "situp-throws": DEKA_TESTS_FIRST_MONTH,
   "dead-ball": "2027-01",
+  "dead-ball-wall": "2027-01",
   "box-overs": "2027-01",
   "ram-lunges": "2027-01",
   "ram-burpees": "2027-01",
@@ -175,6 +183,15 @@ function testFor(test, y, m) {
     category: "DEKA",
     kind: COMPETITIVE_KIND,
     dekaTest: { test: test.key, movement: test.movement, seconds: test.seconds },
+    formatGroup: formatGroupFor({
+      base: `deka-${test.movement}`,
+      name: movement.name,
+      month,
+      formatKey: test.key,
+      label: secondsLabel(test.seconds),
+      short: secondsShort(test.seconds),
+      order: test.seconds,
+    }),
     type: "competitive",
     period: "monthly",
     startDay,
@@ -239,5 +256,5 @@ export const isDekaTestId = (id) => Boolean(getDekaTestChallenge(id));
 export function currentDekaTestChallenges(now = Date.now()) {
   const { y, m } = zonedDate(now);
   const next = m === 12 ? [y + 1, 1] : [y, m + 1];
-  return [[y, m], next].flatMap(([yy, mm]) => DEKA_TESTS.map((t) => testFor(t, yy, mm))).filter(Boolean);
+  return [[y, m], next].flatMap(([yy, mm]) => DEKA_TESTS.filter((t) => !t.retired).map((t) => testFor(t, yy, mm))).filter(Boolean);
 }

@@ -24,8 +24,11 @@
 //   { kind: "once" }                    log it once to complete it ("100 push-ups for time")
 //   { kind: "daily", perDay, days }     at least `perDay` on `days` days in a row
 //   { kind: "total", total }            add up to `total` over the challenge
+//   { kind: "best", better, milestones } a personal test: the best log counts ("higher" or
+//                                       "lower"); a badge on the first log and at each milestone
 
 import { zonedDate } from "@/app/lib/challengeTimeZone";
+import { formatGroupFor, secondsLabel, secondsShort } from "@/app/lib/challengeFormats";
 import { CLOSES_ON, DAILY_CHALLENGES, FINISH_LINE, OPENS_ON, SAFETY_TIP, TOTAL_DAYS, progressFor } from "@/app/lib/hundredDays";
 
 // Video rules for competitive challenges. MAX_VIDEO_MB must match file_size_limit for the
@@ -159,6 +162,9 @@ export const TRAINING_KIND = "strength-training";
 export const COMPETITIVE_KIND = "strength-competitive";
 export const isTrainingChallenge = (c) => c?.kind === TRAINING_KIND;
 export const isCompetitiveStrength = (c) => c?.kind === COMPETITIVE_KIND;
+// Results an admin reviews (top 3) before placement points, with best-of attempts: every
+// competitive video test, plus the photo time trials (fastest 400m / mile / 5K, testCatalog.js).
+export const reviewsTopResults = (c) => isCompetitiveStrength(c) || Boolean(c?.photoTimeTrial);
 
 // Most logs one member can add to one training challenge.
 export const MAX_LOGS_PER_CHALLENGE = 200;
@@ -404,7 +410,20 @@ function competitiveFor(template, y, m) {
     period: "monthly",
     standard: PUSH_UP_STANDARD,
   });
-  return template.movement ? { ...challenge, ...maxRepFields(template), badgeDetail: `Strength · ${template.goal} · ${challenge.startDate} – ${challenge.endDate}` } : challenge;
+  // One challenge per movement with a format per timer (app/lib/challengeFormats.js).
+  const formatKey = template.key.match(/-(\d+s)$/)?.[1] || template.key;
+  const formatGroup = formatGroupFor({
+    base: `strength-${template.key.replace(/-\d+s$/, "")}`,
+    name: template.movement ? `Max ${MAX_REP_MOVEMENTS[template.movement].name}` : "Max Push-Ups",
+    month,
+    formatKey,
+    label: secondsLabel(template.seconds),
+    short: secondsShort(template.seconds),
+    order: template.seconds,
+  });
+  return template.movement
+    ? { ...challenge, ...maxRepFields(template), formatGroup, badgeDetail: `Strength · ${template.goal} · ${challenge.startDate} – ${challenge.endDate}` }
+    : { ...challenge, formatGroup };
 }
 
 // The competitive challenge for an id (any month), or null.
@@ -489,6 +508,23 @@ export function trainingProgress(challenge, logs = [], p = null, now = Date.now(
       label: `${total.toLocaleString("en-US", { maximumFractionDigits: 2 })} / ${target.total.toLocaleString()} ${logUnitWord(challenge)}`,
     };
   }
+  // best: the member's best log (personal tests, app/lib/testCatalog.js): longest or most for a hold
+  // or a set, fastest for a carry. Logging once earns the badge; `milestones` (seconds or reps)
+  // earn a badge each as the best reaches them.
+  if (target.kind === "best") {
+    if (logs.length === 0) return { completed: false, percent: 0, score: null, label: "Not logged yet", milestones: [] };
+    const values = logs.map((l) => l.value);
+    const best = target.better === "lower" ? Math.min(...values) : Math.max(...values);
+    const milestones = (target.milestones || []).filter((m) => best >= m);
+    const next = (target.milestones || []).find((m) => best < m);
+    return {
+      completed: true,
+      percent: target.milestones?.length ? Math.min(100, Math.floor((milestones.length / target.milestones.length) * 100)) : 100,
+      score: best,
+      label: `Best: ${formatLogValue(challenge, best)}${next ? ` · next badge ${formatLogValue(challenge, next)}` : ""}`,
+      milestones,
+    };
+  }
   // once: the best (fastest, for a timed one) log.
   if (logs.length === 0) return { completed: false, percent: 0, score: null, label: "Not logged yet" };
   const values = logs.map((l) => l.value);
@@ -498,6 +534,7 @@ export function trainingProgress(challenge, logs = [], p = null, now = Date.now(
 
 // What a "log" entry asks for, for the log form.
 export function logPrompt(challenge) {
+  if (challenge.logPromptText) return challenge.logPromptText;
   if (challenge.log === "time") return "Your finishing time";
   const word = logUnitWord(challenge);
   const Word = word[0].toUpperCase() + word.slice(1);

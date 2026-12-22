@@ -1,5 +1,8 @@
 "use client";
 
+import FormatPicker from "@/app/components/FormatPicker";
+import MovementStandard from "@/app/components/strength/MovementStandard";
+import EquipmentStandard, { hasEquipmentStandard } from "@/app/components/strength/EquipmentStandard";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useChallenges } from "@/app/lib/ChallengesContext";
@@ -122,7 +125,10 @@ function LogModal({ challenge, onClose, onSave }) {
   const [error, setError] = useState(null);
 
   // Custom challenges (Admin > Challenges): decimals for miles, and maybe no photo.
-  const noProof = Boolean(challenge.custom && challenge.proofType === "none");
+  // Personal tests (testCatalog.js): the photo is optional, and with one there are no code or
+  // screenshot rules (nothing is ranked).
+  const optionalPhoto = Boolean(challenge.photoOptional);
+  const noProof = Boolean(challenge.custom && challenge.proofType === "none") || optionalPhoto;
   // Anti-cheating checks (app/lib/challengeProof.js): the one-time code for a display photo, the
   // log's day as an app screenshot's activity date, and the photo's duplicate-check fingerprints.
   const proofCode = useProofCode(challenge.id, !noProof);
@@ -164,7 +170,9 @@ function LogModal({ challenge, onClose, onSave }) {
     const message = await onSave(
       noProof
         ? { value: parsed, date, photoUrl: null }
-        : {
+        : optionalPhoto
+          ? { value: parsed, date, photoUrl: photoUrl || null }
+          : {
             value: parsed,
             date,
             photoUrl,
@@ -203,7 +211,7 @@ function LogModal({ challenge, onClose, onSave }) {
             inputMode={timed ? "text" : decimals ? "decimal" : "numeric"}
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder={timed ? "mm:ss, e.g. 6:45" : "e.g. 50"}
+            placeholder={timed ? (challenge.timePlaceholder || "mm:ss, e.g. 6:45") : "e.g. 50"}
             className={inputClass}
           />
         </div>
@@ -227,10 +235,10 @@ function LogModal({ challenge, onClose, onSave }) {
         {!noProof && <ProofKindPicker value={proofKind} onChange={setProofKind} />}
         {!noProof && proofKind && <ProofCodeCard proofCode={proofCode} use={proofKind} />}
 
-        {!noProof && (
+        {(!noProof || optionalPhoto) && (
         <div>
           <p className="text-xs font-medium text-muted">
-            Photo <span className="text-muted-3">(required)</span>
+            Photo <span className="text-muted-3">{optionalPhoto ? "(optional)" : "(required)"}</span>
           </p>
           <p className="mt-0.5 text-meta text-muted-2">
             {timed ? "A screenshot of your timer showing your finishing time." : "A photo of your counter or timer, or a quick selfie after the set."}{" "}
@@ -344,7 +352,14 @@ export default function TrainingChallengeDetail({ challenge, openLog = false, pr
   const custom = Boolean(challenge.custom);
   const unitWord = logUnitWord(challenge);
   const noProof = custom && challenge.proofType === "none";
-  const howTo = custom
+  const personalTest = target?.kind === "best";
+  const howTo = personalTest
+    ? challenge.howTo || [
+        "Warm up, then do the test.",
+        `Tap Log Progress and type your result${challenge.log === "time" ? " (mm:ss)" : ""}. A photo is optional.`,
+        "Your best log counts. Log again any time this month to beat it.",
+      ]
+    : custom
     ? [
         `Log each session's ${unitWord}${noProof ? "" : " with a photo"}. Several logs on the same day add up.`,
         `Your logs add up toward ${challenge.goal}.`,
@@ -393,6 +408,7 @@ export default function TrainingChallengeDetail({ challenge, openLog = false, pr
             <span className="rounded-full bg-surface-raised px-3 py-1 text-meta font-semibold text-foreground-secondary">Training</span>
           </div>
           <h2 className="mt-4 text-display text-foreground">{challenge.title}</h2>
+          <FormatPicker challenge={challenge} />
           <p className="mt-2 text-body text-muted">{challenge.summary}</p>
           <PersonalChallengeLabel className="mt-4" />
           {challenge.paused && (
@@ -463,7 +479,7 @@ export default function TrainingChallengeDetail({ challenge, openLog = false, pr
         </div>
 
         <div className="mt-10 space-y-10 px-4">
-          {custom ? (
+          {custom || challenge.target?.kind === "best" ? (
             <Section title="The Challenge">
               <p>{challenge.description}</p>
             </Section>
@@ -485,6 +501,40 @@ export default function TrainingChallengeDetail({ challenge, openLog = false, pr
               ))}
             </ol>
           </Section>
+
+          {personalTest && challenge.settingsKey && (
+            <Section title="Movement Standard">
+              <MovementStandard challenge={challenge} />
+            </Section>
+          )}
+          {personalTest && hasEquipmentStandard(challenge) && (
+            <Section title="Equipment">
+              <EquipmentStandard challenge={challenge} />
+            </Section>
+          )}
+          {personalTest && challenge.target.milestones?.length > 0 && (
+            <Section title="Badges">
+              <ul className="flex flex-wrap gap-2" data-testid="milestone-badges">
+                {challenge.target.milestones.map((m) => {
+                  const earned = progress?.milestones?.includes(m);
+                  return (
+                    <li
+                      key={m}
+                      className={`rounded-full px-3 py-1 text-meta font-semibold ${earned ? "bg-rival-red text-white" : "bg-surface-raised text-muted-2"}`}
+                    >
+                      {earned ? "🏅 " : ""}
+                      {formatLogValue(challenge, m)}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Section>
+          )}
+          {challenge.safetyNote && (
+            <Section title="Safety">
+              <p className="rounded-2xl border border-border-subtle bg-surface px-4 py-3 text-foreground-secondary">{challenge.safetyNote}</p>
+            </Section>
+          )}
 
           {challenge.standard?.length > 0 && (
             <Section title="Push-Up Standard">
@@ -512,11 +562,12 @@ export default function TrainingChallengeDetail({ challenge, openLog = false, pr
                 Runs {challenge.startDate} to {challenge.endDate}, Central time. Join any time before it ends; log any day in
                 that window, up to today.
               </li>
-              <li>Every log needs a photo.</li>
+              <li>{challenge.photoOptional ? "Type your result. A photo is optional." : "Every log needs a photo."}</li>
               <li>This is a personal challenge: there are no points and no leaderboard. Only you see your logs.</li>
+              {personalTest && challenge.personalReason && <li>{challenge.personalReason}</li>}
               </>
               )}
-              {!(custom && challenge.proofType === "none") && (
+              {!(custom && challenge.proofType === "none") && !challenge.photoOptional && (
                 <>
                   <li>
                     Tap Log to get a one-time code (valid 30 minutes). A display photo must show the code in the same photo; an app

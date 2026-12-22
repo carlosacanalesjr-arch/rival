@@ -45,7 +45,7 @@ function ReviewCard({ item, onDecide }) {
       </div>
       <p className="mt-2 text-sm font-bold text-foreground">
         {item.name} ·{" "}
-        {item.scoreFormat === "time"
+        {item.scoreText ? item.scoreText : item.scoreFormat === "time"
           ? formatDuration(item.score)
           : item.scoreFormat === "time-tenths"
             ? formatTenths(item.score)
@@ -57,7 +57,12 @@ function ReviewCard({ item, onDecide }) {
         {item.challengeTitle} · {item.finalized ? `ended ${item.endDate}` : `ends ${item.endDate}`}
         {item.videoSeconds ? ` · ${Math.round(item.videoSeconds)} sec video` : ""}
       </p>
-      {item.videoUrl ? (
+      {item.lift && (
+        <p className="mt-1 text-xs text-muted" data-testid="review-lift">
+          Lifted {item.lift.liftKg} kg at {item.lift.bodyweightKg} kg bodyweight ({item.lift.sex === "women" ? "women's" : "men's"} Sinclair). Check the plates in the video.
+        </p>
+      )}
+      {item.photoOnly ? null : item.videoUrl ? (
         <video src={item.videoUrl} controls playsInline preload="metadata" className="mt-3 max-h-72 w-full rounded-lg border border-border-subtle bg-black" />
       ) : (
         <p className="mt-3 rounded-lg border border-dashed border-border-subtle p-3 text-center text-xs text-muted-2">{item.videoExpired ? "Video expired." : "Video unavailable."}</p>
@@ -74,7 +79,7 @@ function ReviewCard({ item, onDecide }) {
       {item.photoUrl && (
         <a href={item.photoUrl} target="_blank" rel="noreferrer" className="mt-2 block">
           {/* eslint-disable-next-line @next/next/no-img-element -- runtime user upload served by /api/challenges/photo */}
-          <img src={item.photoUrl} alt="Monitor photo" className="max-h-48 w-full rounded-lg border border-border-subtle bg-background object-contain" />
+          <img src={item.photoUrl} alt={item.photoOnly ? "Proof photo" : "Monitor photo"} className="max-h-48 w-full rounded-lg border border-border-subtle bg-background object-contain" />
         </a>
       )}
       {item.duplicateMedia?.length > 0 && (

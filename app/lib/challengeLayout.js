@@ -18,6 +18,7 @@ import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import { canOpenChallenge, getChallengeCategory } from "@/app/lib/challengeCategories";
 import { isPublished } from "@/app/lib/customChallenges";
 import { versionsFor } from "@/app/lib/hundredDays";
+import { formatKeyOf, formatSiblings } from "@/app/lib/challengeFormats";
 
 // Why members can't see this challenge yet, or null when they can: its category hasn't launched
 // ("Coming Soon"), it's a draft or scheduled custom challenge ("Draft"), or it's hidden ("Hidden").
@@ -159,6 +160,7 @@ export function difficultyOf(c) {
   if (type === "time") {
     return first(
       Number(c.hyroxTest?.meters),
+      Number(c.distanceMeters),
       Number(c.meters),
       titleNumber(c.title, /(\d[\d,.]*)\s*km\b/i, 1000),
       titleNumber(c.title, /(\d[\d,]*)\s*m\b/i),
@@ -171,11 +173,13 @@ export function difficultyOf(c) {
       Number(c.hyroxTest?.seconds),
       Number(c.dekaTest?.seconds),
       Number(c.wallBallTest?.seconds),
+      // Lifts: the rep max (1RM, 3RM…), after the timed tests.
+      c.liftTest ? 1000 + c.liftTest.reps : NaN,
       titleNumber(c.title, /(\d+)\s*(?:-\s*)?(?:s|sec|secs|second|seconds)\b/i),
       titleNumber(c.title, /(\d+)\s*(?:-\s*)?(?:min|mins|minute|minutes)\b/i, 60)
     );
   }
-  return first(Number(versionsFor(c)[0]?.goal), Number(c.target?.value), Number(c.goalAmount));
+  return first(Number(versionsFor(c)[0]?.goal), Number(c.target?.value), Number(c.goalAmount), Number(c.distanceMeters));
 }
 
 // The order everywhere: group (CATEGORY_GROUPS), then pinned first, then easiest to hardest, then
@@ -254,4 +258,39 @@ export function filtersFromParams(params = {}) {
     joined: ["yes", "no"].includes(params.joined) ? params.joined : null,
     past: params.past === "1",
   };
+}
+
+// --- formats (app/lib/challengeFormats.js) ------------------------------------------------------
+// One entry per movement (and per list group: a movement whose formats fall under both Max reps and
+// For time, like the HYROX Row, shows under each). The entry is the first format there, with every
+// format of the movement as `formatOptions` (in order) and `title` the movement's name. A movement
+// with a single format left (the others switched off or ended) stays as it is.
+export function collapseFormats(ordered, all = ordered) {
+  const seen = new Set();
+  const out = [];
+  for (const c of ordered) {
+    const key = formatKeyOf(c);
+    if (!key) {
+      out.push(c);
+      continue;
+    }
+    const slot = `${key}|${groupOf(c)}`;
+    if (seen.has(slot)) continue;
+    seen.add(slot);
+    const options = formatSiblings(c, all);
+    if (options.length < 2) {
+      out.push(c);
+      continue;
+    }
+    out.push({
+      ...c,
+      title: c.formatGroup.name,
+      formatOptions: options.map((o) => ({ id: o.id, label: o.formatGroup.label, short: o.formatGroup.short, joined: Boolean(o.joined) })),
+      // Joined: any of its formats.
+      joined: options.some((o) => o.joined),
+      joinedFormats: options.filter((o) => o.joined).length,
+      participants: options.reduce((sum, o) => sum + (o.participants || 0), 0),
+    });
+  }
+  return out;
 }

@@ -1,7 +1,7 @@
 import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import { getChallenge } from "@/app/lib/server/challengeStore";
 import { approveResult, getReviewQueue, rejectResult, signVideoUrls, StrengthError } from "@/app/lib/server/strengthStore";
-import { isCompetitiveStrength } from "@/app/lib/strengthChallenges";
+import { reviewsTopResults } from "@/app/lib/strengthChallenges";
 import { lockedResponse } from "@/app/lib/server/locks";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
 
@@ -29,7 +29,7 @@ export async function POST(request) {
   const { challengeId, userId, decision } = (await request.json().catch(() => null)) || {};
   if (decision !== "approve" && decision !== "reject") return Response.json({ error: "Invalid decision" }, { status: 400 });
   const challenge = getChallenge(challengeId);
-  if (!challenge || !isCompetitiveStrength(challenge)) return Response.json({ error: "Challenge not found" }, { status: 404 });
+  if (!challenge || !reviewsTopResults(challenge)) return Response.json({ error: "Challenge not found" }, { status: 404 });
   if (typeof userId !== "string" || !userId) return Response.json({ error: "Result not found" }, { status: 404 });
 
   return lockedResponse(async () => {

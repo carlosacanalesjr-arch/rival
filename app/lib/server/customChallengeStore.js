@@ -17,6 +17,7 @@ import { applyCompetitiveOverrides, applyMaxRepOverrides } from "@/app/lib/stren
 import { applyChallengePins } from "@/app/lib/challengeLayout";
 import { applyDekaOverrides } from "@/app/lib/dekaTests";
 import { applyWallBallOverrides } from "@/app/lib/hyroxWallBalls";
+import { applyCatalogOverrides } from "@/app/lib/testCatalog";
 import { serviceSupabase } from "@/app/lib/server/serviceSupabase";
 
 const TTL_MS = 15_000;
@@ -55,6 +56,7 @@ export function applyTemplates(templates) {
   applyWallBallOverrides(templates?.hyrox_wall_balls || {});
   applyMaxRepOverrides(templates?.strength_max_tests || {});
   applyChallengePins(templates?.challenge_pins || {});
+  applyCatalogOverrides(templates?.challenge_tests || {});
 }
 
 async function load() {
