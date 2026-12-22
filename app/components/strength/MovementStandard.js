@@ -69,7 +69,7 @@ export default function MovementStandard({ challenge, compact = false }) {
           className="w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
         />
         <p className="mt-1 text-meta text-muted-3">
-          Shown on every {GROUP_NAMES[challenge.settingsGroup] || "matching"} test and in the submit form. {draft.length}/{MOVEMENT_STANDARD_MAX}
+          Shown on every {GROUP_NAMES[challenge.settingsGroup] || challenge.formatGroup?.movementName || "matching"} test and in the submit form. {draft.length}/{MOVEMENT_STANDARD_MAX}
         </p>
         {error && <p className="mt-1 text-xs text-rival-red">{error}</p>}
         <div className="mt-2 flex gap-2">

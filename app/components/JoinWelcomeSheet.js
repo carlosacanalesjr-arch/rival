@@ -90,6 +90,14 @@ function baseJoinRules(challenge) {
       `Top 3 earn ${bonusLine} bonus points when it ends, once an admin approves their video.`,
     ];
   }
+  if (challenge.hundredDays && challenge.exercise === "miles") {
+    return [
+      "Your 100 days start today. Log each run; several runs in a day add up toward your daily miles.",
+      "Log once: every run counts here and toward the running mileage challenges you've joined.",
+      `Earn a rest pass for every ${PASS_EVERY_DAYS} days you complete (up to ${MAX_PASSES}). A missed day uses one automatically; with none left, your streak goes back to Day 1.`,
+      "Photo optional. Badges at Day 7, 30, 50 and 100, no points or ranking.",
+    ];
+  }
   if (challenge.hundredDays) {
     return [
       `Your 100 days start today. Log your ${challenge.exercise || "reps"} through the day; they add up toward your daily goal.`,

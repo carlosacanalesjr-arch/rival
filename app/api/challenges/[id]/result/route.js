@@ -22,6 +22,7 @@ import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore"
 import { isHyroxTest, isValidHyroxScore } from "@/app/lib/hyroxTests";
 import { isDekaTest, isValidDekaScore } from "@/app/lib/dekaTests";
 import { isWallBallTest } from "@/app/lib/hyroxWallBalls";
+import { isCatalogTest, isLiftTest, isMonitorTest, isValidCatalogScore, LIFT_LIMITS, roundKg, sinclairScore, toKg } from "@/app/lib/testCatalog";
 import { divisionNoun } from "@/app/lib/competitionDivisions";
 import {
   consumeProofCode,
@@ -73,6 +74,23 @@ export async function POST(request, { params }) {
   if (challenge.paused) return Response.json({ error: "This challenge is paused. Try again later." }, { status: 409 });
 
   const body = (await request.json().catch(() => null)) || {};
+  // Olympic Weightlifting (testCatalog.js): the weight lifted and the bodyweight (kg or lb, stored
+  // in kg), and the score is worked out here: the Sinclair total for the member's sex.
+  let lift = null;
+  if (isLiftTest(challenge)) {
+    const liftKg = roundKg(toKg(body.liftWeight, body.liftUnit === "lb" ? "lb" : "kg"));
+    const bodyweightKg = roundKg(toKg(body.bodyweight, body.bodyweightUnit === "lb" ? "lb" : "kg"));
+    const sex = body.liftSex === "women" ? "women" : body.liftSex === "men" ? "men" : null;
+    if (!Number.isFinite(liftKg) || liftKg < LIFT_LIMITS.minKg || liftKg > LIFT_LIMITS.maxKg) {
+      return Response.json({ error: "Enter the weight you lifted." }, { status: 400 });
+    }
+    if (!Number.isFinite(bodyweightKg) || bodyweightKg < LIFT_LIMITS.minBodyweightKg || bodyweightKg > LIFT_LIMITS.maxBodyweightKg) {
+      return Response.json({ error: "Enter your bodyweight." }, { status: 400 });
+    }
+    if (!sex) return Response.json({ error: "Pick the Sinclair table: men or women." }, { status: 400 });
+    lift = { liftKg, bodyweightKg, liftSex: sex, liftEntered: { weight: Number(body.liftWeight), unit: body.liftUnit === "lb" ? "lb" : "kg" } };
+    body.score = sinclairScore(liftKg, bodyweightKg, sex);
+  }
   const score = Number(body.score);
   if (!Number.isFinite(score) || score < 0) return Response.json({ error: "Enter a valid result" }, { status: 400 });
   // Custom challenges (Admin > Challenges): time trials are seconds (fastest wins), the rest are in
@@ -90,7 +108,10 @@ export async function POST(request, { params }) {
   const videoMode = isCompetitiveStrength(challenge);
   // HYROX machine tests (app/lib/hyroxTests.js): a video AND a photo of the final monitor screen,
   // a 15–30 second video, the one-time code, and a division from the member's profile.
-  const hyrox = isHyroxTest(challenge);
+  const hyrox = isHyroxTest(challenge) || isMonitorTest(challenge);
+  // Best-of attempts with the top 3 reviewed: every video test, plus the photo time trials (fastest
+  // 400m / mile / 5K: a GPS app screenshot or a treadmill photo, testCatalog.js).
+  const bestMode = videoMode || Boolean(challenge.photoTimeTrial);
   const photoRequired = !videoMode || Boolean(challenge.photoRequired);
   let video = null;
   const maxVideoSeconds = challenge.videoMaxSeconds || MAX_VIDEO_SECONDS;
@@ -99,10 +120,12 @@ export async function POST(request, { params }) {
   const noProof = challenge.custom && challenge.proofType === "none";
   if (videoMode) {
     if (hyrox) {
-      if (!isValidHyroxScore(challenge, score)) {
+      if (isCatalogTest(challenge) ? !isValidCatalogScore(challenge, score) : !isValidHyroxScore(challenge, score)) {
         return Response.json({ error: challenge.lowerIsBetter ? "Enter your time as m:ss.t" : "Enter your meters" }, { status: 400 });
       }
-    } else if (isDekaTest(challenge) || isWallBallTest(challenge) || isMaxRepTest(challenge)) {
+    } else if (isLiftTest(challenge)) {
+      if (!isValidCatalogScore(challenge, score)) return Response.json({ error: "Check the weight and bodyweight." }, { status: 400 });
+    } else if (isDekaTest(challenge) || isWallBallTest(challenge) || isMaxRepTest(challenge) || challenge.catalogMaxReps) {
       if (!isValidDekaScore(challenge, score)) {
         return Response.json({ error: `Enter your rep count (${challenge.minScore}–${challenge.maxScore}).` }, { status: 400 });
       }
@@ -122,6 +145,9 @@ export async function POST(request, { params }) {
     const problem = await checkUploadedVideo(getUserSupabase(request), body.videoPath);
     if (problem) return Response.json({ error: problem.error }, { status: problem.status });
     video = { videoPath: body.videoPath, videoSeconds: Math.round(seconds * 10) / 10 };
+  }
+  if (challenge.photoTimeTrial && !isValidCatalogScore(challenge, score)) {
+    return Response.json({ error: "Enter your time (m:ss), for the full distance." }, { status: 400 });
   }
   if (photoRequired && !noProof) {
     if (typeof body.photoUrl !== "string" || !PHOTO_PATTERN.test(body.photoUrl)) {
@@ -177,8 +203,8 @@ export async function POST(request, { params }) {
       // Competitive (video) challenges take any number of attempts; only the best counts
       // (app/lib/challengeAttempts.js). An attempt that doesn't beat it is recorded, its video is
       // deleted and the best stays as it was.
-      const attempts = videoMode ? attemptCount(p) + 1 : null;
-      if (videoMode && hasBest(p) && !beatsBest(challenge, score, p.score)) {
+      const attempts = bestMode ? attemptCount(p) + 1 : null;
+      if (bestMode && hasBest(p) && !beatsBest(challenge, score, p.score)) {
         const kept = {
           ...p,
           attempts,
@@ -187,7 +213,7 @@ export async function POST(request, { params }) {
         await saveParticipant(kept);
         if (proof.fields.proofCode) await consumeProofCode(challenge.id, caller.userId);
         duplicates = [];
-        getUserSupabase(request).storage.from(VIDEO_BUCKET).remove([video.videoPath]).catch(() => {});
+        if (video) getUserSupabase(request).storage.from(VIDEO_BUCKET).remove([video.videoPath]).catch(() => {});
         return Response.json({
           participation: publicParticipation(kept),
           points: await getPointsTotal(caller.userId),
@@ -202,7 +228,7 @@ export async function POST(request, { params }) {
         await getRedis().hset(RESULT_PHOTOS_KEY, { [participantKey(challenge.id, caller.userId)]: body.photoUrl });
       }
       const previousVideo = video && p.videoPath && p.videoPath !== video.videoPath ? p.videoPath : null;
-      const improvedOn = videoMode && hasBest(p) ? p.score : null;
+      const improvedOn = bestMode && hasBest(p) ? p.score : null;
 
       const finishRule = usesFinishRule(p);
       const firstSubmission = !finishRule && !earnsNoPoints(p) && !p.points?.submit;
@@ -213,6 +239,9 @@ export async function POST(request, { params }) {
         detectedValue,
         ...(noProof ? { noProof: true } : {}),
         ...(videoMode && photoRequired ? { photoProof: true } : {}),
+        // A photo time trial's photo is its proof in the top-3 review too.
+        ...(challenge.photoTimeTrial ? { photoProof: true } : {}),
+        ...(lift || {}),
         // The code, proof kind and screenshot date, replacing the previous submission's.
         proofCode: null,
         proofCodeIssuedAt: null,
@@ -226,16 +255,16 @@ export async function POST(request, { params }) {
         ...(video ? { ...video, reviewStatus: null, reviewedBy: null, reviewedAt: null } : {}),
         // A new best: the old one is kept as a small record (its video is deleted below), and the
         // video-retention notice starts over.
-        ...(videoMode
+        ...(bestMode
           ? {
               attempts,
               pastAttempts:
                 improvedOn != null
                   ? addPastAttempt(p, { score: p.score, submittedAt: p.submittedAt || null, outcome: "replaced", replacedAt: new Date().toISOString() })
                   : p.pastAttempts || [],
-              videoNoticeAt: null,
-              videoDeleteAfter: null,
-              videoExpiredAt: null,
+              ...(videoMode ? { videoNoticeAt: null, videoDeleteAfter: null, videoExpiredAt: null } : {}),
+              // A photo time trial's new best waits for its review again.
+              ...(!videoMode ? { reviewStatus: null, reviewedBy: null, reviewedAt: null } : {}),
             }
           : {}),
       };
@@ -263,7 +292,7 @@ export async function POST(request, { params }) {
           points: finish.total ?? (await getPointsTotal(caller.userId)),
           earned: Math.max(0, finish.delta),
           finished: finish.delta > 0,
-          ...(videoMode ? { improved: true, previousBest: improvedOn } : {}),
+          ...(bestMode ? { improved: true, previousBest: improvedOn } : {}),
         });
       }
 
@@ -275,7 +304,7 @@ export async function POST(request, { params }) {
         participation: publicParticipation(updated),
         points: total,
         earned: firstSubmission ? SUBMIT_POINTS : 0,
-        ...(videoMode ? { improved: true, previousBest: improvedOn } : {}),
+        ...(bestMode ? { improved: true, previousBest: improvedOn } : {}),
       });
     }),
   );

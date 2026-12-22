@@ -1,5 +1,6 @@
 // The 100-day personal daily challenges ("100 Push-Ups a Day for 100 Days", "Air Squats – 100
-// Days", "Burpees – 100 Days"): Strength training (personal) challenges with a rolling start. No
+// Days", "Burpees – 100 Days", and under Running "1 Mile a Day – 100 Days"): training (personal)
+// challenges with a rolling start. No
 // "use client": the server (which enforces the rules) and the app share it. They're listed with the
 // other training challenges in app/lib/strengthChallenges.js. Members can do several at once.
 //
@@ -46,8 +47,25 @@ const BURPEE_STANDARD = [
   "Scaled: step back and step in instead of jumping, no push-up needed.",
 ];
 
+const RUN_STANDARD = [
+  "Run, jog or walk-run: any pace counts, outdoors or on a treadmill.",
+  "Several shorter runs in a day add up toward the day's miles.",
+  "Log the distance your watch, app or treadmill shows.",
+];
+
 // `exercise`: what the reps are called ("push-ups"). `versions`: what members pick; `goal` is the
 // daily goal, `label` shows on the badges. `standard`: the movement standard shown on the page.
+// Optional, for ones that aren't rep counts (the mile a day):
+//   category     the Challenges category it's listed under (default Strength)
+//   decimals     decimal places a log can have (miles: 2); default whole numbers
+//   maxSet       the largest single log (default MAX_SET)
+//   presets      quick-pick amounts in the log sheet
+//   unitShort    "mi": how amounts are written ("0.75 mi")
+//   logLabel     the log button ("Log a Run"); default "Log Reps"
+//   photo        "optional": a photo can be added to a log, never required
+//   countsTowardRunningGoals  each log is also a run on every running mileage challenge
+//                the member has joined, and their runs count here too (log once)
+//   safetyTip    instead of SAFETY_TIP
 export const DAILY_CHALLENGES = [
   {
     id: "strength-100-pushups-100-days",
@@ -85,6 +103,26 @@ export const DAILY_CHALLENGES = [
     ],
     standard: BURPEE_STANDARD,
   },
+  {
+    id: "running-1-mile-100-days",
+    title: "1 Mile a Day – 100 Days",
+    short: "1 Mile a Day",
+    exercise: "miles",
+    category: "Running",
+    decimals: 2,
+    maxSet: 30,
+    presets: [1, 1.5, 2, 3.1],
+    unitShort: "mi",
+    logLabel: "Log a Run",
+    photo: "optional",
+    countsTowardRunningGoals: true,
+    versions: [
+      { key: "standard", label: "Standard", goal: 1, detail: "1 mile a day" },
+      { key: "advanced", label: "Advanced", goal: 2, detail: "2 miles a day" },
+    ],
+    standard: RUN_STANDARD,
+    safetyTip: "Easy pace is fine. Rest a day with a rest pass if something hurts, and build up slowly.",
+  },
 ];
 
 // The push-ups challenge's id (kept from when it was the only one).
@@ -119,6 +157,30 @@ export const versionsFor = (c) => dailyChallengeConfig(c)?.versions || [];
 export const versionFor = (c, key) => versionsFor(c).find((v) => v.key === key) || null;
 export const dailyGoal = (c, key) => versionFor(c, key)?.goal ?? versionsFor(c)[0]?.goal ?? 100;
 
+// Logging rules for one challenge (see the optional fields above).
+export const logDecimals = (c) => dailyChallengeConfig(c)?.decimals || 0;
+export const maxSetFor = (c) => dailyChallengeConfig(c)?.maxSet || MAX_SET;
+export const countsTowardRunningGoals = (c) => Boolean(dailyChallengeConfig(c)?.countsTowardRunningGoals);
+// Rounded to the challenge's decimals (whole numbers for reps).
+export function roundAmount(c, value) {
+  const f = 10 ** logDecimals(c);
+  return Math.round(Number(value) * f) / f;
+}
+// A valid log amount for this challenge, or null.
+export function cleanLogValue(c, raw) {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0 || value > maxSetFor(c)) return null;
+  if (!logDecimals(c) && !Number.isInteger(value)) return null;
+  const rounded = roundAmount(c, value);
+  return rounded > 0 ? rounded : null;
+}
+// "75 push-ups", "1.25 mi".
+export function formatAmount(c, value) {
+  const config = dailyChallengeConfig(c);
+  const n = Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: logDecimals(c) });
+  return config?.unitShort ? `${n} ${config.unitShort}` : `${n} ${config?.exercise || "reps"}`;
+}
+
 // --- days (YYYY-MM-DD) --------------------------------------------------------------------------
 
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -144,7 +206,8 @@ export const daysBetween = (from, to) => Math.round((toUtc(to) - toUtc(from)) / 
 // { "2027-01-05": 75, ... } from logs ({ date, value }) plus totals already folded (`dayTotals`).
 export function dayTotalsFrom(logs = [], folded = {}) {
   const totals = { ...folded };
-  for (const l of logs) totals[l.date] = (totals[l.date] || 0) + l.value;
+  // Rounded so decimal amounts (miles) add up exactly: 0.3 + 0.7 is 1.
+  for (const l of logs) totals[l.date] = Math.round(((totals[l.date] || 0) + l.value) * 100) / 100;
   return totals;
 }
 
@@ -239,7 +302,7 @@ export function progressFor(p, now = Date.now()) {
 }
 
 // What's left today for each of the member's daily challenges (the pop-up and push reminders):
-// [{ id, title, exercise, day, done, goal }] for those started, not finished, goal not reached.
+// [{ id, title, exercise, unit, day, done, goal }] for those started, not finished, goal not reached.
 export function dueToday(participations, now = Date.now()) {
   const today = centralToday(now);
   return participations
@@ -250,14 +313,15 @@ export function dueToday(participations, now = Date.now()) {
       id: p.challengeId,
       title: config.title,
       exercise: config.exercise,
+      unit: config.unitShort || config.exercise,
       day: progress.day,
       done: progress.todayTotal,
       goal: progress.goal,
     }));
 }
 
-// "Day 12: 40/100 push-ups done."
-export const dueLine = (d) => `Day ${d.day}: ${d.done}/${d.goal} ${d.exercise} done.`;
+// "Day 12: 40/100 push-ups done.", "Day 3: 0.5/1 mi done."
+export const dueLine = (d) => `Day ${d.day}: ${d.done}/${d.goal} ${d.unit || d.exercise} done.`;
 
 // The badges for a member's progress (ProfileScreen): one per milestone reached.
 export function hundredDaysBadges(challenge, progress, version) {

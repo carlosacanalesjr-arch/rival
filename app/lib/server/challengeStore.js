@@ -68,6 +68,7 @@ import {
   isCompetitiveStrength,
   isCompetitiveStrengthId,
   isTrainingChallenge,
+  reviewsTopResults,
 } from "@/app/lib/strengthChallenges";
 
 import { registeredChallenge, registeredChallenges, withControls } from "@/app/lib/challengeRegistry";
@@ -76,6 +77,7 @@ import { DIVISION_AWARDS } from "@/app/lib/leaderboardDivisions";
 import { attemptCount } from "@/app/lib/challengeAttempts";
 import { getHyroxTestChallenge, isHyroxTestId } from "@/app/lib/hyroxTests";
 import { getDekaTestChallenge, isDekaTestId } from "@/app/lib/dekaTests";
+import { getCatalogChallenge, isCatalogId } from "@/app/lib/testCatalog";
 import { getWallBallChallenge, isWallBallId } from "@/app/lib/hyroxWallBalls";
 
 import { JOIN_POINTS, SUBMIT_POINTS, PLACEMENT_BONUS, FINISH_POINTS, FINISH_POINTS_MODEL } from "@/app/lib/challengePoints";
@@ -99,7 +101,7 @@ export const photoPath = (challengeId, userId) =>
 // them (loadChallengeDefinitions in customChallengeStore.js). The admin's pause / end-early
 // controls apply to the code-made ones here (custom ones carry their own).
 export function getChallenge(id) {
-  const builtIn = challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id) || getDekaTestChallenge(id) || getWallBallChallenge(id);
+  const builtIn = challenges.find((c) => c.id === id) || getRunningGoalChallenge(id) || getCompetitiveStrengthChallenge(id) || getHyroxTestChallenge(id) || getDekaTestChallenge(id) || getWallBallChallenge(id) || getCatalogChallenge(id);
   return builtIn ? withControls(builtIn) : registeredChallenge(id);
 }
 
@@ -128,7 +130,7 @@ export function earnsPlacementBonus(challenge, p) {
     return challenge.kind !== "running-goal" || Boolean(p?.completedAt);
   }
   if (usesFinishRule(p) && !isFinished(challenge, p)) return false;
-  if (isCompetitiveStrength(challenge)) return p?.reviewStatus === "approved";
+  if (reviewsTopResults(challenge)) return p?.reviewStatus === "approved";
   return challenge.kind !== "running-goal" || Boolean(p?.completedAt);
 }
 
@@ -196,6 +198,8 @@ export function publicParticipation(p) {
     disqualified: Boolean(p.disqualified),
     pointsEarned: earnedPoints(p),
     placement: p.placementRank ?? null,
+    // Olympic Weightlifting: the weight and bodyweight behind the Sinclair score.
+    ...(p.liftKg ? { lift: { liftKg: p.liftKg, bodyweightKg: p.bodyweightKg, sex: p.liftSex, entered: p.liftEntered || null } } : {}),
     // Running goals only: every logged run (most recent run day first) and when the goal was reached.
     ...(Array.isArray(p.runs)
       ? {
@@ -222,8 +226,9 @@ export function publicParticipation(p) {
               value: l.value,
               date: l.date,
               at: l.at,
-              // The 100-day daily challenges take no photo.
-              photoUrl: p.rollingStart ? null : logPhotoPath(p.challengeId, p.userId, l.id),
+              // The 100-day daily challenges take no photo, except an optional one on the mile a day.
+              photoUrl: p.rollingStart && !l.hasPhoto ? null : logPhotoPath(p.challengeId, p.userId, l.id),
+              ...(l.fromRun ? { fromRun: true } : {}),
             })),
           completedAt: p.completedAt ?? null,
         }
@@ -478,6 +483,8 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
         division: { sex: p.division?.sex || null, ageGroup: p.division?.ageGroup || null },
         // Open / Pro (HYROX Wall Balls): a leaderboard of its own.
         competitionDivision: p.competitionDivision || null,
+        // Olympic Weightlifting: the raw weight next to the Sinclair score.
+        lift: hasResult && p.liftKg ? { liftKg: p.liftKg, bodyweightKg: p.bodyweightKg } : null,
         proof: hasResult
           ? p.videoPath
             ? {
@@ -606,7 +613,7 @@ export async function finalizeEndedChallenges() {
   const participantKeys = (await redis.hkeys(PARTICIPANTS_KEY)) || [];
   // The same for the monthly competitive Strength challenges.
   const generatedIds = [
-    ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id) || isHyroxTestId(id) || isDekaTestId(id) || isWallBallId(id))),
+    ...new Set(participantKeys.map((k) => k.split(":")[0]).filter((id) => isRunningGoalId(id) || isCompetitiveStrengthId(id) || isHyroxTestId(id) || isDekaTestId(id) || isWallBallId(id) || isCatalogId(id))),
   ].filter((id) => !challenges.some((c) => c.id === id));
   const runningGoals = generatedIds.map(getChallenge).filter(Boolean);
   // Training challenges have no leaderboard, so nothing to finalize. Custom challenges come from

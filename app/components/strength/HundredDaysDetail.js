@@ -10,11 +10,11 @@ import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
 import { ChallengeStartLine } from "@/app/components/KairosChallengeLines";
 import { BackIcon, CloseIcon, Fact, LeaveModal, PersonalChallengeLabel, Section } from "@/app/components/strength/TrainingChallengeDetail";
 import { formatRunDay } from "@/app/lib/runningGoals";
+import { MAX_PHOTO_BYTES, readPhoto } from "@/app/lib/readPhoto";
 import {
   BACKFILL_DAYS,
   FINISH_LINE,
   MAX_PASSES,
-  MAX_SET,
   MILESTONES,
   PASS_EVERY_DAYS,
   PUSH_REMINDER_HOURS,
@@ -22,12 +22,19 @@ import {
   TOTAL_DAYS,
   addDays,
   centralToday,
+  cleanLogValue,
+  countsTowardRunningGoals,
+  dailyChallengeConfig,
+  formatAmount,
+  logDecimals,
+  maxSetFor,
+  roundAmount,
   versionFor,
   versionsFor,
 } from "@/app/lib/hundredDays";
 
-// The 100-day daily challenges (app/lib/hundredDays.js: push-ups, air squats, burpees): personal
-// Strength challenges with a rolling start. Members log sets through the day toward their
+// The 100-day daily challenges (app/lib/hundredDays.js: push-ups, air squats, burpees, and the
+// mile a day under Running): personal challenges with a rolling start. Members log sets through the day toward their
 // version's daily goal; the ring shows the day of their 100. Badges at Day 7, 30, 50 and 100, rest
 // passes, and an opt-in wall of finishers. No points, no leaderboard and no proof.
 
@@ -85,7 +92,22 @@ function Milestones({ reached }) {
   );
 }
 
-// Log a set: reps, today or yesterday.
+// What this challenge logs, from its config: reps ("Log Reps", whole numbers) or miles ("Log a Run",
+// decimals, optional photo).
+function logWords(challenge) {
+  const config = dailyChallengeConfig(challenge) || {};
+  const miles = config.unitShort === "mi";
+  return {
+    button: config.logLabel || "Log Reps",
+    item: miles ? "run" : "set",
+    field: miles ? "Miles" : `${challenge.exercise.replace(/^./, (c) => c.toUpperCase())} in this set`,
+    presets: config.presets || null,
+    photo: config.photo === "optional",
+    miles,
+  };
+}
+
+// Log a set (reps) or a run (miles), today or yesterday.
 function LogSetModal({ challenge, progress, onClose, onSave }) {
   const [today] = useState(() => centralToday());
   const yesterday = addDays(today, -BACKFILL_DAYS);
@@ -94,17 +116,31 @@ function LogSetModal({ challenge, progress, onClose, onSave }) {
   const [date, setDate] = useState(today);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
-  const reps = /^\d+$/.test(value.trim()) ? Number(value) : null;
-  const left = Math.max(0, progress.goal - progress.todayTotal);
-  const canSave = reps != null && reps > 0 && reps <= MAX_SET && !saving;
-  const presets = [...new Set([10, 20, 25, ...(left > 0 && left <= MAX_SET ? [left] : [])])];
+  const [photoUrl, setPhotoUrl] = useState(null);
+  const words = logWords(challenge);
+  const max = maxSetFor(challenge);
+  const pattern = logDecimals(challenge) ? /^\d*\.?\d+$/ : /^\d+$/;
+  const amount = pattern.test(value.trim()) ? cleanLogValue(challenge, value.trim()) : null;
+  const left = Math.max(0, roundAmount(challenge, progress.goal - progress.todayTotal));
+  const canSave = amount != null && !saving;
+  const presets = [...new Set([...(words.presets || [10, 20, 25]), ...(left > 0 && left <= max ? [left] : [])])].sort((a, b) => a - b);
+
+  const pickPhoto = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > MAX_PHOTO_BYTES) return setError("That photo is too large.");
+    readPhoto(file)
+      .then(setPhotoUrl)
+      .catch(() => setError("Couldn't read that photo."));
+  };
 
   const submit = async (e) => {
     e.preventDefault();
     if (!canSave) return;
     setError(null);
     setSaving(true);
-    const message = await onSave({ value: reps, date });
+    const message = await onSave({ value: amount, date, ...(photoUrl ? { photoUrl } : {}) });
     if (message) {
       setSaving(false);
       setError(message);
@@ -116,14 +152,14 @@ function LogSetModal({ challenge, progress, onClose, onSave }) {
       <form onSubmit={submit} className="max-h-[90vh] w-full max-w-sm space-y-4 overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h3 id="log-set-title" className="text-base font-bold text-foreground">
-            Log Reps
+            {words.button}
           </h3>
           <button type="button" onClick={onClose} aria-label="Close" className="text-muted hover:text-foreground">
             <CloseIcon />
           </button>
         </div>
         <p className="-mt-2 text-meta text-muted-2">
-          Today: {progress.todayTotal}/{progress.goal} {challenge.exercise}
+          Today: {progress.todayTotal}/{formatAmount(challenge, progress.goal)}
           {left > 0 ? ` · ${left} to go` : " · goal reached"}
         </p>
 
@@ -148,13 +184,13 @@ function LogSetModal({ challenge, progress, onClose, onSave }) {
         )}
 
         <label className="block">
-          <span className="text-xs font-medium text-muted">{challenge.exercise.replace(/^./, (c) => c.toUpperCase())} in this set</span>
+          <span className="text-xs font-medium text-muted">{words.field}</span>
           <input
-            inputMode="numeric"
+            inputMode={logDecimals(challenge) ? "decimal" : "numeric"}
             autoFocus
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder="e.g. 25"
+            placeholder={words.miles ? "e.g. 1.5" : "e.g. 25"}
             className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-lg font-bold text-foreground focus:border-rival-red focus:outline-none"
           />
         </label>
@@ -166,9 +202,25 @@ function LogSetModal({ challenge, progress, onClose, onSave }) {
           ))}
         </div>
 
+        {words.photo && (
+          <label className="block">
+            <span className="text-xs font-medium text-muted">Photo (optional)</span>
+            <span className="mt-1.5 flex items-center gap-3">
+              {photoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- local preview of the picked photo
+                <img src={photoUrl} alt="Photo preview" className="h-14 w-14 rounded-lg object-cover" />
+              ) : null}
+              <input type="file" accept="image/*" onChange={pickPhoto} className="text-meta text-muted-2 file:mr-3 file:rounded-full file:border-0 file:bg-surface-raised file:px-3 file:py-1.5 file:text-meta file:font-semibold file:text-foreground" data-testid="log-photo" />
+            </span>
+          </label>
+        )}
+        {countsTowardRunningGoals(challenge) && (
+          <p className="text-label text-muted-2">Also counts toward the running mileage challenges you&apos;ve joined.</p>
+        )}
+
         {error && <p className="text-center text-meta text-rival-red">{error}</p>}
         <button type="submit" disabled={!canSave} className="btn btn-primary w-full">
-          {saving ? "Saving…" : "Log Reps"}
+          {saving ? "Saving…" : words.button}
         </button>
       </form>
     </div>
@@ -279,13 +331,15 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
     setShowLog(false);
     if (result.completed) showToast("Day 100 · You showed up. Moment taken. 🏆", 6000);
     else if (result.milestones?.length) showToast(`Day ${result.milestones[result.milestones.length - 1]} badge earned 🔥`, 5000);
+    else if (result.countedToward?.length) showToast(`Logged · also counted toward ${result.countedToward.length} running challenge${result.countedToward.length === 1 ? "" : "s"}`, 4000);
     else showToast("Logged");
   };
 
   const handleDelete = async (log) => {
-    if (!window.confirm(`Delete this set (${log.value} ${challenge.exercise})?`)) return;
+    const words = logWords(challenge);
+    if (!window.confirm(`Delete this ${words.item} (${formatAmount(challenge, log.value)})?`)) return;
     const result = await deleteTrainingLog(challenge.id, log.id);
-    showToast(result.ok ? "Set deleted" : result.error);
+    showToast(result.ok ? `${words.item === "run" ? "Run" : "Set"} deleted` : result.error);
   };
 
   const handleLeave = async () => {
@@ -341,7 +395,7 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
                       <p className={`text-display leading-none ${progress.todayDone ? "text-emerald-400" : "text-foreground"}`} data-testid="hundred-today">
                         {progress.todayTotal}/{progress.goal}
                       </p>
-                      <p className="text-meta text-muted-2">{progress.todayDone ? "Today's goal done ✓" : `${progress.goal - progress.todayTotal} to go`}</p>
+                      <p className="text-meta text-muted-2">{progress.todayDone ? "Today's goal done ✓" : `${formatAmount(challenge, roundAmount(challenge, progress.goal - progress.todayTotal))} to go`}</p>
                     </>
                   )}
                   {!STRICT_MODE && !progress.completed && (
@@ -369,8 +423,14 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
                     <li key={log.id} className="flex items-center gap-3 py-2.5">
                       <span className="min-w-0 flex-1">
                         <span className="block text-body font-semibold text-foreground">
-                          {log.value} {challenge.exercise}
+                          {formatAmount(challenge, log.value)}
+                          {log.fromRun && <span className="ml-2 text-label font-normal text-muted-2">from a running challenge</span>}
                         </span>
+                        {log.photoUrl && (
+                          <a href={log.photoUrl} target="_blank" rel="noreferrer" className="text-label text-muted-2 underline">
+                            Photo
+                          </a>
+                        )}
                         <span className="block text-meta text-muted-2">{formatRunDay(log.date)}</span>
                       </span>
                       {log.date >= editableFrom && (
@@ -403,14 +463,18 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-meta text-muted-2">Pick one when you join. Your badges show it. You can change it until you log your first set.</p>
+            <p className="mt-2 text-meta text-muted-2">
+              Pick one when you join. Your badges show it. You can change it until you log your first {logWords(challenge).item}.
+            </p>
           </Section>
 
           <Section title="How It Works">
             <ol className="space-y-4">
               {[
                 "Join and pick your version. Day 1 is the day you join (Central time).",
-                "Split your reps through the day. Tap Log Reps after each set; they add up toward today's goal.",
+                logWords(challenge).miles
+                  ? "Run, then tap Log a Run. Several runs in a day add up toward today's miles."
+                  : "Split your reps through the day. Tap Log Reps after each set; they add up toward today's goal.",
                 "Hit your goal before midnight, Central. Then do it again tomorrow, for 100 days.",
                 passRule,
               ].map((step, i) => (
@@ -427,7 +491,7 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
           </Section>
 
           {challenge.standard?.length > 0 && (
-            <Section title="Movement Standard">
+            <Section title={logWords(challenge).miles ? "What Counts" : "Movement Standard"}>
               <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
                 {challenge.standard.map((rule) => (
                   <li key={rule}>{rule}</li>
@@ -439,9 +503,21 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
 
           <Section title="Rules">
             <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
-              <li>Days run midnight to midnight, Central time. Log today&apos;s sets, or yesterday&apos;s until the end of today.</li>
-              <li>A day counts once its sets reach your daily goal.</li>
-              <li>No photo or video needed: this one is for your own accountability.</li>
+              <li>
+                Days run midnight to midnight, Central time. Log today&apos;s {logWords(challenge).item}s, or yesterday&apos;s until the end of today.
+              </li>
+              <li>A day counts once its {logWords(challenge).item}s reach your daily goal.</li>
+              {logWords(challenge).photo ? (
+                <li>A photo is optional: add one if you like, it&apos;s never required.</li>
+              ) : (
+                <li>No photo or video needed: this one is for your own accountability.</li>
+              )}
+              {countsTowardRunningGoals(challenge) && (
+                <li>
+                  Log once: every run counts here and toward each running mileage challenge you&apos;ve joined (weekly and monthly). Runs you log on
+                  those count here too.
+                </li>
+              )}
               <li>Badges at Day 7, 30, 50 and 100. This is a personal challenge: no points and no ranking.</li>
               <li>You can do more than one 100-day challenge at the same time.</li>
               <li>
@@ -490,7 +566,7 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
               <span className="btn btn-secondary pointer-events-none flex-1 text-emerald-400">Completed 🏆</span>
             ) : (
               <button onClick={() => setShowLog(true)} disabled={!challenge.open || challenge.paused} className="btn btn-primary flex-1">
-                Log Reps
+                {logWords(challenge).button}
               </button>
             )}
           </div>

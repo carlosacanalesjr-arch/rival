@@ -20,6 +20,7 @@ import {
   isListed,
   isPast,
   matchesFilters,
+  collapseFormats,
   orderChallenges,
 } from "@/app/lib/challengeLayout";
 
@@ -86,7 +87,8 @@ export default function ChallengeBrowser({ initial }) {
 
   const groups = useMemo(() => {
     const pool = challenges.filter((c) => canOpenChallenge(c, isTrainer) && (filters.past ? isPast(c) : isListed(c)) && matchesFilters(c, filters));
-    const ordered = orderChallenges(pool, now);
+    // One entry per movement with formats (challengeFormats.js), except in the past list.
+    const ordered = filters.past || filters.joined === "yes" ? orderChallenges(pool, now) : collapseFormats(orderChallenges(pool, now));
     const names = [...CHALLENGE_CATEGORIES.map((c) => c.name), ...new Set(pool.map((c) => c.category))].filter((n, i, all) => all.indexOf(n) === i);
     return names
       .filter((name) => !filters.categories.length || filters.categories.includes(name))

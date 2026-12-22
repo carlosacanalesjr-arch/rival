@@ -16,6 +16,7 @@
 // A goal challenge with tiers is one challenge per tier (ids "<id>-<amount>"), and like the weekly
 // Run a member can be in only one tier (switching is allowed until it starts).
 
+import { MAX_EFFORT_SECONDS, customCompetitionProblem } from "@/app/lib/challengeRules";
 import { CHALLENGE_CATEGORIES } from "@/app/lib/challengeCategories";
 import { centralInputToMs, zonedDate } from "@/app/lib/challengeTimeZone";
 import { replaceRegistry, withControls } from "@/app/lib/challengeRegistry";
@@ -196,6 +197,17 @@ export function normalizeDef(raw) {
     }
   }
 
+  // Competitive vs Personal (app/lib/challengeRules.js): with points on, the proof has to be checkable.
+  const ruleProblem = customCompetitionProblem({
+    pointsEnabled: def.points && type !== "training",
+    proofType,
+    videoMaxSeconds: proofType === "video" ? Math.max(def.proof.maxSeconds || 0, type === "max_effort" ? def.timeLimitSeconds || 0 : 0) : null,
+  });
+  if (ruleProblem) errors.push(ruleProblem);
+  if (type === "max_effort" && def.points && def.timeLimitSeconds > MAX_EFFORT_SECONDS) {
+    errors.push(`Competitive max-effort sets are ${MAX_EFFORT_SECONDS} seconds or less. Shorten it, or turn points off to make it personal.`);
+  }
+
   // Points. Training challenges are badge only.
   const hasBoard = type !== "training";
   def.placements = hasBoard && def.points && r.placements !== false;
@@ -294,6 +306,8 @@ export function formatChallengeScore(challenge, score) {
   if (challenge?.scoreFormat === "time") return formatDuration(score);
   if (challenge?.scoreFormat === "time-tenths") return formatTenths(score);
   if (challenge?.scoreFormat === "meters") return `${Number(score).toLocaleString("en-US")} m`;
+  // Olympic Weightlifting (testCatalog.js): the Sinclair score, 2 decimals.
+  if (challenge?.scoreFormat === "lift") return `${Number(score).toFixed(2)} Sinclair`;
   if (challenge?.custom && challenge.unit && unitInfo(challenge.unit)) return formatUnitAmount(challenge.unit, score);
   return `${Number(score).toLocaleString()} ${challenge?.unit || ""}`.trim();
 }

@@ -23,6 +23,7 @@
 
 import { COMPETITIVE_KIND } from "@/app/lib/strengthChallenges";
 import { zonedDate } from "@/app/lib/challengeTimeZone";
+import { formatGroupFor, secondsLabel, secondsShort } from "@/app/lib/challengeFormats";
 
 export const WALL_BALL_TESTS = [
   { key: "30s", seconds: 30, videoMaxSeconds: 50, maxReps: 40, title: "Wall Balls – 30 Seconds" },
@@ -120,6 +121,15 @@ function testFor(test, y, m) {
     category: "HYROX",
     kind: COMPETITIVE_KIND,
     wallBallTest: { test: test.key, seconds: test.seconds },
+    formatGroup: formatGroupFor({
+      base: "hyrox-wallballs",
+      name: "Wall Balls",
+      month,
+      formatKey: test.key,
+      label: secondsLabel(test.seconds),
+      short: secondsShort(test.seconds),
+      order: test.seconds,
+    }),
     type: "competitive",
     period: "monthly",
     startDay,

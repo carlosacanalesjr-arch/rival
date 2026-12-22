@@ -1,0 +1,662 @@
+// The built-in test catalog: every DEKA, HYROX, General (Strength / Running) and Olympic
+// Weightlifting test added with the format picker. No "use client": the server and the app share it.
+// (The older families keep their own files and ids: dekaTests.js, hyroxTests.js, hyroxWallBalls.js
+// and the max-rep tests in strengthChallenges.js.)
+//
+// One MOVEMENT is one challenge for members, with a FORMAT per way of doing it ("Air Bike" →
+// 25 cal for time | max cal in 60 s). Each format is its own monthly challenge underneath, with its
+// own leaderboard, points and attempts (app/lib/challengeFormats.js). Ids:
+//   t-<movement>-<format>-YYYY-MM          e.g. t-deka-airbike-25cal-2027-01
+//   t-owl-cx-<complex key>-<format>-YYYY-MM   Olympic Weightlifting complexes the admin defines
+//
+// Competitive or Personal is never set by hand: it comes from the proof and the effort's length,
+// by the one rule in app/lib/challengeRules.js.
+//   proof: "video"    max reps in a fixed time, filmed (competitive when the time is ≤ 60 s)
+//          "monitor"  a machine with a monitor: a photo of the final screen + a 15–30 s finish clip
+//          "app"      a GPS app screenshot or a treadmill photo (the running time trials)
+//          "lift"     a lift on video: plates first, the lift(s), then the code (≤ 60 s)
+//          "none"     personal: a typed result, a photo optional
+//
+// Format kinds:
+//   reps      { seconds, maxReps }            most reps in `seconds`
+//   cal       { seconds, max }                most calories in `seconds` (monitor)
+//   meters    { seconds, max }                most meters in `seconds` (monitor)
+//   for-cal   { cal }                         `cal` calories for time (monitor)
+//   for-m     { meters }                      `meters` for time (monitor, app run, or a personal carry/sled)
+//   hold      {}                              longest hold (personal), badges at `milestones`
+//   unbroken  { maxReps }                     most reps unbroken (personal)
+//   rm        { reps }                        heaviest `reps`-rep max (lift)
+//
+// Movement standards and equipment (weights / heights) are written by the admin in Admin >
+// Challenges > Templates or right on the challenge page, saved in challenge_templates
+// "challenge_tests" (migration 20270109000000_challenge_tests.sql). So are the admin's formats
+// switched off, and the Olympic Weightlifting complexes.
+import { COMPETITIVE_KIND, TRAINING_KIND } from "@/app/lib/strengthChallenges";
+import { zonedDate } from "@/app/lib/challengeTimeZone";
+import { competitionMode, LIFT_VIDEO_SECONDS, MONITOR_CLIP, PERSONAL_RULES, videoLimitFor } from "@/app/lib/challengeRules";
+import { applyFormatsOff, formatGroupFor, metersLabel, monthName, secondsLabel, secondsShort } from "@/app/lib/challengeFormats";
+
+// The first month the catalog's tests run (YYYY-MM).
+export const CATALOG_FIRST_MONTH = "2027-01";
+export const CATALOG_SETTINGS_KEY = "challenge_tests";
+export const STANDARD_MAX = 2000;
+const EQUIPMENT_MAX = 40;
+
+// Personal hold badges (seconds): 1, 2, 3 and 5 minutes.
+export const HOLD_MILESTONES = [60, 120, 180, 300];
+export const LIFT_SAFETY_NOTE = "Lift with a spotter or safety arms on squats, and bail safely.";
+
+// Equipment the admin fills in (men / women), shown on the test and in the submit form.
+const EQ = {
+  ball: { label: "Ball weight", item: "ball", measure: "weight", inVideo: "the ball's weight label" },
+  kettlebell: { label: "Kettlebell weight", item: "kettlebell", measure: "weight", inVideo: "the kettlebell's weight" },
+  sandbag: { label: "Sandbag weight", item: "sandbag", measure: "weight", inVideo: "the sandbag's weight label" },
+  farmers: { label: "Farmer's weight (each hand)", item: "handles", measure: "weight", inVideo: null },
+  sled: { label: "Sled load", item: "sled", measure: "weight", inVideo: null },
+  wallBall: { label: "Wall ball / target", item: "ball", measure: "weight", inVideo: null },
+};
+
+// ---------------------------------------------------------------------------------------------
+// THE CATALOG. Formats are listed easiest / shortest first: that's the order of the picker.
+// ---------------------------------------------------------------------------------------------
+const reps = (seconds, maxReps) => ({ key: seconds === 60 ? "1min" : `${seconds}s`, kind: "reps", seconds, maxReps });
+
+export const CATALOG = [
+  // DEKA: machines (competitive, monitor).
+  {
+    key: "deka-airbike",
+    category: "DEKA",
+    name: "DEKA Air Bike",
+    machine: "air bike",
+    proof: "monitor",
+    formats: [
+      { key: "60s", kind: "cal", seconds: 60, max: 80 },
+      { key: "25cal", kind: "for-cal", cal: 25 },
+    ],
+  },
+  {
+    key: "deka-row",
+    category: "DEKA",
+    name: "DEKA RowErg",
+    machine: "RowErg",
+    proof: "monitor",
+    formats: [
+      { key: "30s", kind: "meters", seconds: 30, max: 300 },
+      { key: "1min", kind: "meters", seconds: 60, max: 600 },
+      { key: "500m", kind: "for-m", meters: 500 },
+    ],
+  },
+  {
+    key: "deka-ski",
+    category: "DEKA",
+    name: "DEKA SkiErg",
+    machine: "SkiErg",
+    proof: "monitor",
+    formats: [
+      { key: "30s", kind: "meters", seconds: 30, max: 300 },
+      { key: "1min", kind: "meters", seconds: 60, max: 600 },
+      { key: "500m", kind: "for-m", meters: 500 },
+    ],
+  },
+  // DEKA: personal.
+  {
+    key: "deka-farmers",
+    category: "DEKA",
+    name: "DEKA Farmer's Carry",
+    noun: "farmer's carry",
+    proof: "none",
+    equipment: EQ.farmers,
+    formats: [{ key: "100m", kind: "for-m", meters: 100 }],
+  },
+  {
+    key: "deka-sled",
+    category: "DEKA",
+    name: "DEKA Sled Push/Pull",
+    noun: "sled",
+    proof: "none",
+    equipment: EQ.sled,
+    formats: [
+      { key: "push-100m", kind: "for-m", meters: 100, label: "Push 100m", short: "Push" },
+      { key: "pull-100m", kind: "for-m", meters: 100, label: "Pull 100m", short: "Pull" },
+    ],
+  },
+
+  // HYROX: video (competitive).
+  { key: "hyrox-bbj", category: "HYROX", name: "Burpee Broad Jumps", noun: "burpee broad jumps", proof: "video", formats: [reps(60, 40)] },
+  {
+    key: "hyrox-sandbag-lunges",
+    category: "HYROX",
+    name: "Sandbag Lunges",
+    noun: "sandbag lunges",
+    proof: "video",
+    equipment: EQ.sandbag,
+    formats: [reps(60, 70)],
+  },
+  // HYROX: personal.
+  {
+    key: "hyrox-wb-unbroken",
+    category: "HYROX",
+    name: "Max Wall Balls Unbroken",
+    noun: "wall balls",
+    proof: "none",
+    equipment: EQ.wallBall,
+    formats: [{ key: "max", kind: "unbroken", maxReps: 1000, label: "Unbroken set", short: "Max" }],
+  },
+  {
+    key: "hyrox-sled",
+    category: "HYROX",
+    name: "HYROX Sled Push/Pull",
+    noun: "sled",
+    proof: "none",
+    equipment: EQ.sled,
+    formats: [
+      { key: "push-50m", kind: "for-m", meters: 50, label: "Push 50m", short: "Push" },
+      { key: "pull-50m", kind: "for-m", meters: 50, label: "Pull 50m", short: "Pull" },
+    ],
+  },
+  { key: "hyrox-farmers", category: "HYROX", name: "HYROX Farmer's Carry", noun: "farmer's carry", proof: "none", equipment: EQ.farmers, formats: [{ key: "200m", kind: "for-m", meters: 200 }] },
+  { key: "hyrox-bbj-80m", category: "HYROX", name: "Burpee Broad Jumps 80m", noun: "burpee broad jumps", proof: "none", formats: [{ key: "80m", kind: "for-m", meters: 80 }] },
+
+  // General: Strength.
+  { key: "kb-swings", category: "Strength", name: "Kettlebell Swings", noun: "kettlebell swings", proof: "video", equipment: EQ.kettlebell, formats: [reps(60, 120)] },
+  { key: "farmers-hold", category: "Strength", name: "Farmer's Hold", noun: "farmer's hold", proof: "none", equipment: EQ.farmers, formats: [{ key: "hold", kind: "hold" }] },
+  { key: "dead-hang", category: "Strength", name: "Dead Hang", noun: "dead hang", proof: "none", formats: [{ key: "hold", kind: "hold" }] },
+  { key: "plank", category: "Strength", name: "Plank Hold", noun: "plank", proof: "none", formats: [{ key: "hold", kind: "hold" }] },
+  { key: "wall-sit", category: "Strength", name: "Wall Sit", noun: "wall sit", proof: "none", formats: [{ key: "hold", kind: "hold" }] },
+  { key: "sandbag-carry", category: "Strength", name: "Sandbag Carry", noun: "sandbag carry", proof: "none", equipment: EQ.sandbag, formats: [{ key: "100m", kind: "for-m", meters: 100 }] },
+
+  // General: Running (competitive: a GPS app screenshot or a treadmill photo).
+  {
+    key: "run-tt",
+    category: "Running",
+    name: "Fastest Run",
+    proof: "app",
+    formats: [
+      { key: "400m", kind: "for-m", meters: 400, label: "Fastest 400m", short: "400m" },
+      { key: "mile", kind: "for-m", meters: 1609, label: "Fastest mile", short: "Mile", distanceName: "1 mile" },
+      { key: "5k", kind: "for-m", meters: 5000, label: "Fastest 5K", short: "5K", distanceName: "5K" },
+    ],
+  },
+
+  // Olympic Weightlifting (competitive, lift videos, ranked by Sinclair). Behind its launch switch
+  // (challengeCategories.js). Complexes are added by the admin (owlComplexes below).
+  ...[
+    ["snatch", "Snatch", [1, 3]],
+    ["clean-jerk", "Clean & Jerk", [1, 3]],
+    ["clean", "Clean", [1]],
+    ["jerk", "Jerk", [1]],
+    ["back-squat", "Back Squat", [1, 3, 5, 10]],
+    ["front-squat", "Front Squat", [1, 3, 5, 10]],
+    ["push-press", "Push Press", [1, 3, 5]],
+    ["strict-press", "Strict Press", [1, 3, 5]],
+  ].map(([key, name, rms]) => ({
+    key: `owl-${key}`,
+    category: "Olympic Weightlifting",
+    name,
+    proof: "lift",
+    formats: rms.map((r) => ({ key: `${r}rm`, kind: "rm", reps: r })),
+  })),
+];
+
+// ---------------------------------------------------------------------------------------------
+// SINCLAIR (Olympic Weightlifting): the lift scaled to bodyweight, so lifters of any size compare.
+// Coefficients for the 2021–2024 cycle (IWF); update them here when the IWF publishes new ones.
+//   score = lift × 10^(A × log10(bodyweight / b)²)   when bodyweight < b, else the lift itself.
+// ---------------------------------------------------------------------------------------------
+export const SINCLAIR = {
+  men: { A: 0.722762521, b: 193.609 },
+  women: { A: 0.787004341, b: 153.757 },
+};
+
+export function sinclairCoefficient(bodyweightKg, sex) {
+  const c = SINCLAIR[sex === "women" ? "women" : "men"];
+  const bw = Number(bodyweightKg);
+  if (!Number.isFinite(bw) || bw <= 0) return null;
+  if (bw >= c.b) return 1;
+  return Math.pow(10, c.A * Math.pow(Math.log10(bw / c.b), 2));
+}
+
+export const sinclairScore = (liftKg, bodyweightKg, sex) => {
+  const coef = sinclairCoefficient(bodyweightKg, sex);
+  return coef == null ? null : Math.round(liftKg * coef * 100) / 100;
+};
+
+export const LB_PER_KG = 2.20462262;
+export const toKg = (value, unit) => (unit === "lb" ? Number(value) / LB_PER_KG : Number(value));
+export const roundKg = (kg) => Math.round(kg * 10) / 10;
+export const LIFT_LIMITS = { minKg: 1, maxKg: 500, minBodyweightKg: 30, maxBodyweightKg: 250 };
+
+// ---------------------------------------------------------------------------------------------
+// Admin settings (challenge_templates "challenge_tests").
+// ---------------------------------------------------------------------------------------------
+const cleanText = (v, max) => (typeof v === "string" ? v.replace(/\r\n/g, "\n").trim().slice(0, max) : "");
+const slug = (s) =>
+  String(s || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40);
+
+export const MAX_COMPLEXES = 20;
+export const COMPLEX_RMS = [1, 3];
+
+// A complex: { key, name, movements: ["Clean", "Front Squat", "Jerk"], rms: [1] }.
+function cleanComplex(raw) {
+  const name = cleanText(raw?.name, 60);
+  const movements = (Array.isArray(raw?.movements) ? raw.movements : String(raw?.movements || "").split(/\s*\+\s*|\n/))
+    .map((m) => cleanText(m, 40))
+    .filter(Boolean)
+    .slice(0, 6);
+  const key = slug(raw?.key || name);
+  if (!name || !key || movements.length < 2) return null;
+  const rms = [...new Set((Array.isArray(raw?.rms) ? raw.rms : [1]).map(Number).filter((r) => COMPLEX_RMS.includes(r)))].sort((a, b) => a - b);
+  return { key, name, movements, rms: rms.length ? rms : [1] };
+}
+
+export function cleanCatalogSettings(raw) {
+  const movements = {};
+  for (const m of CATALOG) {
+    const r = raw?.movements?.[m.key] || {};
+    const entry = { movementStandard: cleanText(r.movementStandard, STANDARD_MAX) };
+    if (m.equipment) {
+      entry.equipmentMen = cleanText(r.equipmentMen, EQUIPMENT_MAX);
+      entry.equipmentWomen = cleanText(r.equipmentWomen, EQUIPMENT_MAX);
+    }
+    movements[m.key] = entry;
+  }
+  const complexes = [];
+  for (const c of Array.isArray(raw?.complexes) ? raw.complexes : []) {
+    const clean = cleanComplex(c);
+    if (clean && !complexes.some((x) => x.key === clean.key)) complexes.push(clean);
+    if (complexes.length >= MAX_COMPLEXES) break;
+  }
+  // Complexes' movement standards (by the complex's movement key).
+  for (const c of complexes) {
+    const k = complexMovementKey(c.key);
+    movements[k] = { movementStandard: cleanText(raw?.movements?.[k]?.movementStandard, STANDARD_MAX) };
+  }
+  const formatsOff = {};
+  for (const [base, keys] of Object.entries(raw?.formatsOff && typeof raw.formatsOff === "object" ? raw.formatsOff : {})) {
+    if (!/^[a-z0-9-]{1,80}$/.test(base) || !Array.isArray(keys)) continue;
+    const clean = [...new Set(keys.filter((k) => typeof k === "string" && /^[a-z0-9-]{1,40}$/.test(k)))].slice(0, 20);
+    if (clean.length) formatsOff[base] = clean;
+  }
+  return { movements, complexes, formatsOff };
+}
+
+// `current` changed by one admin edit:
+//   group = a movement key  patch { movementStandard?, equipmentMen?, equipmentWomen? }
+//   group = "formats"       patch { base, format, on }   switch one format on or off
+//   group = "complexes"     patch { complexes: [...] }   the whole list
+export function mergeCatalogSettings(current, group, patch) {
+  const base = cleanCatalogSettings(current);
+  if (group === "formats") {
+    if (typeof patch?.base !== "string" || typeof patch?.format !== "string") return base;
+    const off = new Set(base.formatsOff[patch.base] || []);
+    if (patch.on) off.delete(patch.format);
+    else off.add(patch.format);
+    return cleanCatalogSettings({ ...base, formatsOff: { ...base.formatsOff, [patch.base]: [...off] } });
+  }
+  if (group === "complexes") {
+    return cleanCatalogSettings({ ...base, complexes: Array.isArray(patch?.complexes) ? patch.complexes : base.complexes });
+  }
+  if (!base.movements[group]) return base;
+  const fields = Object.fromEntries(
+    ["movementStandard", "equipmentMen", "equipmentWomen"].filter((k) => typeof patch?.[k] === "string").map((k) => [k, patch[k]])
+  );
+  return cleanCatalogSettings({ ...base, movements: { ...base.movements, [group]: { ...base.movements[group], ...fields } } });
+}
+
+const settings = cleanCatalogSettings({});
+
+// Applied wherever definitions load (ChallengesContext.js, server customChallengeStore.js).
+export function applyCatalogOverrides(raw) {
+  Object.assign(settings, cleanCatalogSettings(raw));
+  applyFormatsOff(settings.formatsOff);
+}
+
+export const catalogSettings = () => settings;
+
+// ---------------------------------------------------------------------------------------------
+// Olympic Weightlifting complexes (the admin's).
+// ---------------------------------------------------------------------------------------------
+const complexMovementKey = (key) => `owl-cx-${key}`;
+
+function complexMovement(c) {
+  return {
+    key: complexMovementKey(c.key),
+    category: "Olympic Weightlifting",
+    name: c.name,
+    complex: c.movements,
+    proof: "lift",
+    formats: c.rms.map((r) => ({ key: `${r}rm`, kind: "rm", reps: r })),
+  };
+}
+
+export const allMovements = () => [...CATALOG, ...settings.complexes.map(complexMovement)];
+
+// ---------------------------------------------------------------------------------------------
+// Challenges.
+// ---------------------------------------------------------------------------------------------
+const pad2 = (n) => String(n).padStart(2, "0");
+function displayDay(day) {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+// The effort's length in seconds, when it has a fixed one (for the rule).
+const effortSeconds = (f) => (f.kind === "reps" || f.kind === "cal" || f.kind === "meters" ? f.seconds : null);
+
+export const modeOf = (movement, format) => competitionMode({ proof: movement.proof, effortSeconds: effortSeconds(format) });
+
+function formatLabel(movement, f) {
+  if (f.label) return f.label;
+  switch (f.kind) {
+    case "reps":
+      return secondsLabel(f.seconds);
+    case "cal":
+      return `Max cal in ${f.seconds === 60 ? "60 seconds" : secondsLabel(f.seconds)}`;
+    case "meters":
+      return `Max meters in ${secondsLabel(f.seconds)}`;
+    case "for-cal":
+      return `${f.cal} cal for time`;
+    case "for-m":
+      return movement.proof === "none" ? metersLabel(f.meters) : `${metersLabel(f.meters)} for time`;
+    case "rm":
+      return `${f.reps}RM`;
+    case "hold":
+      return "Longest hold";
+    default:
+      return f.key;
+  }
+}
+
+function formatShort(f) {
+  if (f.short) return f.short;
+  if (f.kind === "reps" || f.kind === "cal" || f.kind === "meters") return secondsShort(f.seconds);
+  if (f.kind === "for-cal") return `${f.cal} cal`;
+  if (f.kind === "for-m") return metersLabel(f.meters);
+  if (f.kind === "rm") return `${f.reps}RM`;
+  return formatLabel({}, f);
+}
+
+// Easiest / shortest first: timed maxes by time, then distances and calories, then rep maxes.
+function formatOrder(f, i) {
+  if (f.kind === "reps" || f.kind === "cal" || f.kind === "meters") return f.seconds;
+  if (f.kind === "for-cal") return 1000 + f.cal * 10;
+  if (f.kind === "for-m") return 1000 + f.meters + i;
+  if (f.kind === "rm") return f.reps;
+  return i;
+}
+
+function equipmentFor(movement) {
+  if (!movement.equipment) return null;
+  const s = settings.movements[movement.key] || {};
+  return { ...movement.equipment, men: s.equipmentMen || "", women: s.equipmentWomen || "" };
+}
+
+function base(movement, f, i, month) {
+  const [y, m] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const startDay = `${month}-01`;
+  const endDay = `${month}-${pad2(last)}`;
+  const label = formatLabel(movement, f);
+  return {
+    id: `t-${movement.key}-${f.key}-${month}`,
+    title: `${movement.name} – ${label} · ${monthName(month)}`,
+    category: movement.category,
+    catalogTest: { movement: movement.key, format: f.key, kind: f.kind, proof: movement.proof },
+    formatGroup: formatGroupFor({ base: `t-${movement.key}`, name: movement.name, month, formatKey: f.key, label, short: formatShort(f), order: formatOrder(f, i) }),
+    period: "monthly",
+    startDay,
+    endDay,
+    startDate: displayDay(startDay),
+    endDate: displayDay(endDay),
+    startLabel: displayDay(startDay).replace(/, \d{4}$/, ""),
+    duration: "1 Month",
+    participants: 0,
+    progress: 0,
+    leaderboard: [],
+    settingsKey: CATALOG_SETTINGS_KEY,
+    settingsGroup: movement.key,
+    movementStandard: settings.movements[movement.key]?.movementStandard || "",
+    equipment: equipmentFor(movement),
+    // Sorting (challengeLayout.js difficultyOf): seconds for timed maxes, meters for distances.
+    seconds: f.seconds ?? null,
+    distanceMeters: f.meters ?? null,
+  };
+}
+
+function competitive(movement, f, i, month) {
+  const b = base(movement, f, i, month);
+  const label = b.formatGroup.label;
+  const common = {
+    ...b,
+    kind: COMPETITIVE_KIND,
+    type: "competitive",
+    prize: "Leaderboard feature",
+    accent: "from-rival-red to-rival-red-dim",
+    badgeTitle: `${movement.name} ${label} — Completed`,
+  };
+  const span = f.seconds ? secondsLabel(f.seconds) : null;
+
+  if (movement.proof === "monitor") {
+    const forTime = f.kind === "for-cal" || f.kind === "for-m";
+    const unitWord = f.kind === "cal" || f.kind === "for-cal" ? "calories" : "meters";
+    const target = f.kind === "for-cal" ? `${f.cal} cal` : f.kind === "for-m" ? metersLabel(f.meters) : null;
+    const goal = forTime ? `Fastest ${target} on the ${movement.machine}` : `Most ${unitWord} in ${span} on the ${movement.machine}`;
+    return {
+      ...common,
+      summary: forTime ? `${target} on the ${movement.machine} for time. Fastest time wins.` : `As many ${unitWord} as you can in ${span} on the ${movement.machine}.`,
+      description: `${forTime ? `Set the ${movement.machine} monitor to ${target}` : `Set the ${movement.machine} monitor to ${span}`}, go all out, and submit your ${forTime ? "time (m:ss.t)" : unitWord} with a photo of the final screen and a ${MONITOR_CLIP.min}–${MONITOR_CLIP.max} second finish clip.`,
+      goal,
+      monitorTest: true,
+      monitorUnit: forTime ? "time" : unitWord,
+      machineName: movement.machine,
+      unit: forTime ? "time" : unitWord,
+      scoreFormat: forTime ? "time-tenths" : unitWord === "meters" ? "meters" : null,
+      lowerIsBetter: forTime,
+      minScore: forTime ? (f.cal ? f.cal * 1.5 : Math.round(f.meters / 10)) : 1,
+      maxScore: forTime ? (f.cal ? f.cal * 30 : Math.round((f.meters / 500) * 600)) : f.max,
+      videoMinSeconds: MONITOR_CLIP.min,
+      videoMaxSeconds: MONITOR_CLIP.max,
+      photoRequired: true,
+      standard: [
+        forTime
+          ? `The monitor is set to ${target} before you start; your time is the one it shows at the finish.`
+          : `The monitor is set to ${span} before you start; your result is the ${unitWord} it shows when time runs out.`,
+        "The photo shows the final monitor screen, readable.",
+        `The video is ${MONITOR_CLIP.min}–${MONITOR_CLIP.max} seconds, one take, showing the end of the effort with you and the monitor both in view.`,
+        "Your one-time code is visible in the photo and visible or said out loud in the video.",
+      ],
+      badgeDetail: `${movement.category} · ${goal} · ${b.startDate} – ${b.endDate}`,
+    };
+  }
+
+  if (movement.proof === "app") {
+    const dist = f.distanceName || metersLabel(f.meters);
+    const goal = `Fastest ${dist}`;
+    return {
+      ...common,
+      // A photo result (no video): a GPS app screenshot or a treadmill photo.
+      kind: undefined,
+      photoTimeTrial: true,
+      summary: `Run your fastest ${dist} this month. Fastest time wins.`,
+      description: `Run ${dist} as fast as you can, outside or on a treadmill, and submit your time with a screenshot of your GPS app or a photo of the treadmill screen.`,
+      goal,
+      unit: "time",
+      scoreFormat: "time",
+      lowerIsBetter: true,
+      minScore: Math.round(f.meters / 10),
+      maxScore: Math.round((f.meters / 1000) * 900),
+      howTo: [
+        `Run ${dist}: outside with a GPS app (Strava, Garmin, Apple Fitness…) or on a treadmill.`,
+        "Tap Submit Results. For a treadmill photo, get your one-time code first (valid 30 minutes) and have it in the photo with the screen.",
+        "For a GPS app, screenshot the activity: the distance, time and date have to show. Its date has to be inside the challenge.",
+        "Enter your time (m:ss) and attach the screenshot or photo.",
+      ],
+      proofRules: [
+        "A GPS app screenshot shows the distance, the time and the activity's date, which is inside the challenge dates.",
+        "A treadmill photo shows the final screen (distance and time) and your one-time code in the same photo.",
+        "The distance has to be at least the challenge distance. Your time is for that distance (use the split, or the time at the finish).",
+        "Screenshots and photos used before (by anyone, in any challenge) are flagged for review.",
+      ],
+      badgeDetail: `Running · ${goal} · ${b.startDate} – ${b.endDate}`,
+    };
+  }
+
+  if (movement.proof === "lift") {
+    const rm = f.reps === 1 ? "1-rep max" : `${f.reps}-rep max`;
+    const what = movement.complex ? `${movement.name} (${movement.complex.join(" + ")})` : movement.name;
+    const goal = `Heaviest ${movement.name} ${f.reps}RM, Sinclair-adjusted`;
+    return {
+      ...common,
+      liftTest: { reps: f.reps, complex: movement.complex || null },
+      summary: `Your heaviest ${what} ${rm} this month, scored by Sinclair (adjusted for bodyweight).`,
+      description: `Work up to your heaviest ${what} ${rm}. Film the plates loaded on the bar first, then the full lift${f.reps > 1 ? "s" : ""}, then your one-time code, in one video of at most ${LIFT_VIDEO_SECONDS} seconds. Enter the weight and your bodyweight.`,
+      goal,
+      unit: "Sinclair",
+      scoreFormat: "lift",
+      lowerIsBetter: false,
+      minScore: 1,
+      maxScore: 800,
+      videoMaxSeconds: LIFT_VIDEO_SECONDS,
+      safetyNote: LIFT_SAFETY_NOTE,
+      standard: [
+        "Start the video on the bar so every plate loaded (and the collars) can be read.",
+        f.reps > 1 ? `Film all ${f.reps} reps${movement.complex ? " of the complex" : ""}, start to finish, with your whole body and the bar in frame.` : `Film the full lift${movement.complex ? " (every movement of the complex)" : ""}, start to finish, with your whole body and the bar in frame.`,
+        "End by showing or saying your one-time code.",
+        `At most ${LIFT_VIDEO_SECONDS} seconds in all.`,
+      ],
+      howTo: [
+        "Read the movement standard below before you record.",
+        "Tap Submit Results to get your one-time code (valid 30 minutes).",
+        "Start filming on the bar so the plates loaded are readable, then film the full lift" + (f.reps > 1 ? `s (all ${f.reps} reps)` : "") + ", then show or say your code.",
+        `Keep it to ${LIFT_VIDEO_SECONDS} seconds. Enter the weight (kg or lb) and your bodyweight, and attach the video.`,
+      ],
+      badgeDetail: `Olympic Weightlifting · ${movement.name} ${f.reps}RM · ${b.startDate} – ${b.endDate}`,
+    };
+  }
+
+  // Max reps in a fixed time, on video.
+  const goal = `Most ${movement.noun} in ${span}`;
+  return {
+    ...common,
+    summary: `As many ${movement.noun} as you can in ${span}, on video.`,
+    description: `Set a ${span} timer and do as many ${movement.noun} as you can. Film ${movement.equipment?.inVideo ? `${movement.equipment.inVideo} first, then ` : ""}the full set and your one-time code, and submit your rep count.`,
+    goal,
+    unit: "reps",
+    lowerIsBetter: false,
+    minScore: 1,
+    maxScore: f.maxReps,
+    videoMaxSeconds: videoLimitFor(f.seconds),
+    ...(movement.equipment?.inVideo ? { weightLabelInVideo: true } : {}),
+    catalogMaxReps: true,
+    badgeDetail: `${movement.category} · ${goal} · ${b.startDate} – ${b.endDate}`,
+  };
+}
+
+function personal(movement, f, i, month) {
+  const b = base(movement, f, i, month);
+  const label = b.formatGroup.label;
+  const hold = f.kind === "hold";
+  const timed = hold || f.kind === "for-m";
+  const goal = hold
+    ? `Your longest ${movement.noun}`
+    : f.kind === "unbroken"
+      ? `Most ${movement.noun} unbroken`
+      : `Fastest ${movement.name} ${label}`;
+  return {
+    ...b,
+    kind: TRAINING_KIND,
+    type: "training",
+    personalTest: true,
+    summary: hold
+      ? `Hold it as long as you can. Badges at ${HOLD_MILESTONES.map((s) => `${s / 60} min`).join(", ")}.`
+      : f.kind === "unbroken"
+        ? `As many ${movement.noun} as you can without stopping.`
+        : `Your fastest ${label} ${movement.noun}.`,
+    description: hold
+      ? `Time your longest ${movement.noun} and log it. Your best counts, and you earn a badge at 1, 2, 3 and 5 minutes.`
+      : f.kind === "unbroken"
+        ? `Do as many ${movement.noun} as you can in one unbroken set and log the count.`
+        : `Time your ${label} ${movement.noun} and log it. Your best (fastest) counts.`,
+    goal,
+    log: timed ? "time" : "reps",
+    logUnit: timed ? undefined : "reps",
+    logPromptText: hold ? "Your hold time" : f.kind === "unbroken" ? "Reps in one unbroken set" : "Your time",
+    timePlaceholder: hold ? "m:ss, e.g. 1:45" : "m:ss, e.g. 0:48",
+    unit: timed ? "time" : "reps",
+    target: { kind: "best", better: f.kind === "for-m" ? "lower" : "higher", milestones: hold ? HOLD_MILESTONES : [] },
+    maxLogValue: hold ? 3600 : f.kind === "unbroken" ? f.maxReps : 1800,
+    photoOptional: true,
+    personalReason: "It can run longer than a 60-second video, so it's personal (the competitive rule is in Admin > Challenges).",
+    prize: "Completion badge",
+    accent: "from-slate-600 to-slate-800",
+    badgeTitle: `${movement.name} — ${hold ? "Logged" : "Completed"}`,
+    badgeDetail: `${movement.category} · ${goal} · ${b.startDate} – ${b.endDate}`,
+    rules: PERSONAL_RULES,
+    howTo: [
+      hold ? "Warm up, then start a timer and hold as long as you can with good form." : "Warm up, then do it once, timed.",
+      `Tap Log Progress and type your ${timed ? "time (m:ss)" : "count"}. A photo is optional.`,
+      hold ? "Your longest hold counts. Badges at 1, 2, 3 and 5 minutes." : "Your best counts. Log again any time this month to beat it.",
+    ],
+  };
+}
+
+function challengeFor(movement, f, i, month) {
+  return modeOf(movement, f) === "competitive" ? competitive(movement, f, i, month) : personal(movement, f, i, month);
+}
+
+const ID = /^t-([a-z0-9-]+)-(\d{4})-(\d{2})$/;
+
+// The catalog challenge for an id (any month), or null.
+export function getCatalogChallenge(id) {
+  const match = typeof id === "string" && id.match(ID);
+  if (!match) return null;
+  const [, rest, y, m] = match;
+  const month = `${y}-${m}`;
+  if (Number(m) < 1 || Number(m) > 12 || month < CATALOG_FIRST_MONTH) return null;
+  for (const movement of allMovements()) {
+    if (!rest.startsWith(`${movement.key}-`)) continue;
+    const i = movement.formats.findIndex((f) => `${movement.key}-${f.key}` === rest);
+    if (i >= 0) return challengeFor(movement, movement.formats[i], i, month);
+  }
+  return null;
+}
+
+export const isCatalogId = (id) => typeof id === "string" && id.startsWith("t-") && Boolean(getCatalogChallenge(id));
+export const isCatalogTest = (c) => Boolean(c?.catalogTest);
+export const isLiftTest = (c) => Boolean(c?.liftTest);
+export const isMonitorTest = (c) => Boolean(c?.monitorTest);
+
+// This month's and next month's (Central), none before the first month. Formats the admin switched
+// off aren't listed (ChallengesContext filters them with the rest).
+export function currentCatalogChallenges(now = Date.now()) {
+  const { y, m } = zonedDate(now);
+  const months = [`${y}-${pad2(m)}`, m === 12 ? `${y + 1}-01` : `${y}-${pad2(m + 1)}`].filter((mo) => mo >= CATALOG_FIRST_MONTH);
+  return months.flatMap((month) => allMovements().flatMap((mv) => mv.formats.map((f, i) => challengeFor(mv, f, i, month))));
+}
+
+// A valid result for a catalog test: whole reps / meters / calories, tenths of a second for
+// monitor times, whole seconds for run times; Sinclair to 2 decimals for lifts.
+export function isValidCatalogScore(challenge, score) {
+  if (!Number.isFinite(score) || score < challenge.minScore || score > challenge.maxScore) return false;
+  if (challenge.scoreFormat === "time-tenths") return Math.abs(score * 10 - Math.round(score * 10)) < 1e-6;
+  if (challenge.scoreFormat === "lift") return true;
+  return Number.isInteger(score);
+}
+
+// Every movement and format, for Admin > Challenges > Templates (with its mode by the rule).
+export function catalogForAdmin() {
+  return allMovements().map((mv) => ({
+    key: mv.key,
+    base: `t-${mv.key}`,
+    name: mv.name,
+    category: mv.category,
+    proof: mv.proof,
+    equipment: mv.equipment ? mv.equipment.label : null,
+    complex: mv.complex || null,
+    formats: mv.formats.map((f, i) => ({ key: f.key, label: formatLabel(mv, f), mode: modeOf(mv, f), order: formatOrder(f, i) })),
+  }));
+}

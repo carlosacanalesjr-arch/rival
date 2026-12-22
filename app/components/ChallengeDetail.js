@@ -1,5 +1,6 @@
 "use client";
 
+import FormatPicker from "@/app/components/FormatPicker";
 import AdminPreviewBadge from "@/app/components/AdminPreviewBadge";
 import { memberHiddenReason } from "@/app/lib/challengeLayout";
 import { useEffect, useState } from "react";
@@ -376,6 +377,13 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
 
         {step === "form" && (
           <form onSubmit={runAnalysis} className="mt-4 space-y-4">
+            {challenge.photoTimeTrial && challenge.myResult?.score != null && (
+              <p className="flex items-start gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-meta text-amber-200" data-testid="attempt-warning">
+                <AlertIcon size={12} className="mt-px text-amber-400" />
+                Your best so far: {formatChallengeScore(challenge, challenge.myResult.score)}. Only your best counts: if this attempt is faster it replaces
+                that result; if not, your best stays.
+              </p>
+            )}
             <div>
               <label className="text-xs font-medium text-muted" htmlFor="result-value">
                 {runMode ? words.amountLabel : timeMode ? "Your time (h:mm:ss or mm:ss)" : `Your result (${challenge.unit})`}
@@ -1036,7 +1044,10 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
   const noProofChallenge = Boolean(challenge.custom && challenge.proofType === "none");
   const placesPaid = !challenge.custom || (challenge.pointsEnabled && challenge.placementsEnabled);
   // HYROX machine tests: competitive, plus a monitor photo, a one-time code and divisions.
-  const hyrox = isHyroxTest(challenge);
+  const hyrox = isHyroxTest(challenge) || Boolean(challenge.monitorTest);
+  // Best-of attempts: every competitive test, plus the photo time trials (fastest 400m / mile / 5K).
+  const bestMode = competitive || Boolean(challenge.photoTimeTrial);
+  const monitorWord = challenge.monitorUnit === "calories" ? "calories" : "meters";
 
   // Join opens the join screen (JoinWelcomeSheet); "I agree, let's go" there is what joins.
   const handleJoin = () => {
@@ -1089,11 +1100,15 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
     if (!result.ok) return result.error;
     setShowModal(false);
     // Competitive attempts (challengeAttempts.js): say whether it beat the best.
-    if (competitive && result.improved === false) {
-      return showToast(`Your best stays: ${scoreText(result.best)}. This attempt (${scoreText(result.attemptScore)}) didn't beat it, so its video was deleted.`, "neutral", 6000);
+    if (bestMode && result.improved === false) {
+      return showToast(
+        `Your best stays: ${scoreText(result.best)}. This attempt (${scoreText(result.attemptScore)}) didn't beat it${competitive ? ", so its video was deleted" : ""}.`,
+        "neutral",
+        6000
+      );
     }
-    if (competitive && result.improved && result.previousBest != null) {
-      return showToast(`New best: ${scoreText(value)} (was ${scoreText(result.previousBest)}). Your previous video was deleted.`, "neutral", 6000);
+    if (bestMode && result.improved && result.previousBest != null) {
+      return showToast(`New best: ${scoreText(value)} (was ${scoreText(result.previousBest)}).${competitive ? " Your previous video was deleted." : ""}`, "neutral", 6000);
     }
     showToast(
       result.finished
@@ -1167,6 +1182,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
             {challenge.postedDate && <span className="text-meta text-muted-2">Posted {challenge.postedDate}</span>}
           </div>
           <h2 className="mt-4 text-display text-foreground">{challenge.title}</h2>
+          <FormatPicker challenge={challenge} />
           <p className="mt-2 text-body text-muted">{challenge.summary}</p>
           {challenge.paused && (
             <p className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2 text-meta font-semibold text-amber-400">
@@ -1301,12 +1317,14 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                   ]
                 : custom
                   ? customHowTo(challenge)
+                : challenge.howTo
+                  ? challenge.howTo
                 : hyrox
                   ? [
                       `Set the monitor to ${challenge.lowerIsBetter ? "the distance" : "the time"} before you start, and set your phone up at the side so the monitor is readable.`,
                       "Tap Submit Results to get your one-time code (valid 30 minutes). Show it on screen or say it in the video.",
                       "Do the test. Film the end of the effort with you and the monitor both in view, and take a photo of the final screen.",
-                      `Enter your ${challenge.lowerIsBetter ? "time (m:ss.t)" : "meters"}, then attach the photo and the video.`,
+                      `Enter your ${challenge.lowerIsBetter ? "time (m:ss.t)" : monitorWord}, then attach the photo and the video.`,
                     ]
                 : challenge.weightLabelInVideo
                   ? [
@@ -1384,16 +1402,20 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                       challenge.period === "weekly" ? "A new week starts every Monday." : "A new month starts on the 1st."
                     }`
                   : hyrox
-                    ? `Ranked by ${challenge.lowerIsBetter ? "fastest time" : "most meters"}. ${ATTEMPTS_RULE} You can take any number of different tests.`
+                    ? `Ranked by ${challenge.lowerIsBetter ? "fastest time" : `most ${monitorWord}`}. ${ATTEMPTS_RULE} You can take any number of different tests.`
+                    : challenge.liftTest
+                      ? `Ranked by Sinclair score (your lift adjusted for bodyweight); the weight shows next to it. ${ATTEMPTS_RULE}`
+                    : challenge.photoTimeTrial
+                      ? `Ranked by fastest time. ${ATTEMPTS_RULE}`
                     : competitive
                       ? `Ranked by ${challenge.lowerIsBetter ? "fastest time" : challenge.unit}. ${ATTEMPTS_RULE}`
                       : `Ranked by ${challenge.unit}. A new submission replaces your previous one.`}
               </li>
               <li>
-                Every result needs {hyrox ? "a photo of the final monitor screen, a video and your one-time code" : competitive ? "a video" : "photo proof"}, and any member can flag one that looks wrong.
+                Every result needs {hyrox ? "a photo of the final monitor screen, a video and your one-time code" : competitive ? "a video" : challenge.photoTimeTrial ? "a GPS app screenshot or a treadmill photo" : "photo proof"}, and any member can flag one that looks wrong.
               </li>
               {competitive && <li>{retentionRule(videoRetentionDays)}</li>}
-              {competitive && <li>The top 3 results{topThreeScope(challenge)} are reviewed before placement points are paid.</li>}
+              {bestMode && <li>The top 3 results{topThreeScope(challenge)} are reviewed before placement points are paid.</li>}
               <li>Invalid results are removed and lose all points from this challenge, plus 1.</li>
               </>
               )}
@@ -1411,8 +1433,29 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
             </ul>
           </DetailSection>
 
+          {challenge.safetyNote && (
+            <DetailSection title="Safety">
+              <p className="rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-amber-200" data-testid="safety-note">
+                {challenge.safetyNote}
+              </p>
+            </DetailSection>
+          )}
+          {challenge.proofRules && (
+            <DetailSection title="Proof Rules">
+              <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
+                {challenge.proofRules.map((rule) => (
+                  <li key={rule}>{rule}</li>
+                ))}
+              </ul>
+            </DetailSection>
+          )}
           {hyrox ? (
             <>
+              {challenge.settingsGroup && (
+                <DetailSection title="Movement Standard">
+                  <MovementStandard challenge={challenge} />
+                </DetailSection>
+              )}
               <DetailSection title="Setup Tips">
                 <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
                   {SETUP_TIPS.map((tip) => (
@@ -1587,6 +1630,12 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                         <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-label text-amber-400">Under review</span>
                       )}
                     </span>
+                    {/* Olympic Weightlifting: the raw weight behind the Sinclair score. */}
+                    {entry.lift && (
+                      <span className="block truncate text-meta text-muted-2" data-testid="entry-lift">
+                        {entry.lift.liftKg} kg lifted · {entry.lift.bodyweightKg} kg bodyweight
+                      </span>
+                    )}
                     {entry.proof && "reviewStatus" in entry.proof ? (
                       <span className="mt-1 flex items-center gap-2">
                         {entry.proof.videoUrl ? (
@@ -1646,7 +1695,9 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                   <span className="flex shrink-0 flex-col items-end gap-1">
                     <span className="text-right text-body font-semibold text-foreground">
                       {custom || challenge.scoreFormat ? (
-                        scoreText(entry.score)
+                        <>
+                          {scoreText(entry.score)}
+                        </>
                       ) : (
                         <>
                           {entry.score.toLocaleString()}

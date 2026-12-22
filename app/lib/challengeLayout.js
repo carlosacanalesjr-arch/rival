@@ -5,8 +5,10 @@
 //     Starting soon   weekly / monthly goal challenges open to join
 //     Compete         max reps, for time, machine tests (points and a leaderboard)
 //     Personal        100-day and training challenges (no points)
-//   Order within a section: pinned first (Admin > Challenges > Pin), then the soonest start (ones
-//   already running count as starting now), then the most joined.
+//   Order everywhere (orderChallenges): by group, always Weekly, Monthly, Daily (100-day), Max reps,
+//   For time (CATEGORY_GROUPS); inside a group, pinned first (Admin > Challenges > Pin), then
+//   easiest to hardest (difficultyOf: the goal amount, a for-time test's distance, a max test's
+//   duration), then by title.
 //
 // Pins are saved in challenge_templates under "challenge_pins" ({ ids: [...] };
 // supabase/migrations/20270106000000_strength_max_tests_and_pins.sql). A pin is a challenge id
@@ -15,6 +17,8 @@ import { challengeStartsAt } from "@/app/lib/challengeDates";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import { canOpenChallenge, getChallengeCategory } from "@/app/lib/challengeCategories";
 import { isPublished } from "@/app/lib/customChallenges";
+import { versionsFor } from "@/app/lib/hundredDays";
+import { formatKeyOf, formatSiblings } from "@/app/lib/challengeFormats";
 
 // Why members can't see this challenge yet, or null when they can: its category hasn't launched
 // ("Coming Soon"), it's a draft or scheduled custom challenge ("Draft"), or it's hidden ("Hidden").
@@ -28,6 +32,8 @@ export function memberHiddenReason(c) {
 }
 
 export const SECTION_SIZE = 3;
+// A category's preview on the Challenges page: up to this many, one per group.
+export const PREVIEW_SIZE = 4;
 export const MAX_PINS = 12;
 
 // The menu's category filter. Other categories (Olympic Weightlifting) still show in the results,
@@ -50,27 +56,32 @@ export const JOINED_FILTERS = [
   { key: "no", label: "Not joined" },
 ];
 
-// The small headings inside an opened category on the Challenges page, in order.
+// The groups (a category page's tabs, the headings in a list), always in this order. `tab`: the
+// short tab label.
 export const CATEGORY_GROUPS = [
-  { key: "weekly", title: "Weekly" },
-  { key: "monthly", title: "Monthly" },
-  { key: "max", title: "Max reps" },
-  { key: "time", title: "For time" },
-  { key: "personal", title: "Personal (100-day)" },
+  { key: "weekly", title: "Weekly", tab: "Weekly" },
+  { key: "monthly", title: "Monthly", tab: "Monthly" },
+  { key: "daily", title: "Daily (100-day)", tab: "Daily" },
+  { key: "max", title: "Max reps", tab: "Max" },
+  { key: "time", title: "For time", tab: "For time" },
 ];
+export const GROUP_KEYS = CATEGORY_GROUPS.map((g) => g.key);
 
-// Which of those a challenge goes under: competitive tests by type (Max reps / For time),
-// personal and 100-day challenges under Personal, goal challenges by their length.
+// Which of those a challenge goes under: competitive tests by type (Max reps / For time), 100-day
+// challenges under Daily, the rest (goal and personal challenges) by their length; anything longer
+// than a week goes under Monthly.
 export function groupOf(c) {
   const type = challengeType(c);
-  if (type !== "goal") return type;
-  return challengeLength(c) === "weekly" ? "weekly" : "monthly";
+  if (type === "max" || type === "time") return type;
+  const length = challengeLength(c);
+  if (length === "100-day") return "daily";
+  return length === "weekly" ? "weekly" : "monthly";
 }
 
-// A category's page on the Challenges tab: /challenges/category/<slug>. "mine" and "past" are the
-// My Challenges and Past Challenges lists.
+// A category's page: /challenges/<slug> (/challenges/running). "mine" and "past" are the My
+// Challenges and Past Challenges lists.
 export const categorySlug = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-export const categoryUrl = (name) => `/challenges/category/${categorySlug(name)}`;
+export const categoryUrl = (name) => `/challenges/${categorySlug(name)}`;
 
 export const SECTIONS = [
   { key: "soon", title: "Starting soon", hint: "Weekly and monthly goals open to join", filters: { type: ["goal"], joined: "no" } },
@@ -134,19 +145,74 @@ export function isListed(c) {
 
 export const isPast = (c) => Boolean(c.ended && (c.kind !== "running-goal" || c.joined));
 
-// Pinned first, then the soonest start (running ones count as `now`), then the most joined.
+// How hard a challenge is, for ordering inside its group (bigger is harder): a goal's amount (miles,
+// meters, calories), a for-time test's distance in meters, a max test's duration in seconds, a
+// 100-day challenge's daily goal. Read from the challenge's own fields, else from its title
+// ("5,000m", "30 Seconds", "1 Minute"). Infinity when there's nothing to go on (those go last).
+const titleNumber = (title, re, scale = 1) => {
+  const m = String(title || "").match(re);
+  return m ? Number(m[1].replace(/,/g, "")) * scale : null;
+};
+export function difficultyOf(c) {
+  const type = challengeType(c);
+  const first = (...xs) => xs.find((x) => Number.isFinite(x) && x > 0) ?? Infinity;
+  if (type === "goal") return first(Number(c.goalAmount), Number(c.target?.value), titleNumber(c.title, /(\d[\d,.]*)\s*(?:mi|miles|m|meters|cal)\b/i));
+  if (type === "time") {
+    return first(
+      Number(c.hyroxTest?.meters),
+      Number(c.distanceMeters),
+      Number(c.meters),
+      titleNumber(c.title, /(\d[\d,.]*)\s*km\b/i, 1000),
+      titleNumber(c.title, /(\d[\d,]*)\s*m\b/i),
+      titleNumber(c.title, /(\d[\d,.]*)\s*(?:mi|mile)s?\b/i, 1609)
+    );
+  }
+  if (type === "max") {
+    return first(
+      Number(c.seconds),
+      Number(c.hyroxTest?.seconds),
+      Number(c.dekaTest?.seconds),
+      Number(c.wallBallTest?.seconds),
+      // Lifts: the rep max (1RM, 3RM…), after the timed tests.
+      c.liftTest ? 1000 + c.liftTest.reps : NaN,
+      titleNumber(c.title, /(\d+)\s*(?:-\s*)?(?:s|sec|secs|second|seconds)\b/i),
+      titleNumber(c.title, /(\d+)\s*(?:-\s*)?(?:min|mins|minute|minutes)\b/i, 60)
+    );
+  }
+  return first(Number(versionsFor(c)[0]?.goal), Number(c.target?.value), Number(c.goalAmount), Number(c.distanceMeters));
+}
+
+// The order everywhere: group (CATEGORY_GROUPS), then pinned first, then easiest to hardest, then
+// the soonest start (running ones count as `now`), then the title.
 export function orderChallenges(list, now) {
   const startOf = (c) => {
     if (c.rolling) return now;
     const t = challengeStartsAt(c);
     return Number.isFinite(t) ? Math.max(t, now) : now;
   };
-  return [...list].sort((a, b) => {
-    const pa = pinRank(a);
-    const pb = pinRank(b);
-    if (pa !== pb) return pa === -1 ? 1 : pb === -1 ? -1 : pa - pb;
-    return startOf(a) - startOf(b) || (b.participants || 0) - (a.participants || 0) || a.title.localeCompare(b.title);
+  const keyed = list.map((c) => ({ c, group: GROUP_KEYS.indexOf(groupOf(c)), pin: pinRank(c), hard: difficultyOf(c), start: startOf(c) }));
+  keyed.sort((a, b) => {
+    if (a.group !== b.group) return a.group - b.group;
+    if (a.pin !== b.pin) return a.pin === -1 ? 1 : b.pin === -1 ? -1 : a.pin - b.pin;
+    if (a.hard !== b.hard) return a.hard === Infinity ? 1 : b.hard === Infinity ? -1 : a.hard - b.hard;
+    return a.start - b.start || a.c.title.localeCompare(b.c.title);
   });
+  return keyed.map((k) => k.c);
+}
+
+// A category's preview on the Challenges page: the first challenge of each group, in group order,
+// up to `size`.
+export function previewOf(ordered, size = PREVIEW_SIZE) {
+  const seen = new Set();
+  const out = [];
+  for (const c of ordered) {
+    const g = groupOf(c);
+    if (seen.has(g)) continue;
+    seen.add(g);
+    out.push(c);
+    if (out.length >= size) break;
+  }
+  return out;
 }
 
 // Does a challenge match the menu's filters? `filters`: { categories: [], type: [], length: [],
@@ -192,4 +258,39 @@ export function filtersFromParams(params = {}) {
     joined: ["yes", "no"].includes(params.joined) ? params.joined : null,
     past: params.past === "1",
   };
+}
+
+// --- formats (app/lib/challengeFormats.js) ------------------------------------------------------
+// One entry per movement (and per list group: a movement whose formats fall under both Max reps and
+// For time, like the HYROX Row, shows under each). The entry is the first format there, with every
+// format of the movement as `formatOptions` (in order) and `title` the movement's name. A movement
+// with a single format left (the others switched off or ended) stays as it is.
+export function collapseFormats(ordered, all = ordered) {
+  const seen = new Set();
+  const out = [];
+  for (const c of ordered) {
+    const key = formatKeyOf(c);
+    if (!key) {
+      out.push(c);
+      continue;
+    }
+    const slot = `${key}|${groupOf(c)}`;
+    if (seen.has(slot)) continue;
+    seen.add(slot);
+    const options = formatSiblings(c, all);
+    if (options.length < 2) {
+      out.push(c);
+      continue;
+    }
+    out.push({
+      ...c,
+      title: c.formatGroup.name,
+      formatOptions: options.map((o) => ({ id: o.id, label: o.formatGroup.label, short: o.formatGroup.short, joined: Boolean(o.joined) })),
+      // Joined: any of its formats.
+      joined: options.some((o) => o.joined),
+      joinedFormats: options.filter((o) => o.joined).length,
+      participants: options.reduce((sum, o) => sum + (o.participants || 0), 0),
+    });
+  }
+  return out;
 }

@@ -23,6 +23,7 @@
 
 import { COMPETITIVE_KIND } from "@/app/lib/strengthChallenges";
 import { zonedDate } from "@/app/lib/challengeTimeZone";
+import { formatGroupFor, metersLabel, secondsLabel, secondsShort } from "@/app/lib/challengeFormats";
 
 export const HYROX_MACHINES = [
   { key: "row", name: "Row", machine: "Rower" },
@@ -126,6 +127,17 @@ function testFor(machine, test, y, m) {
     category: "HYROX",
     kind: COMPETITIVE_KIND,
     hyroxTest: { machine: machine.key, machineName: machine.machine, test: test.key, type: test.type, meters: test.meters ?? null, seconds: test.seconds ?? null },
+    monitorTest: true,
+    // One challenge per machine with a format per test: the timed maxes first, then the distances.
+    formatGroup: formatGroupFor({
+      base: `hyrox-${machine.key}`,
+      name: `HYROX ${machine.name}`,
+      month,
+      formatKey: test.key,
+      label: forTime ? `${metersLabel(test.meters)} for time` : `Max meters in ${secondsLabel(test.seconds)}`,
+      short: forTime ? metersLabel(test.meters) : secondsShort(test.seconds),
+      order: forTime ? 1000 + test.meters : test.seconds,
+    }),
     type: "competitive",
     period: "monthly",
     startDay,

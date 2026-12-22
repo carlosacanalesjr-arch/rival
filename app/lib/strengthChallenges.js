@@ -24,8 +24,11 @@
 //   { kind: "once" }                    log it once to complete it ("100 push-ups for time")
 //   { kind: "daily", perDay, days }     at least `perDay` on `days` days in a row
 //   { kind: "total", total }            add up to `total` over the challenge
+//   { kind: "best", better, milestones } a personal test: the best log counts ("higher" or
+//                                       "lower"); a badge on the first log and at each milestone
 
 import { zonedDate } from "@/app/lib/challengeTimeZone";
+import { formatGroupFor, secondsLabel, secondsShort } from "@/app/lib/challengeFormats";
 import { CLOSES_ON, DAILY_CHALLENGES, FINISH_LINE, OPENS_ON, SAFETY_TIP, TOTAL_DAYS, progressFor } from "@/app/lib/hundredDays";
 
 // Video rules for competitive challenges. MAX_VIDEO_MB must match file_size_limit for the
@@ -114,31 +117,40 @@ export const STRENGTH_CHALLENGES = [
 // member's 100 days begin the day they join. Their versions, goals, rest passes, strict mode,
 // milestones and reminder times are in app/lib/hundredDays.js.
 for (const d of DAILY_CHALLENGES) {
+  const miles = d.unitShort === "mi";
   STRENGTH_CHALLENGES.push({
     id: d.id,
     type: "training",
+    ...(d.category ? { category: d.category } : {}),
     title: d.title,
-    summary: `Your 100 days start the day you join. Log your ${d.exercise} through the day until you hit your goal.`,
-    description: `Pick ${d.versions.map((v) => `${v.label} (${v.detail.replace(/ a day$/, "")})`).join(", ").replace(/, ([^,]*)$/, " or $1")} and hit that number every day for 100 days. Log sets through the day; every set counts toward today's goal.`,
+    summary: miles
+      ? "Your 100 days start the day you join. Run your miles every day; every run you log counts, here and toward your running mileage challenges."
+      : `Your 100 days start the day you join. Log your ${d.exercise} through the day until you hit your goal.`,
+    description: miles
+      ? `Pick ${d.versions.map((v) => `${v.label} (${v.detail.replace(/ a day$/, "")})`).join(" or ")} and cover that distance every day for 100 days. Several runs in a day add up.`
+      : `Pick ${d.versions.map((v) => `${v.label} (${v.detail.replace(/ a day$/, "")})`).join(", ").replace(/, ([^,]*)$/, " or $1")} and hit that number every day for 100 days. Log sets through the day; every set counts toward today's goal.`,
     goal: "Your daily goal, 100 days in a row",
     startDay: OPENS_ON,
     endDay: CLOSES_ON,
     log: "reps",
     logUnit: d.exercise,
+    ...(d.decimals ? { logDecimals: true } : {}),
     target: { kind: "hundred-days", days: TOTAL_DAYS },
     rolling: true,
     hundredDays: true,
     exercise: d.exercise,
     duration: "100 Days",
     startLabel: "the day you join",
-    safetyTip: SAFETY_TIP,
+    safetyTip: d.safetyTip || SAFETY_TIP,
     badgeTitle: `${d.title} — Completed`,
     badgeDetail: FINISH_LINE,
     standard: d.standard === "push-ups" ? PUSH_UP_STANDARD : d.standard,
-    plan: {
-      steps: [{ name: `${d.short}, spread through the day`, sets: "As many as you need", reps: "Your daily goal", rest: "Hours, if you like" }],
-      notes: SAFETY_TIP,
-    },
+    plan: miles
+      ? { steps: [{ name: "Run", sets: "1 or more runs", reps: "Your daily miles", rest: "Until tomorrow" }], notes: d.safetyTip }
+      : {
+          steps: [{ name: `${d.short}, spread through the day`, sets: "As many as you need", reps: "Your daily goal", rest: "Hours, if you like" }],
+          notes: SAFETY_TIP,
+        },
   });
 }
 
@@ -150,6 +162,9 @@ export const TRAINING_KIND = "strength-training";
 export const COMPETITIVE_KIND = "strength-competitive";
 export const isTrainingChallenge = (c) => c?.kind === TRAINING_KIND;
 export const isCompetitiveStrength = (c) => c?.kind === COMPETITIVE_KIND;
+// Results an admin reviews (top 3) before placement points, with best-of attempts: every
+// competitive video test, plus the photo time trials (fastest 400m / mile / 5K, testCatalog.js).
+export const reviewsTopResults = (c) => isCompetitiveStrength(c) || Boolean(c?.photoTimeTrial);
 
 // Most logs one member can add to one training challenge.
 export const MAX_LOGS_PER_CHALLENGE = 200;
@@ -198,7 +213,7 @@ function toChallenge(c) {
   const training = c.type === "training";
   return {
     ...c,
-    category: "Strength",
+    category: c.category || "Strength",
     kind: training ? TRAINING_KIND : COMPETITIVE_KIND,
     startDate: displayDay(c.startDay),
     endDate: displayDay(c.endDay),
@@ -212,7 +227,7 @@ function toChallenge(c) {
     leaderboard: [],
     accent: training ? "from-slate-600 to-slate-800" : "from-rival-red to-rival-red-dim",
     badgeTitle: c.badgeTitle || `${c.title} — Completed`,
-    badgeDetail: c.badgeDetail || `Strength · ${c.goal} · ${displayDay(c.startDay)} – ${displayDay(c.endDay)}`,
+    badgeDetail: c.badgeDetail || `${c.category || "Strength"} · ${c.goal} · ${displayDay(c.startDay)} – ${displayDay(c.endDay)}`,
   };
 }
 
@@ -395,7 +410,20 @@ function competitiveFor(template, y, m) {
     period: "monthly",
     standard: PUSH_UP_STANDARD,
   });
-  return template.movement ? { ...challenge, ...maxRepFields(template), badgeDetail: `Strength · ${template.goal} · ${challenge.startDate} – ${challenge.endDate}` } : challenge;
+  // One challenge per movement with a format per timer (app/lib/challengeFormats.js).
+  const formatKey = template.key.match(/-(\d+s)$/)?.[1] || template.key;
+  const formatGroup = formatGroupFor({
+    base: `strength-${template.key.replace(/-\d+s$/, "")}`,
+    name: template.movement ? `Max ${MAX_REP_MOVEMENTS[template.movement].name}` : "Max Push-Ups",
+    month,
+    formatKey,
+    label: secondsLabel(template.seconds),
+    short: secondsShort(template.seconds),
+    order: template.seconds,
+  });
+  return template.movement
+    ? { ...challenge, ...maxRepFields(template), formatGroup, badgeDetail: `Strength · ${template.goal} · ${challenge.startDate} – ${challenge.endDate}` }
+    : { ...challenge, formatGroup };
 }
 
 // The competitive challenge for an id (any month), or null.
@@ -480,6 +508,23 @@ export function trainingProgress(challenge, logs = [], p = null, now = Date.now(
       label: `${total.toLocaleString("en-US", { maximumFractionDigits: 2 })} / ${target.total.toLocaleString()} ${logUnitWord(challenge)}`,
     };
   }
+  // best: the member's best log (personal tests, app/lib/testCatalog.js): longest or most for a hold
+  // or a set, fastest for a carry. Logging once earns the badge; `milestones` (seconds or reps)
+  // earn a badge each as the best reaches them.
+  if (target.kind === "best") {
+    if (logs.length === 0) return { completed: false, percent: 0, score: null, label: "Not logged yet", milestones: [] };
+    const values = logs.map((l) => l.value);
+    const best = target.better === "lower" ? Math.min(...values) : Math.max(...values);
+    const milestones = (target.milestones || []).filter((m) => best >= m);
+    const next = (target.milestones || []).find((m) => best < m);
+    return {
+      completed: true,
+      percent: target.milestones?.length ? Math.min(100, Math.floor((milestones.length / target.milestones.length) * 100)) : 100,
+      score: best,
+      label: `Best: ${formatLogValue(challenge, best)}${next ? ` · next badge ${formatLogValue(challenge, next)}` : ""}`,
+      milestones,
+    };
+  }
   // once: the best (fastest, for a timed one) log.
   if (logs.length === 0) return { completed: false, percent: 0, score: null, label: "Not logged yet" };
   const values = logs.map((l) => l.value);
@@ -489,6 +534,7 @@ export function trainingProgress(challenge, logs = [], p = null, now = Date.now(
 
 // What a "log" entry asks for, for the log form.
 export function logPrompt(challenge) {
+  if (challenge.logPromptText) return challenge.logPromptText;
   if (challenge.log === "time") return "Your finishing time";
   const word = logUnitWord(challenge);
   const Word = word[0].toUpperCase() + word.slice(1);

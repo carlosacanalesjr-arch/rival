@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import { flagForReview, getChallenge, publicParticipation } from "@/app/lib/server/challengeStore";
 import { deleteRunEverywhere, logRunToJoined, RunError } from "@/app/lib/server/runningGoalStore";
+import { mirrorRunToDaily, unmirrorRunFromDaily } from "@/app/lib/server/strengthStore";
 import { isChallengeOpen } from "@/app/lib/challengeDates";
 import { formatAmount, formatRunDay, goalSport, goalWords, isValidRunDate } from "@/app/lib/runningGoals";
 import { withUserLock, lockedResponse } from "@/app/lib/server/locks";
@@ -145,7 +146,9 @@ export async function POST(request, { params }) {
       await rememberMedia(selfKey, { challengeId: challenge.id, userId: caller.userId, item: "run", itemId: runId, day: body.date }, fingerprints).catch(
         (err) => console.error("Couldn't record media fingerprints", err)
       );
-      return logged;
+      // Runs also count toward "1 Mile a Day – 100 Days" when the member is in it (log once).
+      const daily = challenge.custom || (challenge.sport || "run") !== "run" ? [] : await mirrorRunToDaily(caller.userId, { id: runId, miles, date: body.date });
+      return { ...logged, daily };
     });
     if (outcome.refused) {
       return Response.json({ error: outcome.refused.error, codeExpired: outcome.refused.codeExpired }, { status: outcome.refused.status });
@@ -176,7 +179,10 @@ export async function POST(request, { params }) {
       {
         participation: publicParticipation(primary.participant),
         // Every challenge the run counted toward, this one first.
-        participations: Object.fromEntries(outcome.results.map((r) => [r.challenge.id, publicParticipation(r.participant)])),
+        participations: Object.fromEntries([
+          ...outcome.results.map((r) => [r.challenge.id, publicParticipation(r.participant)]),
+          ...outcome.daily.map((p) => [p.challengeId, publicParticipation(p)]),
+        ]),
         countedToward: outcome.results.map((r) => ({ id: r.challenge.id, title: r.challenge.title, goalReached: r.newlyReached })),
         points: outcome.total,
         earned: outcome.earned,
@@ -198,7 +204,8 @@ export async function DELETE(request, { params }) {
 
   return handled(() =>
     withUserLock(caller.userId, async () => {
-      const { participants, total, run } = await deleteRunEverywhere(challenge, caller.userId, runId, { isAdmin: caller.isAdmin });
+      const { participants: goals, total, run } = await deleteRunEverywhere(challenge, caller.userId, runId, { isAdmin: caller.isAdmin });
+      const participants = [...goals, ...(challenge.custom ? [] : await unmirrorRunFromDaily(caller.userId, runId))];
       // A deleted run's photo no longer counts as used before.
       await forgetMedia(runMediaKey(caller.userId, runId), run?.mediaKeys || []).catch(() => {});
       await removeActivity(caller.userId, `run:${runId}`);

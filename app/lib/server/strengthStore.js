@@ -13,6 +13,7 @@
 // (earnsPlacementBonus in challengeStore.js).
 //
 // Call the log functions under the member's lock (withUserLock): they read and rewrite the record.
+import { formatChallengeScore } from "@/app/lib/customChallenges";
 import { competitionDivisionLabel } from "@/app/lib/competitionDivisions";
 import { randomUUID } from "node:crypto";
 import { getRedis, RESULT_PHOTOS_KEY, CHALLENGE_FLAGS_KEY, INVALID_RESULTS_KEY } from "@/app/lib/kv";
@@ -38,7 +39,8 @@ import {
   MAX_VIDEO_BYTES,
   VIDEO_BUCKET,
   VIDEO_TYPES,
-  isCompetitiveStrength,
+  formatLogValue,
+  reviewsTopResults,
   trainingProgress,
 } from "@/app/lib/strengthChallenges";
 import {
@@ -51,6 +53,9 @@ import {
   centralToday,
   dayTotalsFrom,
   isHundredDays,
+  DAILY_CHALLENGES,
+  maxSetFor,
+  roundAmount,
 } from "@/app/lib/hundredDays";
 
 export class StrengthError extends Error {
@@ -70,7 +75,9 @@ async function settleLogs(challenge, p, logs, extra = {}) {
   // The 100-day challenge (app/lib/hundredDays.js): milestone badges, each announced once.
   const hundred = progress.hundred;
   const announced = new Set(p.milestonesNotified || []);
-  const newMilestones = hundred ? hundred.milestones.filter((m) => m < TOTAL_DAYS && !announced.has(m)) : [];
+  // Personal hold tests: milestones in seconds (testCatalog.js).
+  const reached = hundred ? hundred.milestones : progress.milestones || null;
+  const newMilestones = hundred ? hundred.milestones.filter((m) => m < TOTAL_DAYS && !announced.has(m)) : (reached || []).filter((m) => !announced.has(m));
   const updated = {
     ...record,
     logs,
@@ -78,7 +85,7 @@ async function settleLogs(challenge, p, logs, extra = {}) {
     score: logs.length || hundred ? progress.score : null,
     submittedAt: latest?.at ?? p.submittedAt ?? null,
     completedAt: progress.completed ? p.completedAt || new Date().toISOString() : null,
-    ...(hundred ? { milestonesNotified: [...new Set([...announced, ...hundred.milestones])].sort((a, b) => a - b) } : {}),
+    ...(reached ? { milestonesNotified: [...new Set([...announced, ...reached])].sort((a, b) => a - b) } : {}),
   };
   await saveParticipant(updated);
   if (newlyCompleted) {
@@ -90,8 +97,8 @@ async function settleLogs(challenge, p, logs, extra = {}) {
   }
   for (const m of newMilestones) {
     await notify(p.userId, {
-      title: `Day ${m} badge: ${challenge.title}`,
-      body: `${m} days in a row. Keep showing up.`,
+      title: hundred ? `Day ${m} badge: ${challenge.title}` : `${formatLogValue(challenge, m)} badge: ${challenge.title}`,
+      body: hundred ? `${m} days in a row. Keep showing up.` : "A new best. The badge is on your profile.",
       action: { type: "open_challenge", challengeId: challenge.id },
     });
   }
@@ -146,6 +153,47 @@ export async function deleteTrainingLog(challenge, userId, logId) {
   }
   await getRedis().hdel(RESULT_PHOTOS_KEY, runPhotoKey(challenge.id, userId, logId));
   return { ...(await settleLogs(challenge, p, logs.filter((l) => l.id !== logId))), log: deleted };
+}
+
+// --- runs that count toward the mile a day ---------------------------------------------------
+// A run logged on a running mileage challenge also counts toward "1 Mile a Day – 100 Days"
+// (app/lib/hundredDays.js, countsTowardRunningGoals) when the member is in it: a log with the
+// run's id, for a day that can still be logged there (today or yesterday, not before their start).
+// Returns the changed records. Call under the member's lock.
+const runDailyChallenges = () => DAILY_CHALLENGES.filter((d) => d.countsTowardRunningGoals).map((d) => getChallenge(d.id)).filter(Boolean);
+
+export async function mirrorRunToDaily(userId, { id, miles, date }) {
+  const changed = [];
+  const today = centralToday();
+  if (date > today || date < addDays(today, -BACKFILL_DAYS)) return changed;
+  for (const challenge of runDailyChallenges()) {
+    const p = await getParticipant(challenge.id, userId);
+    if (!p || p.disqualified || p.completedAt || !p.rollingStart || date < p.rollingStart) continue;
+    if ((p.logs || []).some((l) => l.id === id)) continue;
+    try {
+      const value = roundAmount(challenge, Math.min(miles, maxSetFor(challenge)));
+      const { updated } = await addTrainingLog(challenge, userId, { id, value, date, proof: { fromRun: true } });
+      changed.push(updated);
+    } catch (err) {
+      if (!(err instanceof StrengthError)) throw err;
+    }
+  }
+  return changed;
+}
+
+export async function unmirrorRunFromDaily(userId, runId) {
+  const changed = [];
+  for (const challenge of runDailyChallenges()) {
+    const p = await getParticipant(challenge.id, userId);
+    if (!p || !(p.logs || []).some((l) => l.id === runId)) continue;
+    try {
+      changed.push((await deleteTrainingLog(challenge, userId, runId)).updated);
+    } catch (err) {
+      // An earlier day's log stays (those days are settled).
+      if (!(err instanceof StrengthError)) throw err;
+    }
+  }
+  return changed;
 }
 
 // --- competitive videos -----------------------------------------------------------------------
@@ -208,7 +256,7 @@ export async function getReviewQueue() {
   // Competitive challenges run monthly (ids made from the month), so find them from who joined.
   const ids = [...new Set(participants.map((p) => p.challengeId))];
   // Custom video challenges are reviewed here too when their top-3 review is on (Admin > Challenges).
-  const competitive = ids.map(getChallenge).filter((c) => c && isCompetitiveStrength(c) && (!c.custom || c.reviewTop3));
+  const competitive = ids.map(getChallenge).filter((c) => c && reviewsTopResults(c) && (!c.custom || c.reviewTop3));
   competitive.sort((a, b) => b.startDay.localeCompare(a.startDay) || a.title.localeCompare(b.title));
   for (const challenge of competitive) {
     const mine = participants.filter((p) => p.challengeId === challenge.id);
@@ -230,7 +278,11 @@ export async function getReviewQueue() {
         rank: entry.awardRank,
         overallRank: entry.rank,
         score: p.score,
-        unit: challenge.custom || challenge.hyroxTest || challenge.dekaTest || challenge.wallBallTest || challenge.maxRepTest ? challenge.unit : "push-ups",
+        unit: challenge.custom || challenge.hyroxTest || challenge.dekaTest || challenge.wallBallTest || challenge.maxRepTest || challenge.catalogTest ? challenge.unit : "push-ups",
+        // How the score reads (Sinclair, a time…), and a lift's weight and bodyweight.
+        scoreText: formatChallengeScore(challenge, p.score),
+        lift: p.liftKg ? { liftKg: p.liftKg, bodyweightKg: p.bodyweightKg, sex: p.liftSex } : null,
+        photoOnly: Boolean(challenge.photoTimeTrial),
         scoreFormat: challenge.scoreFormat || null,
         submittedAt: p.submittedAt,
         videoPath: p.videoExpiredAt ? null : p.videoPath || null,

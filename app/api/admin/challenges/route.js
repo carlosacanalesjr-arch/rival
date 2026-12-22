@@ -1,3 +1,4 @@
+import { catalogForAdmin, cleanCatalogSettings, currentCatalogChallenges, mergeCatalogSettings } from "@/app/lib/testCatalog";
 import { cleanHomeSportMap, DEFAULT_HOME_SPORT_MAP } from "@/app/lib/homeSports";
 import { randomBytes } from "node:crypto";
 import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
@@ -34,6 +35,7 @@ import {
   COMPETITIVE_STRENGTH_TEMPLATES,
   currentCompetitiveStrengthChallenges,
   DEFAULT_COMPETITIVE_TEMPLATES,
+  isTrainingChallenge,
 } from "@/app/lib/strengthChallenges";
 import { challengeEndsAt, challengeStartsAt } from "@/app/lib/challengeDates";
 
@@ -153,7 +155,7 @@ function autoChallenges(counts) {
   const seen = new Map();
   const add = (c) => c && !c.custom && !seen.has(c.id) && seen.set(c.id, c);
   for (const c of seedChallenges) add(getChallenge(c.id));
-  for (const c of [...currentRunningGoalChallenges(), ...nextRunningGoalChallenges(), ...currentCompetitiveStrengthChallenges(), ...currentHyroxTestChallenges(), ...currentDekaTestChallenges(), ...currentWallBallChallenges()]) {
+  for (const c of [...currentRunningGoalChallenges(), ...nextRunningGoalChallenges(), ...currentCompetitiveStrengthChallenges(), ...currentHyroxTestChallenges(), ...currentDekaTestChallenges(), ...currentWallBallChallenges(), ...currentCatalogChallenges()]) {
     add(getChallenge(c.id));
   }
   // Older (or retired-tier) challenges that still have members.
@@ -177,7 +179,13 @@ function templatesPayload(saved) {
       deka_tests: cleanDekaSettings(saved?.deka_tests || {}),
       hyrox_wall_balls: cleanWallBallSettings(saved?.hyrox_wall_balls || {}),
       strength_max_tests: cleanMaxRepSettings(saved?.strength_max_tests || {}),
+      challenge_tests: cleanCatalogSettings(saved?.challenge_tests || {}),
     },
+    // The format picker (app/lib/challengeFormats.js): every movement with formats, the
+    // competitive / personal mode each gets by the rule (challengeRules.js), and which are off.
+    formats: formatsForAdmin(saved?.challenge_tests?.formatsOff || {}),
+    // The new tests' movements (standards, equipment) and Olympic Weightlifting complexes.
+    catalog: catalogForAdmin(),
     pins: cleanPins(saved?.challenge_pins || {}).ids,
     // Home by sport (app/lib/homeSports.js): saved with the "home-sports" action.
     homeSports: { defaults: DEFAULT_HOME_SPORT_MAP, current: cleanHomeSportMap(saved?.home_sport_map || null) },
@@ -472,7 +480,32 @@ const TEST_SETTINGS = {
   deka_tests: { merge: (current, body) => mergeDekaSettings(current, body.group, body.patch), migration: "20270103000000_deka_video_retention.sql" },
   hyrox_wall_balls: { merge: (current, body) => mergeWallBallSettings(current, body.patch), migration: "20270104000000_wall_balls_dead_ball.sql" },
   strength_max_tests: { merge: (current, body) => mergeMaxRepSettings(current, body.group, body.patch), migration: MAX_TESTS_MIGRATION },
+  // The new tests, formats switched off and Olympic Weightlifting complexes (testCatalog.js).
+  challenge_tests: { merge: (current, body) => mergeCatalogSettings(current, body.group, body.patch), migration: "20270109000000_challenge_tests.sql" },
 };
+
+// Every movement that has formats, for the format switches: the older families (their formats are
+// fixed ids) and the catalog's. One month's challenges per movement are enough to list them.
+function formatsForAdmin(formatsOff) {
+  const groups = new Map();
+  const month = [...currentCompetitiveStrengthChallenges(), ...currentHyroxTestChallenges(), ...currentDekaTestChallenges(), ...currentWallBallChallenges(), ...currentCatalogChallenges()];
+  // Each movement's earliest month listed (this month's, or next month's before it starts).
+  const first = new Map();
+  for (const c of month) if (c.formatGroup && !(first.get(c.formatGroup.base) <= c.startDay)) first.set(c.formatGroup.base, c.startDay);
+  for (const c of month) {
+    if (!c.formatGroup || c.startDay !== first.get(c.formatGroup.base)) continue;
+    const g = c.formatGroup;
+    if (!groups.has(g.base)) groups.set(g.base, { base: g.base, name: g.movementName, category: c.category, formats: [] });
+    groups.get(g.base).formats.push({
+      key: g.formatKey,
+      label: g.label,
+      order: g.order,
+      mode: isTrainingChallenge(c) ? "personal" : "competitive",
+      on: !(formatsOff[g.base] || []).includes(g.formatKey),
+    });
+  }
+  return [...groups.values()].map((g) => ({ ...g, formats: g.formats.sort((a, b) => a.order - b.order) }));
+}
 
 // Pinned challenges (app/lib/challengeLayout.js), in order. Needs MAX_TESTS_MIGRATION (before it,
 // the table's check refuses the key).

@@ -11,6 +11,7 @@ import MovementStandard from "@/app/components/strength/MovementStandard";
 import EquipmentStandard, { hasEquipmentStandard } from "@/app/components/strength/EquipmentStandard";
 import { ProofCodeCard, codeReady, useProofCode } from "@/app/components/ProofCode";
 import AttemptConfirm, { BestSoFar } from "@/app/components/strength/AttemptConfirm";
+import { LIFT_LIMITS, roundKg, sinclairScore, toKg } from "@/app/lib/testCatalog";
 
 // Submit a result to a competitive Strength challenge: the push-up count plus a video, uploaded
 // straight to Supabase Storage, then sent to the result API (which checks the file is there, the
@@ -19,14 +20,15 @@ import AttemptConfirm, { BestSoFar } from "@/app/components/strength/AttemptConf
 export function VideoRules({ challenge }) {
   return (
     <ul className="list-disc space-y-2 pl-5 marker:text-muted-3">
-      {challenge.seconds ? (
+      {challenge.liftTest ? null : challenge.seconds ? (
         <li>Set a {challenge.seconds}-second timer. Only reps finished before it ends count.</li>
       ) : (
         <li>Film the whole effort, start to finish, with nothing cut out.</li>
       )}
       {challenge.custom && challenge.videoMaxSeconds && <li>Videos can be up to {challenge.videoMaxSeconds} seconds long.</li>}
       {/* Tests with their own video limit (DEKA) say it in their standard instead. */}
-      {(challenge.custom || !challenge.videoMaxSeconds ? VIDEO_RULES : VIDEO_RULES.slice(0, -1)).map((rule) => (
+      {/* Lifts (Olympic Weightlifting) have their own video rules, in their standard. */}
+      {(challenge.liftTest ? VIDEO_RULES.slice(2, 3) : challenge.custom || !challenge.videoMaxSeconds ? VIDEO_RULES : VIDEO_RULES.slice(0, -1)).map((rule) => (
         <li key={rule}>{rule}</li>
       ))}
       {(challenge.standard || []).map((rule) => (
@@ -72,13 +74,34 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
   const [error, setError] = useState(null);
   const [media, setMedia] = useState(null); // duplicate-check fingerprints of the chosen video
   const proofCode = useProofCode(challenge.id);
+  // Olympic Weightlifting (testCatalog.js): the weight and bodyweight, kg or lb; the score is the
+  // Sinclair total (the server works it out again from these).
+  const liftMode = Boolean(challenge.liftTest);
+  const [liftWeight, setLiftWeight] = useState("");
+  const [liftUnit, setLiftUnit] = useState("kg");
+  const [bodyweight, setBodyweight] = useState("");
+  const [bodyweightUnit, setBodyweightUnit] = useState("kg");
+  const [liftSex, setLiftSex] = useState(challenge.myResult?.lift?.sex || null);
+  const liftKg = /^\d+(\.\d{1,2})?$/.test(liftWeight.trim()) ? roundKg(toKg(Number(liftWeight), liftUnit)) : null;
+  const bodyweightKg = /^\d+(\.\d{1,2})?$/.test(bodyweight.trim()) ? roundKg(toKg(Number(bodyweight), bodyweightUnit)) : null;
+  const liftValid =
+    liftKg != null &&
+    liftKg >= LIFT_LIMITS.minKg &&
+    liftKg <= LIFT_LIMITS.maxKg &&
+    bodyweightKg != null &&
+    bodyweightKg >= LIFT_LIMITS.minBodyweightKg &&
+    bodyweightKg <= LIFT_LIMITS.maxBodyweightKg &&
+    Boolean(liftSex);
+  const sinclair = liftValid ? sinclairScore(liftKg, bodyweightKg, liftSex) : null;
 
   // Custom challenges (Admin > Challenges): any unit, a time ("12:34"), and their own video length.
   const timeMode = challenge.scoreFormat === "time";
   const unit = challenge.custom && !timeMode ? unitInfo(challenge.unit) : null;
   const maxScore = challenge.custom ? challenge.maxScore || 100_000 : challenge.maxScore || 500;
   const videoMax = Math.min(MAX_VIDEO_SECONDS, challenge.videoMaxSeconds || MAX_VIDEO_SECONDS);
-  const parsed = timeMode
+  const parsed = liftMode
+    ? sinclair
+    : timeMode
     ? parseTime(count)
     : unit?.decimals
       ? /^\d+(\.\d{1,2})?$/.test(count.trim()) ? Number(count) : null
@@ -139,6 +162,7 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
     }
     setStatus("saving");
     const message = await onSubmit(parsed, {
+      ...(liftMode ? { liftWeight: Number(liftWeight), liftUnit, bodyweight: Number(bodyweight), bodyweightUnit, liftSex } : {}),
       videoPath: upload.path,
       videoSeconds: seconds,
       proofCode: proofCode.code,
@@ -191,6 +215,20 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
 
         <ProofCodeCard proofCode={proofCode} use="video" />
 
+        {challenge.safetyNote && (
+          <p className="flex items-start gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-meta text-amber-200" data-testid="safety-note">
+            <AlertIcon size={12} className="mt-px text-amber-400" />
+            {challenge.safetyNote}
+          </p>
+        )}
+
+        {liftMode ? (
+          <LiftFields
+            {...{ liftWeight, setLiftWeight, liftUnit, setLiftUnit, bodyweight, setBodyweight, bodyweightUnit, setBodyweightUnit, liftSex, setLiftSex }}
+            liftKg={liftKg}
+            sinclair={sinclair}
+          />
+        ) : (
         <div>
           <label className="text-xs font-medium text-muted" htmlFor="pushup-count">
             {countLabel}
@@ -204,6 +242,7 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
             className="mt-1.5 w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none"
           />
         </div>
+        )}
 
         <div>
           <p className="text-xs font-medium text-muted">
@@ -230,7 +269,7 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
 
         <label className="flex items-start gap-2 text-meta text-muted">
           <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 accent-rival-red" />
-          My video follows the rules above, shows or says my code, and my {timeMode ? "time" : "count"} is accurate.
+          My video follows the rules above, shows or says my code, and my {liftMode ? "weight and bodyweight are" : timeMode ? "time is" : "count is"} accurate.
         </label>
 
         <p className="flex items-start gap-1.5 text-meta text-muted-2">
@@ -251,6 +290,79 @@ export default function CompetitiveSubmitModal({ challenge, onClose, onSubmit })
         </button>
       </form>
       {confirming && <AttemptConfirm onConfirm={send} onCancel={() => setConfirming(false)} />}
+    </div>
+  );
+}
+
+const inputClass =
+  "w-full rounded-xl border border-border-subtle bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none";
+
+function UnitToggle({ value, onChange, label }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex shrink-0 overflow-hidden rounded-xl border border-border-subtle">
+      {["kg", "lb"].map((u) => (
+        <button
+          key={u}
+          type="button"
+          role="radio"
+          aria-checked={value === u}
+          onClick={() => onChange(u)}
+          className={`min-h-11 px-3 text-meta font-semibold ${value === u ? "bg-rival-red text-white" : "bg-background text-muted"}`}
+        >
+          {u}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The lift's numbers: weight lifted, bodyweight (kg or lb, stored in kg) and the Sinclair table.
+function LiftFields({ liftWeight, setLiftWeight, liftUnit, setLiftUnit, bodyweight, setBodyweight, bodyweightUnit, setBodyweightUnit, liftSex, setLiftSex, liftKg, sinclair }) {
+  return (
+    <div className="space-y-3" data-testid="lift-fields">
+      <div>
+        <label className="text-xs font-medium text-muted" htmlFor="lift-weight">
+          Weight lifted
+        </label>
+        <div className="mt-1.5 flex gap-2">
+          <input id="lift-weight" inputMode="decimal" value={liftWeight} onChange={(e) => setLiftWeight(e.target.value)} placeholder="e.g. 80" className={inputClass} />
+          <UnitToggle value={liftUnit} onChange={setLiftUnit} label="Weight unit" />
+        </div>
+      </div>
+      <div>
+        <label className="text-xs font-medium text-muted" htmlFor="lift-bodyweight">
+          Your bodyweight
+        </label>
+        <div className="mt-1.5 flex gap-2">
+          <input id="lift-bodyweight" inputMode="decimal" value={bodyweight} onChange={(e) => setBodyweight(e.target.value)} placeholder="e.g. 75" className={inputClass} />
+          <UnitToggle value={bodyweightUnit} onChange={setBodyweightUnit} label="Bodyweight unit" />
+        </div>
+      </div>
+      <div>
+        <p className="text-xs font-medium text-muted">Sinclair table</p>
+        <div role="radiogroup" aria-label="Sinclair table" className="mt-1.5 grid grid-cols-2 gap-2">
+          {[
+            ["men", "Men"],
+            ["women", "Women"],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="radio"
+              aria-checked={liftSex === key}
+              onClick={() => setLiftSex(key)}
+              className={`min-h-11 rounded-xl border text-meta font-semibold ${liftSex === key ? "border-rival-red bg-rival-red/10 text-rival-red" : "border-border-subtle text-muted"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="rounded-xl bg-background p-3 text-meta text-muted" data-testid="sinclair-preview">
+        {sinclair != null
+          ? `${liftKg} kg → ${sinclair.toFixed(2)} Sinclair. Ranked by Sinclair (bodyweight-adjusted); the weight shows too.`
+          : "Enter the weight, your bodyweight and the table to see your Sinclair score."}
+      </p>
     </div>
   );
 }
