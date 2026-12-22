@@ -1,7 +1,7 @@
 "use client";
 
 import AdminPreviewBadge from "@/app/components/AdminPreviewBadge";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
@@ -12,13 +12,13 @@ import CategoryIcon from "@/app/components/CategoryIcon";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
 import OverallRankings from "@/app/components/OverallRankings";
-import { HomeChallengeCard } from "@/app/components/ChallengeCards";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import ChallengeListRow, { ComingSoonBadge } from "@/app/components/ChallengeListRow";
 import {
   CATEGORY_FILTERS,
   CATEGORY_GROUPS,
+  PREVIEW_SIZE,
   SECTION_SIZE,
   categorySlug,
   categoryUrl,
@@ -28,6 +28,7 @@ import {
   memberHiddenReason,
   orderChallenges,
   pinRank,
+  previewOf,
 } from "@/app/lib/challengeLayout";
 
 // "Aug 1, 2026" + "Aug 31, 2026" -> "Aug 1 – Aug 31, 2026"; different years keep both in full.
@@ -86,7 +87,7 @@ export function ChallengeCard({ challenge, onOpen, preview = false, className = 
         <p className="mt-1.5 line-clamp-2 text-body text-muted">{challenge.summary}</p>
         <p className="mt-3 text-meta text-muted-2">
           {challenge.rolling
-            ? "Starts the day you join"
+            ? "Starts when you join"
             : challenge.kind === "running-goal" || challenge.custom
               ? challenge.dateRange
               : formatDateRange(challenge.startDate, challenge.endDate)} ·{" "}
@@ -139,63 +140,70 @@ export function ChallengeCard({ challenge, onOpen, preview = false, className = 
   );
 }
 
-// One section of the Challenges page: a heading that opens the category's page (its challenges as
-// full cards, grouped), the first SECTION_SIZE challenges as compact rows, and "See all".
+const ChevronIcon = ({ className = "" }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className={className} aria-hidden>
+    <path d="m9 6 6 6-6 6" />
+  </svg>
+);
+
+// A dashed box for an empty or Coming Soon list. The same everywhere.
+function EmptyNote({ children, testId }) {
+  return (
+    <p className="rounded-2xl border border-dashed border-border-subtle px-4 py-6 text-center text-meta text-muted-2" data-testid={testId}>
+      {children}
+    </p>
+  );
+}
+
+// One section of the Challenges page: the heading (opens the category's page), a short preview
+// (a category: up to PREVIEW_SIZE challenges, the first of each group; My / Past Challenges: the
+// first SECTION_SIZE) as compact rows, and "See all →".
 function ListSection({ name, title, items, launched = true, locked = false, progress = false, onOpen, testId }) {
   const router = useRouter();
   const url = categoryUrl(name);
-  const shown = items.slice(0, SECTION_SIZE);
+  const isCategory = name !== "mine" && name !== "past";
+  const shown = isCategory ? previewOf(items, PREVIEW_SIZE) : items.slice(0, SECTION_SIZE);
   return (
-    <section className="mt-8 px-4" data-testid={testId}>
-      <button
-        type="button"
-        onClick={() => router.push(url)}
-        className="flex min-h-11 w-full items-center gap-2 text-left"
-        data-testid={`open-${testId}`}
-      >
-        {name !== "mine" && name !== "past" && <CategoryIcon category={name} size={18} className="shrink-0 text-rival-red" />}
-        <h2 className="min-w-0 truncate text-subheading text-foreground">
-          {title}
-          {!locked && ` (${items.length})`}
-        </h2>
-        {!launched && <ComingSoonBadge />}
-        {!launched && <AdminPreviewBadge />}
-        {!locked && (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="ml-auto shrink-0 text-muted-2" aria-hidden>
-            <path d="m9 6 6 6-6 6" />
-          </svg>
+    <section className="mt-10 px-4" data-testid={testId}>
+      <div className="flex min-h-11 items-center gap-2 border-b border-border-subtle pb-2">
+        <button type="button" onClick={() => router.push(url)} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left" data-testid={`open-${testId}`}>
+          {isCategory && <CategoryIcon category={name} size={20} className="shrink-0 text-rival-red" />}
+          <h2 className="min-w-0 truncate text-subheading text-foreground">{title}</h2>
+          {!locked && <span className="shrink-0 text-meta text-muted-2">{items.length}</span>}
+          {!launched && <ComingSoonBadge />}
+          {!launched && <AdminPreviewBadge />}
+        </button>
+        {!locked && items.length > 0 && (
+          <button
+            type="button"
+            onClick={() => router.push(url)}
+            className="flex min-h-11 shrink-0 items-center gap-1 px-1 text-meta font-semibold text-rival-red"
+            data-testid={`see-all-${testId}`}
+          >
+            See all →
+          </button>
         )}
-      </button>
-      {locked ? (
-        <p className="mt-2 rounded-2xl border border-dashed border-border-subtle px-4 py-4 text-center text-meta text-muted-2">
-          {title} challenges are on the way. Check back soon.
-        </p>
-      ) : shown.length === 0 ? (
-        <p className="mt-2 rounded-2xl border border-dashed border-border-subtle px-4 py-4 text-center text-meta text-muted-2">
-          No {title} challenges right now. Check back soon.
-        </p>
-      ) : (
-        <>
-          <ul className="mt-2 space-y-2">
+      </div>
+      <div className="mt-3">
+        {locked ? (
+          <button type="button" onClick={() => router.push(url)} className="block w-full text-left">
+            <EmptyNote>{title} challenges are coming soon.</EmptyNote>
+          </button>
+        ) : shown.length === 0 ? (
+          <EmptyNote>No {title} challenges right now. Check back soon.</EmptyNote>
+        ) : (
+          <ul className="space-y-2">
             {shown.map((c) => (
               <ChallengeListRow key={c.id} c={c} onOpen={onOpen} progress={progress} />
             ))}
           </ul>
-          {items.length > SECTION_SIZE && (
-            <button
-              type="button"
-              onClick={() => router.push(url)}
-              className="mt-2 flex min-h-11 w-full items-center justify-center gap-1 rounded-2xl border border-border-subtle bg-surface text-meta font-semibold text-rival-red"
-              data-testid={`see-all-${testId}`}
-            >
-              See all {items.length} ›
-            </button>
-          )}
-        </>
-      )}
+        )}
+      </div>
     </section>
   );
 }
+
+const endOf = (c) => (Number.isFinite(c.endsAt) ? c.endsAt : Date.parse(c.endDate) || 0);
 
 // What the Challenges page and a category's page list. `mine`, `past`, and per category: its
 // challenges, whether it has launched, and whether this account can open it.
@@ -218,16 +226,18 @@ export function useChallengeLists() {
     };
   });
   return {
+    isTrainer,
     mine: listed.filter((c) => c.joined),
-    past: orderChallenges(visible.filter(isPast), now).reverse(),
+    // Most recently ended first.
+    past: visible.filter(isPast).sort((a, b) => endOf(b) - endOf(a) || a.title.localeCompare(b.title)),
     categories,
   };
 }
 
 // The Challenges page: My Challenges (hidden if none), then each category (Running, HYROX, DEKA,
-// Strength) as a heading with a count and its first challenges as compact rows. Tapping a heading
-// or "See all" opens the category's page with full cards; tapping a challenge opens it. Pinned
-// challenges (Admin > Challenges) come first in their category.
+// Strength) as a heading with a count and a short preview: one challenge from each group (Weekly,
+// Monthly, Daily, Max reps, For time), up to PREVIEW_SIZE. The heading or "See all →" opens the
+// category's page (/challenges/<slug>); tapping a challenge opens it.
 export default function ChallengesScreen() {
   const router = useRouter();
   const { points, judgingCount } = useChallenges();
@@ -292,15 +302,60 @@ export default function ChallengesScreen() {
   );
 }
 
-// A category's page (/challenges/category/<slug>): its challenges as full cards, grouped under
-// Weekly, Monthly, Max reps, For time and Personal (100-day); empty groups are left out. "mine" and
-// "past" list My Challenges / Past Challenges the same way, without groups.
+// The last tab used on each category's page, kept in this browser (localStorage).
+const TAB_KEY = (slug) => `kairos-challenge-tab:${slug}`;
+const TAB_EVENT = "kairos-challenge-tab";
+function subscribeTab(callback) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(TAB_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(TAB_EVENT, callback);
+  };
+}
+function readTab(slug) {
+  try {
+    return window.localStorage.getItem(TAB_KEY(slug));
+  } catch {
+    return null;
+  }
+}
+function saveTab(slug, key) {
+  try {
+    window.localStorage.setItem(TAB_KEY(slug), key);
+  } catch {
+    // Private mode: the tab just isn't remembered.
+  }
+  window.dispatchEvent(new Event(TAB_EVENT));
+}
+const useSavedTab = (slug) =>
+  useSyncExternalStore(
+    subscribeTab,
+    () => readTab(slug),
+    () => null
+  );
+
+const BackArrow = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M15 18 9 12l6-6" />
+  </svg>
+);
+
+// A category's page (/challenges/<slug>, e.g. /challenges/running): a back arrow, the category's
+// name, and tabs Weekly | Monthly | Daily | Max | For time (only those with challenges). Each tab
+// lists its challenges in order (pinned, then easiest to hardest) as rows with their dates (or
+// "Starts when you join") and Join / Joined. The last tab used is remembered per category. Every
+// category's page looks the same. A category that hasn't launched shows Coming Soon to members;
+// admin and trainer accounts see it in full. "mine" and "past" list My Challenges and Past
+// Challenges the same way, without tabs.
 export function ChallengeCategoryScreen({ slug }) {
   const router = useRouter();
-  const { mine, past, categories } = useChallengeLists();
+  const { mine, past, categories, isTrainer } = useChallengeLists();
   const { loaded } = useChallenges();
+  const savedTab = useSavedTab(slug);
   const openChallenge = (id) => router.push(`/challenges/${id}`);
 
+  const known = CHALLENGE_CATEGORIES.find((c) => categorySlug(c.name) === slug);
   const cat =
     slug === "mine"
       ? { name: "mine", title: "My Challenges", items: mine, launched: true, locked: false, flat: true }
@@ -308,65 +363,93 @@ export function ChallengeCategoryScreen({ slug }) {
         ? { name: "past", title: "Past Challenges", items: past, launched: true, locked: false, flat: true }
         : (() => {
             const found = categories.find((c) => categorySlug(c.name) === slug);
-            return found ? { ...found, title: found.name } : null;
+            if (found) return { ...found, title: found.name };
+            // A category with nothing this account can see yet (Olympic Weightlifting).
+            return known ? { name: known.name, title: known.name, items: [], launched: known.launched, locked: !canOpenChallengeCategory(known.name, isTrainer) } : null;
           })();
-  const groups = !cat
-    ? []
-    : cat.flat
-      ? [{ key: "all", title: null, items: cat.items }]
-      : CATEGORY_GROUPS.map((g) => ({ ...g, items: cat.items.filter((c) => groupOf(c) === g.key) })).filter((g) => g.items.length > 0);
+  const tabs = !cat || cat.flat ? [] : CATEGORY_GROUPS.map((g) => ({ ...g, items: cat.items.filter((c) => groupOf(c) === g.key) })).filter((g) => g.items.length > 0);
+  const tab = tabs.find((t) => t.key === savedTab) || tabs[0] || null;
+  const list = cat?.flat ? cat.items : tab?.items || [];
 
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-background">
       <TopBar />
       <main className="mx-auto w-full max-w-md flex-1 pb-28 lg:max-w-3xl">
-        <div className="px-4 pt-6">
-          <button type="button" onClick={() => router.push("/challenges")} className="-ml-1 min-h-11 px-1 text-meta font-semibold text-muted">
-            ← Challenges
+        <div className="flex items-center gap-2 px-4 pt-6">
+          <button
+            type="button"
+            onClick={() => router.push("/challenges")}
+            aria-label="Back to Challenges"
+            className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground-secondary hover:bg-surface-raised hover:text-foreground"
+            data-testid="category-back"
+          >
+            <BackArrow />
           </button>
           {cat ? (
-            <h1 className="mt-1 flex items-center gap-2.5 text-display text-foreground" data-testid="category-title">
-              {!cat.flat && <CategoryIcon category={cat.name} size={26} className="shrink-0 text-rival-red" />}
-              <span className="min-w-0">
-                {cat.title}
-                {!cat.locked && <span className="ml-2 text-heading font-normal text-muted-2">{cat.items.length}</span>}
-              </span>
+            <h1 className="flex min-w-0 items-center gap-2.5 text-heading text-foreground" data-testid="category-title">
+              {!cat.flat && <CategoryIcon category={cat.name} size={24} className="shrink-0 text-rival-red" />}
+              <span className="min-w-0 truncate">{cat.title}</span>
               {!cat.launched && <ComingSoonBadge />}
-              {!cat.launched && <AdminPreviewBadge />}
+              {!cat.launched && !cat.locked && <AdminPreviewBadge />}
             </h1>
           ) : (
-            <h1 className="mt-1 text-display text-foreground">{loaded ? "Category not found" : "Loading…"}</h1>
+            <h1 className="text-heading text-foreground">{loaded ? "Category not found" : "Loading…"}</h1>
           )}
         </div>
 
-        {cat?.locked ? (
-          <p className="mx-4 mt-6 rounded-2xl border border-dashed border-border-subtle px-4 py-6 text-center text-meta text-muted-2">
-            {cat.title} challenges are on the way. Check back soon.
-          </p>
-        ) : cat && groups.length === 0 ? (
-          <p className="mx-4 mt-6 rounded-2xl border border-dashed border-border-subtle px-4 py-6 text-center text-meta text-muted-2">
-            No {cat.title} challenges right now. Check back soon.
-          </p>
-        ) : (
-          groups.map((g) => (
-            <section key={g.key} className="mt-6 px-4" data-testid={`group-${g.key}`}>
-              {g.title && (
-                <h2 className="text-label uppercase text-muted-2">
-                  {g.title} <span className="font-normal">· {g.items.length}</span>
-                </h2>
-              )}
-              <div className="mt-3 grid gap-4 lg:grid-cols-2">
-                {g.items.map((c) =>
-                  cat.name === "mine" ? (
-                    <HomeChallengeCard key={c.id} c={c} showProgress className="w-full" />
-                  ) : (
-                    <ChallengeCard key={c.id} challenge={c} onOpen={openChallenge} className="w-full" />
-                  )
-                )}
-              </div>
-            </section>
-          ))
+        {tabs.length > 0 && !cat.locked && (
+          <div className="sticky top-0 z-20 mt-4 border-b border-border-subtle bg-background/95 backdrop-blur">
+            <div role="tablist" aria-label={`${cat.title} challenges`} className="flex overflow-x-auto px-2 [scrollbar-width:none]">
+              {tabs.map((t) => {
+                const on = t.key === tab.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => saveTab(slug, t.key)}
+                    className={`-mb-px flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-meta font-semibold ${
+                      on ? "border-rival-red text-foreground" : "border-transparent text-muted-2 hover:text-foreground"
+                    }`}
+                    data-testid={`tab-${t.key}`}
+                  >
+                    {t.tab}
+                    <span className={`rounded-full px-1.5 text-[10px] font-bold ${on ? "bg-rival-red/15 text-rival-red" : "bg-surface-raised text-muted"}`}>{t.items.length}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
+
+        <div className="mt-5 px-4">
+          {cat?.locked ? (
+            <EmptyNote testId="category-coming-soon">
+              <span className="block text-subheading text-foreground">Coming Soon</span>
+              <span className="mt-1 block">{cat.title} challenges are on the way. Check back soon.</span>
+            </EmptyNote>
+          ) : cat && list.length === 0 ? (
+            loaded ? (
+              <EmptyNote>No {cat.flat ? cat.title : `${cat.title} challenges`} right now. Check back soon.</EmptyNote>
+            ) : null
+          ) : (
+            cat && (
+              <section data-testid={tab ? `group-${tab.key}` : "group-all"} role={tab ? "tabpanel" : undefined}>
+                {tab && (
+                  <h2 className="mb-3 text-label uppercase text-muted-2">
+                    {tab.title} <span className="font-normal">· {tab.items.length}</span>
+                  </h2>
+                )}
+                <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+                  {list.map((c) => (
+                    <ChallengeListRow key={c.id} c={c} onOpen={openChallenge} progress={cat.name === "mine"} action={cat.name !== "mine" && cat.name !== "past"} />
+                  ))}
+                </ul>
+              </section>
+            )
+          )}
+        </div>
       </main>
       <BottomNav wide />
     </div>

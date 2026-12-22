@@ -330,7 +330,8 @@ export function ChallengesProvider({ children }) {
   const logTraining = async (id, entry) => {
     const result = await callApi(`/api/challenges/${id}/logs`, { method: "POST", body: entry });
     if (result.ok) {
-      applyParticipation(id, result.participation, result.points);
+      // The mile a day also changes the running mileage challenges the run counted toward.
+      applyParticipations(id, result);
       requestPointsCheck();
     }
     return result;
@@ -338,7 +339,7 @@ export function ChallengesProvider({ children }) {
 
   const deleteTrainingLog = async (id, logId) => {
     const result = await callApi(`/api/challenges/${id}/logs?log=${encodeURIComponent(logId)}`, { method: "DELETE" });
-    if (result.ok) applyParticipation(id, result.participation, result.points);
+    if (result.ok) applyParticipations(id, result);
     return result;
   };
 

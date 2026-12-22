@@ -114,31 +114,40 @@ export const STRENGTH_CHALLENGES = [
 // member's 100 days begin the day they join. Their versions, goals, rest passes, strict mode,
 // milestones and reminder times are in app/lib/hundredDays.js.
 for (const d of DAILY_CHALLENGES) {
+  const miles = d.unitShort === "mi";
   STRENGTH_CHALLENGES.push({
     id: d.id,
     type: "training",
+    ...(d.category ? { category: d.category } : {}),
     title: d.title,
-    summary: `Your 100 days start the day you join. Log your ${d.exercise} through the day until you hit your goal.`,
-    description: `Pick ${d.versions.map((v) => `${v.label} (${v.detail.replace(/ a day$/, "")})`).join(", ").replace(/, ([^,]*)$/, " or $1")} and hit that number every day for 100 days. Log sets through the day; every set counts toward today's goal.`,
+    summary: miles
+      ? "Your 100 days start the day you join. Run your miles every day; every run you log counts, here and toward your running mileage challenges."
+      : `Your 100 days start the day you join. Log your ${d.exercise} through the day until you hit your goal.`,
+    description: miles
+      ? `Pick ${d.versions.map((v) => `${v.label} (${v.detail.replace(/ a day$/, "")})`).join(" or ")} and cover that distance every day for 100 days. Several runs in a day add up.`
+      : `Pick ${d.versions.map((v) => `${v.label} (${v.detail.replace(/ a day$/, "")})`).join(", ").replace(/, ([^,]*)$/, " or $1")} and hit that number every day for 100 days. Log sets through the day; every set counts toward today's goal.`,
     goal: "Your daily goal, 100 days in a row",
     startDay: OPENS_ON,
     endDay: CLOSES_ON,
     log: "reps",
     logUnit: d.exercise,
+    ...(d.decimals ? { logDecimals: true } : {}),
     target: { kind: "hundred-days", days: TOTAL_DAYS },
     rolling: true,
     hundredDays: true,
     exercise: d.exercise,
     duration: "100 Days",
     startLabel: "the day you join",
-    safetyTip: SAFETY_TIP,
+    safetyTip: d.safetyTip || SAFETY_TIP,
     badgeTitle: `${d.title} — Completed`,
     badgeDetail: FINISH_LINE,
     standard: d.standard === "push-ups" ? PUSH_UP_STANDARD : d.standard,
-    plan: {
-      steps: [{ name: `${d.short}, spread through the day`, sets: "As many as you need", reps: "Your daily goal", rest: "Hours, if you like" }],
-      notes: SAFETY_TIP,
-    },
+    plan: miles
+      ? { steps: [{ name: "Run", sets: "1 or more runs", reps: "Your daily miles", rest: "Until tomorrow" }], notes: d.safetyTip }
+      : {
+          steps: [{ name: `${d.short}, spread through the day`, sets: "As many as you need", reps: "Your daily goal", rest: "Hours, if you like" }],
+          notes: SAFETY_TIP,
+        },
   });
 }
 
@@ -198,7 +207,7 @@ function toChallenge(c) {
   const training = c.type === "training";
   return {
     ...c,
-    category: "Strength",
+    category: c.category || "Strength",
     kind: training ? TRAINING_KIND : COMPETITIVE_KIND,
     startDate: displayDay(c.startDay),
     endDate: displayDay(c.endDay),
@@ -212,7 +221,7 @@ function toChallenge(c) {
     leaderboard: [],
     accent: training ? "from-slate-600 to-slate-800" : "from-rival-red to-rival-red-dim",
     badgeTitle: c.badgeTitle || `${c.title} — Completed`,
-    badgeDetail: c.badgeDetail || `Strength · ${c.goal} · ${displayDay(c.startDay)} – ${displayDay(c.endDay)}`,
+    badgeDetail: c.badgeDetail || `${c.category || "Strength"} · ${c.goal} · ${displayDay(c.startDay)} – ${displayDay(c.endDay)}`,
   };
 }
 

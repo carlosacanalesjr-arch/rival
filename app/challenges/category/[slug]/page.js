@@ -1,7 +1,7 @@
-import { ChallengeCategoryScreen } from "@/app/components/ChallengesScreen";
+import { redirect } from "next/navigation";
 
-// One category of the Challenges page (or "mine" / "past"): its challenges as full cards, grouped.
-export default async function ChallengeCategoryPage({ params }) {
+// The old address of a category's page: it's /challenges/<slug> now.
+export default async function OldChallengeCategoryPage({ params }) {
   const { slug } = await params;
-  return <ChallengeCategoryScreen slug={slug} />;
+  redirect(`/challenges/${encodeURIComponent(slug)}`);
 }

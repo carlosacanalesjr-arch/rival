@@ -222,8 +222,9 @@ export function publicParticipation(p) {
               value: l.value,
               date: l.date,
               at: l.at,
-              // The 100-day daily challenges take no photo.
-              photoUrl: p.rollingStart ? null : logPhotoPath(p.challengeId, p.userId, l.id),
+              // The 100-day daily challenges take no photo, except an optional one on the mile a day.
+              photoUrl: p.rollingStart && !l.hasPhoto ? null : logPhotoPath(p.challengeId, p.userId, l.id),
+              ...(l.fromRun ? { fromRun: true } : {}),
             })),
           completedAt: p.completedAt ?? null,
         }

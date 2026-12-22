@@ -106,9 +106,9 @@ export default function DailyChallengeReminder() {
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-sm text-foreground-secondary">Finish today&apos;s set.</p>
+        <p className="mt-2 text-sm text-foreground-secondary">{due.every((d) => d.unit === "mi") ? "Get today's run in." : "Finish today's set."}</p>
         <button type="button" autoFocus onClick={() => logReps(due[0].id)} className="btn btn-primary mt-5 w-full">
-          Log reps
+          {due[0].unit === "mi" ? "Log a run" : "Log reps"}
         </button>
         <button type="button" onClick={later} className="btn btn-secondary mt-2 w-full">
           Later

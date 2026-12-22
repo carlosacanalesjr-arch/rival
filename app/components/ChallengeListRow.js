@@ -3,6 +3,7 @@
 import CategoryIcon from "@/app/components/CategoryIcon";
 import { ChallengeProgress, whenLabel } from "@/app/components/ChallengeCards";
 import AdminPreviewBadge from "@/app/components/AdminPreviewBadge";
+import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import { LENGTH_FILTERS, TYPE_FILTERS, challengeLength, challengeType, memberHiddenReason, pinRank } from "@/app/lib/challengeLayout";
 
 const TYPE_LABEL = Object.fromEntries(TYPE_FILTERS.map((t) => [t.key, t.label]));
@@ -14,19 +15,16 @@ export function ComingSoonBadge() {
 
 // One challenge as a compact row: icon, name, when + joined count, type/length tags, and a Joined
 // tag. Tapping opens the challenge. `progress`: the member's progress under it (My Challenges).
-// Used on the Challenges page and in the challenge menu (/challenges/browse).
-export default function ChallengeListRow({ c, onOpen, progress = false }) {
+// `action`: a Join button (or a Joined tag) on the right instead of the tag (a category's page).
+// Every row is the same height, whatever it shows. Used on the Challenges page, a category's page
+// and in the challenge menu (/challenges/browse).
+export default function ChallengeListRow({ c, onOpen, progress = false, action = false }) {
   const type = challengeType(c);
   const length = challengeLength(c);
   const hiddenReason = memberHiddenReason(c);
   return (
-    <li>
-      <button
-        type="button"
-        onClick={() => onOpen(c.id)}
-        className="flex w-full items-center gap-3 rounded-2xl border border-border-subtle bg-surface px-3.5 py-3 text-left"
-        data-testid="browse-result"
-      >
+    <li className="flex min-h-[76px] min-w-0 items-center rounded-2xl border border-border-subtle bg-surface" data-testid="challenge-row" data-challenge-id={c.id}>
+      <button type="button" onClick={() => onOpen(c.id)} className="flex min-w-0 flex-1 items-center gap-3 self-stretch px-3.5 py-3 text-left" data-testid="browse-result">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rival-red/10 text-rival-red">
           <CategoryIcon category={c.category} size={20} />
         </span>
@@ -53,8 +51,17 @@ export default function ChallengeListRow({ c, onOpen, progress = false }) {
             </span>
           )}
         </span>
-        {c.joined && !progress && <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-400">Joined</span>}
+        {c.joined && !progress && !action && <JoinedTag />}
       </button>
+      {action && (
+        <span className="shrink-0 pr-3" data-testid="row-status">
+          {c.joined ? <JoinedTag /> : <ChallengeJoinButton challenge={c} size="sm" compact className="min-w-[4.5rem]" />}
+        </span>
+      )}
     </li>
   );
+}
+
+function JoinedTag() {
+  return <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-400">Joined</span>;
 }

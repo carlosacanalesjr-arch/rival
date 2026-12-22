@@ -20,7 +20,7 @@ import { useState } from "react";
 // The rotating "for you" card below it is app/components/HomeChallenges.js.
 
 export function whenLabel(c) {
-  if (c.rolling) return c.joined && c.trainingProgress?.hundred ? `Day ${c.trainingProgress.hundred.day} of 100` : "Starts the day you join";
+  if (c.rolling) return c.joined && c.trainingProgress?.hundred ? `Day ${c.trainingProgress.hundred.day} of 100` : "Starts when you join";
   if (c.kind === "running-goal") return `${c.dateRange} · ${c.upcoming ? `Starts ${c.startLabel}` : endsInLabel(c)}`;
   return c.upcoming ? `Starts ${c.startLabel}` : endsInLabel(c);
 }

@@ -51,6 +51,9 @@ import {
   centralToday,
   dayTotalsFrom,
   isHundredDays,
+  DAILY_CHALLENGES,
+  maxSetFor,
+  roundAmount,
 } from "@/app/lib/hundredDays";
 
 export class StrengthError extends Error {
@@ -146,6 +149,47 @@ export async function deleteTrainingLog(challenge, userId, logId) {
   }
   await getRedis().hdel(RESULT_PHOTOS_KEY, runPhotoKey(challenge.id, userId, logId));
   return { ...(await settleLogs(challenge, p, logs.filter((l) => l.id !== logId))), log: deleted };
+}
+
+// --- runs that count toward the mile a day ---------------------------------------------------
+// A run logged on a running mileage challenge also counts toward "1 Mile a Day – 100 Days"
+// (app/lib/hundredDays.js, countsTowardRunningGoals) when the member is in it: a log with the
+// run's id, for a day that can still be logged there (today or yesterday, not before their start).
+// Returns the changed records. Call under the member's lock.
+const runDailyChallenges = () => DAILY_CHALLENGES.filter((d) => d.countsTowardRunningGoals).map((d) => getChallenge(d.id)).filter(Boolean);
+
+export async function mirrorRunToDaily(userId, { id, miles, date }) {
+  const changed = [];
+  const today = centralToday();
+  if (date > today || date < addDays(today, -BACKFILL_DAYS)) return changed;
+  for (const challenge of runDailyChallenges()) {
+    const p = await getParticipant(challenge.id, userId);
+    if (!p || p.disqualified || p.completedAt || !p.rollingStart || date < p.rollingStart) continue;
+    if ((p.logs || []).some((l) => l.id === id)) continue;
+    try {
+      const value = roundAmount(challenge, Math.min(miles, maxSetFor(challenge)));
+      const { updated } = await addTrainingLog(challenge, userId, { id, value, date, proof: { fromRun: true } });
+      changed.push(updated);
+    } catch (err) {
+      if (!(err instanceof StrengthError)) throw err;
+    }
+  }
+  return changed;
+}
+
+export async function unmirrorRunFromDaily(userId, runId) {
+  const changed = [];
+  for (const challenge of runDailyChallenges()) {
+    const p = await getParticipant(challenge.id, userId);
+    if (!p || !(p.logs || []).some((l) => l.id === runId)) continue;
+    try {
+      changed.push((await deleteTrainingLog(challenge, userId, runId)).updated);
+    } catch (err) {
+      // An earlier day's log stays (those days are settled).
+      if (!(err instanceof StrengthError)) throw err;
+    }
+  }
+  return changed;
 }
 
 // --- competitive videos -----------------------------------------------------------------------

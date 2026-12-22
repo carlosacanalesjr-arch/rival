@@ -170,14 +170,51 @@ export async function deleteRun(challenge, userId, runId) {
 async function otherJoinedGoals(challenge, userId, date, isAdmin) {
   // Custom goal challenges keep their sessions to themselves.
   if (challenge.custom) return [];
-  const candidates = currentRunningGoalChallenges(Date.now(), [challenge.sport || "run"]).filter(
-    (c) => c.id !== challenge.id && isChallengeOpen(c) && canOpenChallenge(c, isAdmin) && isValidRunDate(c, date)
+  return joinedGoals(challenge.sport || "run", userId, date, isAdmin, challenge.id);
+}
+
+async function joinedGoals(sport, userId, date, isAdmin, exceptId = null) {
+  const candidates = currentRunningGoalChallenges(Date.now(), [sport]).filter(
+    (c) => c.id !== exceptId && isChallengeOpen(c) && canOpenChallenge(c, isAdmin) && isValidRunDate(c, date)
   );
   if (candidates.length === 0) return [];
   const records = await getRedis().hmget(PARTICIPANTS_KEY, ...candidates.map((c) => participantKey(c.id, userId)));
   return candidates
     .map((c) => ({ challenge: c, participant: records?.[participantKey(c.id, userId)] || null }))
     .filter(({ participant }) => participant && !participant.disqualified);
+}
+
+// A run logged on "1 Mile a Day – 100 Days" (app/lib/hundredDays.js, countsTowardRunningGoals):
+// it also counts toward every open running mileage goal the member has joined whose window includes
+// its day, with the same id (so deleting it takes it off them too). Its photo is optional there, so
+// these copies are saved as "needs review". One that can't take it is skipped.
+// Returns { results: [{ challenge, participant, earned, newlyReached }], total }.
+export async function logRunToRunningGoals(userId, run, { isAdmin = false } = {}) {
+  const results = [];
+  for (const other of await joinedGoals("run", userId, run.date, isAdmin)) {
+    if ((other.participant.runs?.length || 0) >= MAX_RUNS_PER_CHALLENGE) continue;
+    if (other.participant.runs?.some((r) => r.id === run.id)) continue;
+    try {
+      results.push({ challenge: other.challenge, ...(await logRun(other.challenge, userId, run)) });
+    } catch (err) {
+      if (!(err instanceof RunError)) throw err;
+    }
+  }
+  return { results, total: await getPointsTotal(userId) };
+}
+
+// Takes such a run off every open running goal it was copied to. Returns [record].
+export async function deleteRunFromRunningGoals(userId, runId, { isAdmin = false } = {}) {
+  const candidates = currentRunningGoalChallenges(Date.now(), ["run"]).filter((c) => isChallengeOpen(c) && canOpenChallenge(c, isAdmin));
+  if (!candidates.length) return [];
+  const records = await getRedis().hmget(PARTICIPANTS_KEY, ...candidates.map((c) => participantKey(c.id, userId)));
+  const changed = [];
+  for (const c of candidates) {
+    const p = records?.[participantKey(c.id, userId)];
+    if (!p || p.disqualified || !p.runs?.some((r) => r.id === runId)) continue;
+    changed.push((await deleteRun(c, userId, runId)).participant);
+  }
+  return changed;
 }
 
 // Logs one run to `challenge` and to every other open running goal the member has joined whose
