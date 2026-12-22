@@ -309,6 +309,10 @@ export async function feed(viewerId, { limit = 30 } = {}) {
       createdAt: a.created_at,
       mine: a.user_id === viewerId,
       author: people[a.user_id] || { id: a.user_id, name: "Athlete" },
+      // An Olympic Weightlifting PR with a video (liftStore.js): it can be watched and disputed.
+      ...(typeof a.ref === "string" && a.ref.startsWith("liftpr:")
+        ? { liftPr: { challengeId: a.ref.split(":")[1], logId: a.ref.split(":")[2], userId: a.user_id } }
+        : {}),
       fires: fires.length,
       fired: fires.some((r) => r.user_id === viewerId),
       comments: visibleComments

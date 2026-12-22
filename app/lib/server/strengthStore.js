@@ -279,9 +279,8 @@ export async function getReviewQueue() {
         overallRank: entry.rank,
         score: p.score,
         unit: challenge.custom || challenge.hyroxTest || challenge.dekaTest || challenge.wallBallTest || challenge.maxRepTest || challenge.catalogTest ? challenge.unit : "push-ups",
-        // How the score reads (Sinclair, a time…), and a lift's weight and bodyweight.
+        // How the score reads (a time, meters…).
         scoreText: formatChallengeScore(challenge, p.score),
-        lift: p.liftKg ? { liftKg: p.liftKg, bodyweightKg: p.bodyweightKg, sex: p.liftSex } : null,
         photoOnly: Boolean(challenge.photoTimeTrial),
         scoreFormat: challenge.scoreFormat || null,
         submittedAt: p.submittedAt,

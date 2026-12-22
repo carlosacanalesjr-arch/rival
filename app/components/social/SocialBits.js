@@ -95,12 +95,13 @@ export function Sheet({ children, onClose, label }) {
   );
 }
 
-export function SheetButton({ children, onClick, danger }) {
+export function SheetButton({ children, onClick, danger, disabled = false }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`min-h-12 w-full rounded-xl px-4 text-sm font-semibold hover:bg-surface-raised ${danger ? "text-rival-red" : "text-foreground"}`}
+      disabled={disabled}
+      className={`min-h-12 w-full rounded-xl px-4 text-sm font-semibold hover:bg-surface-raised disabled:opacity-50 ${danger ? "text-rival-red" : "text-foreground"}`}
     >
       {children}
     </button>

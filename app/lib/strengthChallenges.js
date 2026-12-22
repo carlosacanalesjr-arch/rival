@@ -29,6 +29,7 @@
 
 import { zonedDate } from "@/app/lib/challengeTimeZone";
 import { formatGroupFor, secondsLabel, secondsShort } from "@/app/lib/challengeFormats";
+import { formatKg, liftHistory } from "@/app/lib/liftLog";
 import { CLOSES_ON, DAILY_CHALLENGES, FINISH_LINE, OPENS_ON, SAFETY_TIP, TOTAL_DAYS, progressFor } from "@/app/lib/hundredDays";
 
 // Video rules for competitive challenges. MAX_VIDEO_MB must match file_size_limit for the
@@ -195,6 +196,7 @@ export function formatDuration(seconds) {
 export const logUnitWord = (challenge) => challenge?.logUnit || "push-ups";
 
 export function formatLogValue(challenge, value) {
+  if (challenge.log === "weight") return formatKg(value);
   return challenge.log === "time"
     ? formatDuration(value)
     : `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${logUnitWord(challenge)}`;
@@ -507,6 +509,13 @@ export function trainingProgress(challenge, logs = [], p = null, now = Date.now(
       score: total,
       label: `${total.toLocaleString("en-US", { maximumFractionDigits: 2 })} / ${target.total.toLocaleString()} ${logUnitWord(challenge)}`,
     };
+  }
+  // lift: Olympic Weightlifting PR tracking (app/lib/liftLog.js). Ongoing: never "completed" (no
+  // goal to reach); the PR badges are counted across every lift (liftSummary).
+  if (target.kind === "lift") {
+    const { best, prs } = liftHistory(logs);
+    if (best == null) return { completed: false, percent: 0, score: null, label: "Not logged yet" };
+    return { completed: false, percent: 100, score: best, label: `Best: ${formatKg(best)}${prs ? ` · ${prs} PR${prs === 1 ? "" : "s"}` : " · baseline set"}`, prs };
   }
   // best: the member's best log (personal tests, app/lib/testCatalog.js): longest or most for a hold
   // or a set, fastest for a carry. Logging once earns the badge; `milestones` (seconds or reps)

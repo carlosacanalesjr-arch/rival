@@ -8,6 +8,9 @@ import { submitReport } from "@/app/lib/ReportsContext";
 import { ACTIVITY_LABELS, timeAgo } from "@/app/lib/social";
 import ReportModal from "@/app/components/explore/ReportModal";
 import { Avatar, Confirm, FollowButton, PersonRow, Sheet, SheetButton } from "@/app/components/social/SocialBits";
+import { VideoLightbox } from "@/app/components/strength/CompetitiveSubmitModal";
+import { disputeLiftVideo, fetchLiftVideo } from "@/app/lib/liftClient";
+import { DISPUTE_STAKE_POINTS, MAX_REASON_LENGTH } from "@/app/lib/challengeDisputes";
 
 // Home's Friends feed (app/lib/server/socialStore.js): what the people a member follows have
 // done (program workouts, runs and sessions, challenge finishes and placements, badges, personal
@@ -302,6 +305,7 @@ function ActivityCard({ activity: a, now, onUpdate, onDrop, onReload, flash }) {
         >
           {a.comments.length > 0 ? `Comments (${a.comments.length})` : "Comment"}
         </button>
+        {a.liftPr && <LiftPrVideo pr={a.liftPr} mine={a.mine} name={a.author.name} flash={flash} />}
       </div>
 
       {open && (
@@ -401,6 +405,68 @@ function ActivityCard({ activity: a, now, onUpdate, onDrop, onReload, flash }) {
         />
       )}
     </article>
+  );
+}
+
+// An Olympic Weightlifting PR with a video (app/lib/liftLog.js): watch it, and dispute it if it
+// breaks the rules (an admin decides; a dispute that's rejected costs the stake, like every dispute).
+function LiftPrVideo({ pr, mine, name, flash }) {
+  const [url, setUrl] = useState(null);
+  const [disputing, setDisputing] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const watch = async () => {
+    const result = await fetchLiftVideo(pr);
+    if (!result.ok || !result.url) return flash(result.error || "Couldn't open the video.");
+    setUrl(result.url);
+  };
+  const send = async () => {
+    setBusy(true);
+    const result = await disputeLiftVideo({ ...pr, reason });
+    setBusy(false);
+    if (!result.ok) return flash(result.error || "Couldn't send your dispute.");
+    setDisputing(false);
+    setReason("");
+    flash("Thanks. An admin will review the video.");
+  };
+
+  return (
+    <>
+      <button type="button" onClick={watch} className="min-h-9 rounded-full border border-border-subtle px-3 text-xs font-bold text-foreground-secondary" data-testid="watch-pr-video">
+        ▶ Watch
+      </button>
+      {!mine && (
+        <button type="button" onClick={() => setDisputing(true)} className="min-h-9 rounded-full px-2 text-xs font-semibold text-muted-2 hover:text-foreground">
+          Dispute
+        </button>
+      )}
+      {url && <VideoLightbox url={url} onClose={() => setUrl(null)} />}
+      {disputing && (
+        <Sheet onClose={() => setDisputing(false)} label="Dispute this PR video">
+          <div className="space-y-3 p-1">
+            <p className="text-sm font-bold text-foreground">Dispute {name}&apos;s PR video?</p>
+            <p className="text-meta text-muted">
+              A PR video shows the plates loaded at the start, the full lift, and the one-time code at the end. An admin decides. If the video stands, you lose{" "}
+              {DISPUTE_STAKE_POINTS} points.
+            </p>
+            <textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={MAX_REASON_LENGTH}
+              rows={3}
+              placeholder="What's wrong with it?"
+              aria-label="Reason"
+              className="w-full rounded-xl border border-border-subtle bg-background p-3 text-sm text-foreground placeholder:text-muted-2"
+            />
+            <SheetButton danger onClick={send} disabled={busy || reason.trim().length < 5}>
+              {busy ? "Sending…" : "Send dispute"}
+            </SheetButton>
+            <SheetButton onClick={() => setDisputing(false)}>Cancel</SheetButton>
+          </div>
+        </Sheet>
+      )}
+    </>
   );
 }
 

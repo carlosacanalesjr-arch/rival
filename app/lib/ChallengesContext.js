@@ -210,7 +210,9 @@ export function ChallengesProvider({ children }) {
         // Strength training challenges: reached the target (the completion badge).
         // The 100-day challenge: from today's progress (a rest pass can finish it overnight).
         completed:
-          runningGoal || training
+          c.liftLog
+            ? false
+            : runningGoal || training
             ? (Boolean(mine?.completedAt) || Boolean(training?.hundred?.completed)) && !mine?.disqualified
             : undefined,
         trainingProgress: training,

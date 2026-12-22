@@ -23,6 +23,7 @@ import { replaceRegistry, withControls } from "@/app/lib/challengeRegistry";
 import { formatTenths } from "@/app/lib/hyroxTests";
 import { ATTEMPTS_RULE } from "@/app/lib/challengeAttempts";
 import { formatDuration, COMPETITIVE_KIND, TRAINING_KIND, MAX_VIDEO_SECONDS } from "@/app/lib/strengthChallenges";
+import { cleanMeetSettings, MEET_TYPE, MEETS_AVAILABLE } from "@/app/lib/liftMeets";
 
 // ---------------------------------------------------------------------------------------------
 // Options the builder offers
@@ -32,6 +33,14 @@ export const CUSTOM_TYPES = [
   { id: "max_effort", label: "Max effort in a time limit", hint: "Most in a set time, on video. One result each." },
   { id: "time_trial", label: "Time trial", hint: "Fastest time wins. One result each." },
   { id: "training", label: "Training / personal", hint: "Log progress toward a target. Badge only, no leaderboard." },
+  // Olympic Weightlifting online meets (app/lib/liftMeets.js): the settings are kept, but a meet
+  // can't be saved until meets are built.
+  {
+    id: MEET_TYPE,
+    label: "Online meet (Olympic Weightlifting)",
+    hint: "Divisions by gender, age group and bodyweight class, 3 attempts per lift. Coming later.",
+    comingSoon: !MEETS_AVAILABLE,
+  },
 ];
 
 export const CUSTOM_UNITS = [
@@ -105,6 +114,7 @@ export function normalizeDef(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   const errors = [];
   const type = CUSTOM_TYPES.some((t) => t.id === r.type) ? r.type : "goal";
+  if (type === MEET_TYPE && !MEETS_AVAILABLE) errors.push("Online meets are coming later. Pick another type for now.");
   const unit = CUSTOM_UNITS.some((u) => u.id === r.unit) ? r.unit : "reps";
   const def = {
     title: str(r.title, 80),
@@ -129,6 +139,8 @@ export function normalizeDef(raw) {
     maxParticipants: num(r.maxParticipants),
     visibility: VISIBILITIES.some((v) => v.id === r.visibility) ? r.visibility : "draft",
     publishAt: str(r.publishAt, 16),
+    // Online meets (liftMeets.js): lifts, 3 attempts per lift, divisions, minimum per division.
+    ...(type === MEET_TYPE ? { meet: cleanMeetSettings(r.meet) } : {}),
     image:
       r.image && typeof r.image === "object" && typeof r.image.url === "string" && /^https:\/\//.test(r.image.url)
         ? {
@@ -306,8 +318,6 @@ export function formatChallengeScore(challenge, score) {
   if (challenge?.scoreFormat === "time") return formatDuration(score);
   if (challenge?.scoreFormat === "time-tenths") return formatTenths(score);
   if (challenge?.scoreFormat === "meters") return `${Number(score).toLocaleString("en-US")} m`;
-  // Olympic Weightlifting (testCatalog.js): the Sinclair score, 2 decimals.
-  if (challenge?.scoreFormat === "lift") return `${Number(score).toFixed(2)} Sinclair`;
   if (challenge?.custom && challenge.unit && unitInfo(challenge.unit)) return formatUnitAmount(challenge.unit, score);
   return `${Number(score).toLocaleString()} ${challenge?.unit || ""}`.trim();
 }
@@ -329,6 +339,8 @@ export function parseTime(text) {
 export function buildCustomChallenges(row) {
   const def = row?.def;
   if (!row || !CUSTOM_ID_PATTERN.test(row.id) || !def || typeof def !== "object") return [];
+  // Online meets aren't built yet (liftMeets.js): never shown to members.
+  if (def.type === MEET_TYPE && !MEETS_AVAILABLE) return [];
   const startsAt = centralInputToMs(def.startsAt);
   const plannedEnd = centralInputToMs(def.endsAt);
   if (startsAt == null || plannedEnd == null || plannedEnd <= startsAt) return [];

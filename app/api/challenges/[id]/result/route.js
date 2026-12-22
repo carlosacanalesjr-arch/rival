@@ -22,7 +22,7 @@ import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore"
 import { isHyroxTest, isValidHyroxScore } from "@/app/lib/hyroxTests";
 import { isDekaTest, isValidDekaScore } from "@/app/lib/dekaTests";
 import { isWallBallTest } from "@/app/lib/hyroxWallBalls";
-import { isCatalogTest, isLiftTest, isMonitorTest, isValidCatalogScore, LIFT_LIMITS, roundKg, sinclairScore, toKg } from "@/app/lib/testCatalog";
+import { isCatalogTest, isMonitorTest, isValidCatalogScore } from "@/app/lib/testCatalog";
 import { divisionNoun } from "@/app/lib/competitionDivisions";
 import {
   consumeProofCode,
@@ -74,23 +74,6 @@ export async function POST(request, { params }) {
   if (challenge.paused) return Response.json({ error: "This challenge is paused. Try again later." }, { status: 409 });
 
   const body = (await request.json().catch(() => null)) || {};
-  // Olympic Weightlifting (testCatalog.js): the weight lifted and the bodyweight (kg or lb, stored
-  // in kg), and the score is worked out here: the Sinclair total for the member's sex.
-  let lift = null;
-  if (isLiftTest(challenge)) {
-    const liftKg = roundKg(toKg(body.liftWeight, body.liftUnit === "lb" ? "lb" : "kg"));
-    const bodyweightKg = roundKg(toKg(body.bodyweight, body.bodyweightUnit === "lb" ? "lb" : "kg"));
-    const sex = body.liftSex === "women" ? "women" : body.liftSex === "men" ? "men" : null;
-    if (!Number.isFinite(liftKg) || liftKg < LIFT_LIMITS.minKg || liftKg > LIFT_LIMITS.maxKg) {
-      return Response.json({ error: "Enter the weight you lifted." }, { status: 400 });
-    }
-    if (!Number.isFinite(bodyweightKg) || bodyweightKg < LIFT_LIMITS.minBodyweightKg || bodyweightKg > LIFT_LIMITS.maxBodyweightKg) {
-      return Response.json({ error: "Enter your bodyweight." }, { status: 400 });
-    }
-    if (!sex) return Response.json({ error: "Pick the Sinclair table: men or women." }, { status: 400 });
-    lift = { liftKg, bodyweightKg, liftSex: sex, liftEntered: { weight: Number(body.liftWeight), unit: body.liftUnit === "lb" ? "lb" : "kg" } };
-    body.score = sinclairScore(liftKg, bodyweightKg, sex);
-  }
   const score = Number(body.score);
   if (!Number.isFinite(score) || score < 0) return Response.json({ error: "Enter a valid result" }, { status: 400 });
   // Custom challenges (Admin > Challenges): time trials are seconds (fastest wins), the rest are in
@@ -123,8 +106,6 @@ export async function POST(request, { params }) {
       if (isCatalogTest(challenge) ? !isValidCatalogScore(challenge, score) : !isValidHyroxScore(challenge, score)) {
         return Response.json({ error: challenge.lowerIsBetter ? "Enter your time as m:ss.t" : "Enter your meters" }, { status: 400 });
       }
-    } else if (isLiftTest(challenge)) {
-      if (!isValidCatalogScore(challenge, score)) return Response.json({ error: "Check the weight and bodyweight." }, { status: 400 });
     } else if (isDekaTest(challenge) || isWallBallTest(challenge) || isMaxRepTest(challenge) || challenge.catalogMaxReps) {
       if (!isValidDekaScore(challenge, score)) {
         return Response.json({ error: `Enter your rep count (${challenge.minScore}–${challenge.maxScore}).` }, { status: 400 });
@@ -241,7 +222,6 @@ export async function POST(request, { params }) {
         ...(videoMode && photoRequired ? { photoProof: true } : {}),
         // A photo time trial's photo is its proof in the top-3 review too.
         ...(challenge.photoTimeTrial ? { photoProof: true } : {}),
-        ...(lift || {}),
         // The code, proof kind and screenshot date, replacing the previous submission's.
         proofCode: null,
         proofCodeIssuedAt: null,

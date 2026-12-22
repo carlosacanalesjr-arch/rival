@@ -64,6 +64,7 @@ export const CATEGORY_GROUPS = [
   { key: "daily", title: "Daily (100-day)", tab: "Daily" },
   { key: "max", title: "Max reps", tab: "Max" },
   { key: "time", title: "For time", tab: "For time" },
+  { key: "lifts", title: "Lift PRs", tab: "Lift PRs" },
 ];
 export const GROUP_KEYS = CATEGORY_GROUPS.map((g) => g.key);
 
@@ -71,6 +72,8 @@ export const GROUP_KEYS = CATEGORY_GROUPS.map((g) => g.key);
 // challenges under Daily, the rest (goal and personal challenges) by their length; anything longer
 // than a week goes under Monthly.
 export function groupOf(c) {
+  // Olympic Weightlifting PR tracking (app/lib/liftLog.js): ongoing, no month.
+  if (c.liftLog) return "lifts";
   const type = challengeType(c);
   if (type === "max" || type === "time") return type;
   const length = challengeLength(c);
@@ -173,13 +176,11 @@ export function difficultyOf(c) {
       Number(c.hyroxTest?.seconds),
       Number(c.dekaTest?.seconds),
       Number(c.wallBallTest?.seconds),
-      // Lifts: the rep max (1RM, 3RM…), after the timed tests.
-      c.liftTest ? 1000 + c.liftTest.reps : NaN,
       titleNumber(c.title, /(\d+)\s*(?:-\s*)?(?:s|sec|secs|second|seconds)\b/i),
       titleNumber(c.title, /(\d+)\s*(?:-\s*)?(?:min|mins|minute|minutes)\b/i, 60)
     );
   }
-  return first(Number(versionsFor(c)[0]?.goal), Number(c.target?.value), Number(c.goalAmount), Number(c.distanceMeters));
+  return first(Number(c.liftLog?.order), Number(versionsFor(c)[0]?.goal), Number(c.target?.value), Number(c.goalAmount), Number(c.distanceMeters));
 }
 
 // The order everywhere: group (CATEGORY_GROUPS), then pinned first, then easiest to hardest, then
