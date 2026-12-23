@@ -30,6 +30,7 @@
 import { zonedDate } from "@/app/lib/challengeTimeZone";
 import { formatGroupFor, secondsLabel, secondsShort } from "@/app/lib/challengeFormats";
 import { formatKg, liftHistory } from "@/app/lib/liftLog";
+import { formatLevel } from "@/app/lib/safetyPrep";
 import { CLOSES_ON, DAILY_CHALLENGES, FINISH_LINE, OPENS_ON, SAFETY_TIP, TOTAL_DAYS, progressFor } from "@/app/lib/hundredDays";
 
 // Video rules for competitive challenges. MAX_VIDEO_MB must match file_size_limit for the
@@ -197,6 +198,7 @@ export const logUnitWord = (challenge) => challenge?.logUnit || "push-ups";
 
 export function formatLogValue(challenge, value) {
   if (challenge.log === "weight") return formatKg(value);
+  if (challenge.log === "level") return formatLevel(value);
   return challenge.log === "time"
     ? formatDuration(value)
     : `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${logUnitWord(challenge)}`;

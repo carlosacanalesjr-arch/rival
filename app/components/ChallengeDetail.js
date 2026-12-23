@@ -1353,6 +1353,16 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                       `Set up your phone so your whole body, the ball and a ${challenge.seconds}-second timer are in frame, and show or say your code.`,
                       `Film the full burst (at most ${challenge.videoMaxSeconds} seconds), then enter your rep count and attach the video.`,
                     ]
+                : challenge.catalogMaxReps
+                  ? [
+                      "Read the movement standard below before you record.",
+                      "Tap Submit Results to get your one-time code (valid 30 minutes).",
+                      challenge.seconds
+                        ? `Set up your phone so your whole body and a ${challenge.seconds === 60 ? "1-minute" : `${challenge.seconds}-second`} timer are in frame.`
+                        : "Set up your phone so your whole body is in frame for the whole set.",
+                      `Do as many ${challenge.unit === "reps" ? "reps" : challenge.unit} as you can${challenge.seconds ? "" : " in one unbroken set"}, then show or say your code (at most ${challenge.videoMaxSeconds} seconds in all).`,
+                      "Enter your rep count and attach the video.",
+                    ]
                 : competitive
                   ? [
                       "Set up your phone so your whole body and the timer are in frame.",

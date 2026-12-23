@@ -1,3 +1,4 @@
+import { cleanSafetyConfig, SAFETY_MIGRATION } from "@/app/lib/safetyPrep";
 import { catalogForAdmin, cleanCatalogSettings, currentCatalogChallenges, mergeCatalogSettings } from "@/app/lib/testCatalog";
 import { cleanHomeSportMap, DEFAULT_HOME_SPORT_MAP } from "@/app/lib/homeSports";
 import { randomBytes } from "node:crypto";
@@ -180,6 +181,8 @@ function templatesPayload(saved) {
       hyrox_wall_balls: cleanWallBallSettings(saved?.hyrox_wall_balls || {}),
       strength_max_tests: cleanMaxRepSettings(saved?.strength_max_tests || {}),
       challenge_tests: cleanCatalogSettings(saved?.challenge_tests || {}),
+      // Safety Prep agencies, assessments, badge thresholds and the step test (safetyPrep.js).
+      safety_prep: cleanSafetyConfig(saved?.safety_prep || {}),
     },
     // The format picker (app/lib/challengeFormats.js): every movement with formats, the
     // competitive / personal mode each gets by the rule (challengeRules.js), and which are off.
@@ -482,6 +485,8 @@ const TEST_SETTINGS = {
   strength_max_tests: { merge: (current, body) => mergeMaxRepSettings(current, body.group, body.patch), migration: MAX_TESTS_MIGRATION },
   // The new tests, formats switched off and Olympic Weightlifting complexes (testCatalog.js).
   challenge_tests: { merge: (current, body) => mergeCatalogSettings(current, body.group, body.patch), migration: "20270109000000_challenge_tests.sql" },
+  // Safety Prep: the whole setup at once ({ patch: { config } }), Admin > Safety Prep.
+  safety_prep: { merge: (current, body) => cleanSafetyConfig(body.patch.config ?? current), migration: SAFETY_MIGRATION },
 };
 
 // Every movement that has formats, for the format switches: the older families (their formats are
@@ -538,6 +543,8 @@ async function saveTestSettings(supabase, body) {
   const { data: row, error: readError } = await supabase.from("challenge_templates").select("data").eq("key", body.key).maybeSingle();
   if (readError) throw readError;
   const data = kind.merge(row?.data || {}, body);
+  // The table holds at most 64 KB per key.
+  if (JSON.stringify(data).length > 60000) return bad("That's too much to save at once. Remove some points table rows or agencies.");
   const { error } = await supabase
     .from("challenge_templates")
     .upsert({ key: body.key, data, updated_at: new Date().toISOString() }, { onConflict: "key" });

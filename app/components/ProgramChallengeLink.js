@@ -4,7 +4,8 @@ import { goalSport } from "@/app/lib/runningGoals";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { authFetch } from "@/app/lib/authFetch";
-import { linkWords, SUGGESTION_MAX_DISMISSALS } from "@/app/lib/programChallenges";
+import { linkWords, PROGRAM_FOCUS, SUGGESTION_MAX_DISMISSALS } from "@/app/lib/programChallenges";
+import { getAgency } from "@/app/lib/safetyPrep";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
 
@@ -145,10 +146,32 @@ export function ChallengeSuggestionSheet({ programId, category, challenges, onNo
           </li>
         ))}
       </ul>
+      <SafetyAssessmentLinks programId={programId} />
       <button autoFocus onClick={onNotNow} className="btn btn-secondary mt-4 w-full">
         Not now
       </button>
     </Sheet>
+  );
+}
+
+// Public Safety Prep programs: also suggest their agencies' practice assessments (the ones listed).
+function SafetyAssessmentLinks({ programId }) {
+  const keys = PROGRAM_FOCUS[programId]?.agencies || [];
+  const agencies = keys.map((k) => getAgency(k)).filter((a) => a && !a.hidden);
+  if (!agencies.length) return null;
+  return (
+    <div className="mt-4" data-testid="suggested-assessments">
+      <p className="text-meta font-semibold text-foreground">Practice your agency&apos;s assessment</p>
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {agencies.map((a) => (
+          <li key={a.key}>
+            <Link href={`/safety-prep/${a.key}`} className="inline-flex min-h-9 items-center rounded-full border border-border-subtle px-3 text-meta font-semibold text-foreground-secondary hover:text-foreground">
+              {a.name}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

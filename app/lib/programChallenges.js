@@ -24,7 +24,33 @@ export const PROGRAM_CHALLENGE_LINKS = {
   DEKA: "DEKA",
   // Strength & Conditioning programs are Coming Soon: this starts working when they launch.
   "Strength & Conditioning": "Strength",
+  // Fire Department Prep and Law Enforcement Prep: Safety Prep challenges and agency assessments.
+  "Public Safety Prep": "Safety Prep",
 };
+
+// Per program: the challenges to suggest first (catalog bases, testCatalog.js) and the agency
+// assessments to suggest (agency keys, safetyPrep.js; ones the admin removed or hid are skipped).
+export const PROGRAM_FOCUS = {
+  p17: {
+    challenges: ["t-sp-stair-3min", "t-sp-drag-time", "t-sp-carry-time", "t-sp-step-5min", "t-sp-row-2000m"],
+    agencies: ["firefighter-cpat"],
+  },
+  p18: {
+    challenges: ["t-sp-run-1-5mi", "t-sp-pushups-1min", "t-sp-situps-1min", "t-sp-run-300m", "t-sp-step-5min"],
+    agencies: ["border-patrol-agent", "cbp-officer", "texas-dps-trooper", "fbi-special-agent"],
+  },
+};
+
+// The program's focus challenges first (keeping the order otherwise).
+export function focusFirst(challenges, programId) {
+  const order = PROGRAM_FOCUS[programId]?.challenges || [];
+  if (!order.length) return challenges;
+  const rank = (c) => {
+    const i = order.findIndex((base) => c.id.startsWith(`${base}-`));
+    return i === -1 ? order.length : i;
+  };
+  return [...challenges].sort((a, b) => rank(a) - rank(b));
+}
 
 // "Not now" this many times and the suggestion never shows again for that program.
 export const SUGGESTION_MAX_DISMISSALS = 2;
