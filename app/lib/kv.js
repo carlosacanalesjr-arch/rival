@@ -140,3 +140,6 @@ export const VIDEO_RETENTION_LAST_RUN_KEY = "rival:video-retention-last-run";
 export const liftAwardsKey = (userId) => `rival:lift-pr-awards:${userId}`;
 // id -> a dispute of one PR video: { id, challengeId, userId, logId, requesterId, reason, status, ... }
 export const LIFT_DISPUTES_KEY = "rival:lift-pr-disputes";
+// Safety Prep (app/lib/safetyPrep.js): a member's followed agencies, standards group, practice
+// assessment attempts and readiness badges, as one JSON value.
+export const safetyPrepKey = (userId) => `rival:safety-prep:${userId}`;

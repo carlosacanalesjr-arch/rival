@@ -201,9 +201,35 @@ export function orderChallenges(list, now) {
   return keyed.map((k) => k.c);
 }
 
+// Categories whose preview is a fixed pick instead of one per group: `size` challenges, the
+// admin's pinned ones first, then `defaults` (format bases: one movement each), then the rest in
+// order. Olympic Weightlifting has a single group (Lift PRs), so it shows its three main lifts.
+export const PREVIEW_PICKS = {
+  "Olympic Weightlifting": { size: 3, defaults: ["t-owl-snatch", "t-owl-clean-jerk", "t-owl-back-squat"] },
+};
+
+const baseOf = (c) => c.formatGroup?.base || pinKey(c.id);
+// Pin order of a challenge, or of its first pinned format (a collapsed movement row); -1 if none.
+const pinOrder = (c) => {
+  const ranks = [c.id, ...(c.formatOptions || []).map((o) => o.id)].map((id) => pins.ids.indexOf(pinKey(id))).filter((r) => r !== -1);
+  return ranks.length ? Math.min(...ranks) : -1;
+};
+
 // A category's preview on the Challenges page: the first challenge of each group, in group order,
-// up to `size`.
-export function previewOf(ordered, size = PREVIEW_SIZE) {
+// up to `size` (or the category's PREVIEW_PICKS).
+export function previewOf(ordered, size = PREVIEW_SIZE, category = null) {
+  const pick = category && PREVIEW_PICKS[category];
+  if (pick) {
+    const out = [];
+    const add = (c) => c && !out.includes(c) && out.length < pick.size && out.push(c);
+    ordered
+      .filter((c) => pinOrder(c) !== -1)
+      .sort((a, b) => pinOrder(a) - pinOrder(b))
+      .forEach(add);
+    pick.defaults.forEach((base) => add(ordered.find((c) => baseOf(c) === base)));
+    ordered.forEach(add);
+    return out;
+  }
   const seen = new Set();
   const out = [];
   for (const c of ordered) {

@@ -11,6 +11,8 @@ import { CHALLENGE_CATEGORIES, canOpenChallenge, canOpenChallengeCategory } from
 import CategoryIcon from "@/app/components/CategoryIcon";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
+import SafetyPrepHub from "@/app/components/safety/SafetyPrepHub";
+import { SAFETY_CATEGORY, SAFETY_HEADER } from "@/app/lib/safetyPrep";
 import OverallRankings from "@/app/components/OverallRankings";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
 import { isTrainingChallenge } from "@/app/lib/strengthChallenges";
@@ -163,7 +165,7 @@ function ListSection({ name, title, items, launched = true, locked = false, prog
   const router = useRouter();
   const url = categoryUrl(name);
   const isCategory = name !== "mine" && name !== "past";
-  const shown = isCategory ? previewOf(items, PREVIEW_SIZE) : items.slice(0, SECTION_SIZE);
+  const shown = isCategory ? previewOf(items, PREVIEW_SIZE, name) : items.slice(0, SECTION_SIZE);
   return (
     <section className="mt-10 px-4" data-testid={testId}>
       <div className="flex min-h-11 items-center gap-2 border-b border-border-subtle pb-2">
@@ -400,6 +402,16 @@ export function ChallengeCategoryScreen({ slug }) {
             <h1 className="text-heading text-foreground">{loaded ? "Category not found" : "Loading…"}</h1>
           )}
         </div>
+        {/* Safety Prep: its header line, then three sections (Fitness Challenges below, then
+            Agency Assessments and Academy Readiness from SafetyPrepHub). */}
+        {cat?.name === SAFETY_CATEGORY && (
+          <>
+            <p className="mt-1 px-4 text-body text-muted" data-testid="safety-header">
+              {SAFETY_HEADER}
+            </p>
+            {!cat.locked && <h2 className="mt-6 px-4 text-subheading text-foreground">Fitness Challenges</h2>}
+          </>
+        )}
 
         {tabs.length > 0 && !cat.locked && (
           <div className="sticky top-0 z-20 mt-4 border-b border-border-subtle bg-background/95 backdrop-blur">
@@ -454,6 +466,7 @@ export function ChallengeCategoryScreen({ slug }) {
             )
           )}
         </div>
+        {cat?.name === SAFETY_CATEGORY && !cat.locked && <SafetyPrepHub />}
       </main>
       <BottomNav wide />
     </div>

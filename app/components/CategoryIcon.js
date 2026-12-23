@@ -68,6 +68,14 @@ const PATHS = {
       <circle cx="12" cy="15" r="6" />
     </>
   ),
+  // Our own icon (a stopwatch with a check), never an agency's badge, patch or seal.
+  "Safety Prep": (
+    <>
+      <circle cx="12" cy="14" r="7" />
+      <path d="M10 2h4M12 2v5M18.5 7.5 20 6" />
+      <path d="m9.5 14 1.75 1.75L14.5 12.5" />
+    </>
+  ),
   "Public Safety Prep": (
     <>
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />

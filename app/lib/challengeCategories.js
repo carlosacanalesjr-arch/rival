@@ -22,10 +22,12 @@ export const CHALLENGE_CATEGORIES = [
   { name: "DEKA", launched: false },
   { name: "Olympic Weightlifting", launched: false },
   { name: "Strength", launched: true },
+  // Fitness Challenges, Agency Assessments and Academy Readiness badges (app/lib/safetyPrep.js).
+  // Linked with the Public Safety Prep programs (programChallenges.js).
+  { name: "Safety Prep", launched: false },
   // Removed for now (they're still programs). To bring one back, uncomment its line.
   // { name: "Strength & Conditioning", launched: false },
   // { name: "Pilates", launched: false },
-  // { name: "Public Safety Prep", launched: false },
 ];
 
 export function getChallengeCategory(name) {

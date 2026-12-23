@@ -18,6 +18,7 @@ import { applyChallengePins } from "@/app/lib/challengeLayout";
 import { applyDekaOverrides } from "@/app/lib/dekaTests";
 import { applyWallBallOverrides } from "@/app/lib/hyroxWallBalls";
 import { applyCatalogOverrides } from "@/app/lib/testCatalog";
+import { applySafetyConfig } from "@/app/lib/safetyPrep";
 import { serviceSupabase } from "@/app/lib/server/serviceSupabase";
 
 const TTL_MS = 15_000;
@@ -57,6 +58,7 @@ export function applyTemplates(templates) {
   applyMaxRepOverrides(templates?.strength_max_tests || {});
   applyChallengePins(templates?.challenge_pins || {});
   applyCatalogOverrides(templates?.challenge_tests || {});
+  applySafetyConfig(templates?.safety_prep || {});
 }
 
 async function load() {

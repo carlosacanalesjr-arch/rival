@@ -87,9 +87,11 @@ export async function POST(request, { params }) {
   const raw = Number(body.value);
   const value = challenge.logDecimals ? Math.round(raw * 100) / 100 : raw;
   const max = challenge.maxLogValue || MAX_LOG_VALUE[challenge.log === "time" ? "time" : "reps"];
-  if (!Number.isFinite(value) || (!challenge.logDecimals && !Number.isInteger(value)) || value <= 0 || value > max) {
+  // A beep-test level is stored as level * 100 + shuttle (904 = level 9, shuttle 4).
+  const badLevel = challenge.log === "level" && (value < 100 || value % 100 > 16);
+  if (!Number.isFinite(value) || (!challenge.logDecimals && !Number.isInteger(value)) || value <= 0 || value > max || badLevel) {
     return Response.json(
-      { error: challenge.log === "time" ? "Enter your time." : `Enter how many ${logUnitWord(challenge)}.` },
+      { error: challenge.log === "time" ? "Enter your time." : challenge.log === "level" ? "Enter the level and shuttle you reached (e.g. 9.4)." : `Enter how many ${logUnitWord(challenge)}.` },
       { status: 400 }
     );
   }

@@ -14,6 +14,8 @@ import { MAX_PHOTO_BYTES, readPhoto } from "@/app/lib/readPhoto";
 import { endsInLabel } from "@/app/lib/challengeDates";
 import { challengeToday, formatRunDay } from "@/app/lib/runningGoals";
 import { formatLogValue, logPrompt, logUnitWord } from "@/app/lib/strengthChallenges";
+import { parseLevel, safetyConfig } from "@/app/lib/safetyPrep";
+import StepTestTimer from "@/app/components/safety/StepTestTimer";
 import { customRules } from "@/app/lib/customChallenges";
 import { useStrengthPlan } from "@/app/lib/strengthClient";
 import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
@@ -116,6 +118,8 @@ function parseTime(text) {
 
 function LogModal({ challenge, onClose, onSave }) {
   const timed = challenge.log === "time";
+  // Beep test: "9.4" = level 9, shuttle 4 (stored as 904).
+  const level = challenge.log === "level";
   const lastDay = [challenge.endDay, challengeToday()].sort()[0];
   const [value, setValue] = useState("");
   const [date, setDate] = useState(lastDay);
@@ -136,7 +140,7 @@ function LogModal({ challenge, onClose, onSave }) {
   const [media, setMedia] = useState(null);
   const decimals = challenge.logDecimals || 0;
   const numberPattern = decimals ? /^\d+(\.\d{1,2})?$/ : /^\d+$/;
-  const parsed = timed ? parseTime(value) : numberPattern.test(value.trim()) ? Number(value) : null;
+  const parsed = timed ? parseTime(value) : level ? parseLevel(value) : numberPattern.test(value.trim()) ? Number(value) : null;
   const canSave =
     parsed != null &&
     parsed > 0 &&
@@ -208,10 +212,10 @@ function LogModal({ challenge, onClose, onSave }) {
           <input
             id="log-value"
             autoFocus
-            inputMode={timed ? "text" : decimals ? "decimal" : "numeric"}
+            inputMode={timed ? "text" : decimals || level ? "decimal" : "numeric"}
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder={timed ? (challenge.timePlaceholder || "mm:ss, e.g. 6:45") : "e.g. 50"}
+            placeholder={timed || level ? (challenge.timePlaceholder || "mm:ss, e.g. 6:45") : "e.g. 50"}
             className={inputClass}
           />
         </div>
@@ -528,6 +532,17 @@ export default function TrainingChallengeDetail({ challenge, openLog = false, pr
                   );
                 })}
               </ul>
+            </Section>
+          )}
+          {challenge.stepTimer && (
+            <Section title="Step Test Timer">
+              <StepTestTimer
+                seconds={challenge.stepTimer.seconds}
+                cadence={safetyConfig().stepTest.cadence}
+                stepHeight={safetyConfig().stepTest.stepHeight}
+                instructions={safetyConfig().stepTest.instructions}
+                demoVideoUrl={safetyConfig().stepTest.demoVideoUrl}
+              />
             </Section>
           )}
           {challenge.safetyNote && (

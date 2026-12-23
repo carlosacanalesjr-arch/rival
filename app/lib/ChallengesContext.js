@@ -33,6 +33,7 @@ import { registeredChallenge, registeredChallenges } from "@/app/lib/challengeRe
 import { supabase } from "@/app/lib/supabase";
 import { applyChallengePins } from "@/app/lib/challengeLayout";
 import { applyCatalogOverrides, currentCatalogChallenges, getCatalogChallenge } from "@/app/lib/testCatalog";
+import { applySafetyConfig } from "@/app/lib/safetyPrep";
 import { isFormatOff } from "@/app/lib/challengeFormats";
 import { applyHomeSportMap } from "@/app/lib/homeSports";
 
@@ -62,6 +63,7 @@ async function loadChallengeData() {
     applyMaxRepOverrides(byKey.strength_max_tests || {});
     applyChallengePins(byKey.challenge_pins || {});
     applyCatalogOverrides(byKey.challenge_tests || {});
+    applySafetyConfig(byKey.safety_prep || {});
     applyHomeSportMap(byKey.home_sport_map || null);
   }
   // The trainer's account also reads drafts; they're filtered out below (isPublished).

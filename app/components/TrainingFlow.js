@@ -23,6 +23,7 @@ import { getInitials } from "@/app/lib/initials";
 import { PROGRAM_COMPLETE_POINTS, PROGRAM_WEEK_POINTS } from "@/app/lib/shop/shopConfig";
 import {
   isInCategoryChallenge,
+  focusFirst,
   joinableInCategory,
   liveChallengeCategory,
   loggableInCategory,
@@ -329,7 +330,7 @@ export default function TrainingFlow({ id, justStarted = false }) {
 
   // "Want to compete while you train?": not in any of the category's challenges, there's one to
   // join, and they haven't said "Not now" too often (ProgramChallengeLink.js shouldSuggest).
-  const suggested = challengeCategory && challengesLoaded ? joinableInCategory(challenges, challengeCategory).slice(0, 8) : [];
+  const suggested = challengeCategory && challengesLoaded ? focusFirst(joinableInCategory(challenges, challengeCategory), id).slice(0, 8) : [];
   const suggestionReady = Boolean(challengeCategory && challengesLoaded && suggestionState.loaded);
   if (suggestionReady && suggestionDecided === null) {
     // Adjusting state while rendering (React's pattern for state derived once from loaded data).

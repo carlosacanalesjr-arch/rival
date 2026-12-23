@@ -28,6 +28,10 @@
 //   hold      {}                              longest hold (personal), badges at `milestones`
 //   unbroken  { maxReps }                     most reps unbroken (personal)
 //   rm        { reps }                        heaviest `reps`-rep max (lift log)
+//   level     {}                              highest beep-test level + shuttle (personal)
+//   paced     { seconds }                     keep a cadence up to `seconds` (personal: step test, stair climb)
+//   for-time  {}                              for time over the admin's distance (personal: drag, carry)
+// A video "unbroken" set with `capSeconds` (≤ 60) is competitive (strict pull-ups).
 //
 // Movement standards and equipment (weights / heights) are written by the admin in Admin >
 // Challenges > Templates or right on the challenge page, saved in challenge_templates
@@ -37,6 +41,7 @@ import { COMPETITIVE_KIND, TRAINING_KIND } from "@/app/lib/strengthChallenges";
 import { zonedDate } from "@/app/lib/challengeTimeZone";
 import { competitionMode, MONITOR_CLIP, PERSONAL_RULES, videoLimitFor } from "@/app/lib/challengeRules";
 import { COMPLEX_RMS, LIFT_CATEGORY, LIFTS, MIN_PR_KG, PR_POINTS, SAFETY_NOTE, VIDEO_MAX_SECONDS } from "@/app/lib/liftLog";
+import { LOADED_SAFETY_NOTE, SAFETY_CATEGORY } from "@/app/lib/safetyPrep";
 import { applyFormatsOff, formatGroupFor, metersLabel, monthName, secondsLabel, secondsShort } from "@/app/lib/challengeFormats";
 
 // The first month the catalog's tests run (YYYY-MM).
@@ -56,6 +61,10 @@ const EQ = {
   farmers: { label: "Farmer's weight (each hand)", item: "handles", measure: "weight", inVideo: null },
   sled: { label: "Sled load", item: "sled", measure: "weight", inVideo: null },
   wallBall: { label: "Wall ball / target", item: "ball", measure: "weight", inVideo: null },
+  // Safety Prep (the admin sets the weights and distances).
+  vest: { label: "Vest weight", item: "vest", measure: "weight", inVideo: null },
+  dummy: { label: "Dummy weight and drag distance", item: "dummy", measure: "weight and distance", inVideo: null },
+  carry: { label: "Equipment weight and carry distance", item: "equipment", measure: "weight and distance", inVideo: null },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -178,6 +187,80 @@ export const CATALOG = [
       { key: "mile", kind: "for-m", meters: 1609, label: "Fastest mile", short: "Mile", distanceName: "1 mile" },
       { key: "5k", kind: "for-m", meters: 5000, label: "Fastest 5K", short: "5K", distanceName: "5K" },
     ],
+  },
+
+  // Safety Prep (app/lib/safetyPrep.js): Fitness Challenges. Behind its launch switch.
+  {
+    key: "sp-run",
+    category: SAFETY_CATEGORY,
+    name: "Run",
+    proof: "app",
+    formats: [
+      { key: "300m", kind: "for-m", meters: 300, label: "300m sprint", short: "300m", distanceName: "300m" },
+      { key: "1-5mi", kind: "for-m", meters: 2414, label: "1.5 miles", short: "1.5 mi", distanceName: "1.5 miles" },
+      { key: "2mi", kind: "for-m", meters: 3219, label: "2 miles", short: "2 mi", distanceName: "2 miles" },
+    ],
+  },
+  {
+    key: "sp-row",
+    category: SAFETY_CATEGORY,
+    name: "Row",
+    machine: "rower",
+    proof: "monitor",
+    formats: [
+      { key: "500m", kind: "for-m", meters: 500 },
+      { key: "2000m", kind: "for-m", meters: 2000, label: "2,000m for time", short: "2,000m" },
+      { key: "4min", kind: "meters", seconds: 240, max: 1600, label: "Max meters in 4 minutes", short: "4 min" },
+    ],
+  },
+  {
+    key: "sp-pushups",
+    category: SAFETY_CATEGORY,
+    name: "Push-Ups",
+    noun: "push-ups",
+    proof: "video",
+    formats: [reps(60, 100), { key: "2min", kind: "reps", seconds: 120, maxReps: 200 }, { key: "unbroken", kind: "unbroken", maxReps: 300, label: "Max unbroken", short: "Unbroken" }],
+  },
+  { key: "sp-situps", category: SAFETY_CATEGORY, name: "Sit-Ups", noun: "sit-ups", proof: "video", formats: [reps(60, 100), { key: "2min", kind: "reps", seconds: 120, maxReps: 200 }] },
+  {
+    key: "sp-pullups",
+    category: SAFETY_CATEGORY,
+    name: "Strict Pull-Ups",
+    noun: "strict pull-ups",
+    proof: "video",
+    formats: [{ key: "unbroken", kind: "unbroken", maxReps: 60, capSeconds: 60, label: "Max unbroken", short: "Unbroken" }],
+  },
+  { key: "sp-plank", category: SAFETY_CATEGORY, name: "Plank Hold", noun: "plank", proof: "none", formats: [{ key: "hold", kind: "hold" }] },
+  { key: "sp-beep", category: SAFETY_CATEGORY, name: "20m Beep Test", noun: "beep test", proof: "none", formats: [{ key: "level", kind: "level", label: "Highest level", short: "Level" }] },
+  {
+    key: "sp-step",
+    category: SAFETY_CATEGORY,
+    name: "Step Test",
+    noun: "step test",
+    proof: "none",
+    stepTimer: true,
+    formats: [{ key: "5min", kind: "paced", seconds: 300, label: "5 minutes", short: "5 min" }],
+  },
+  {
+    key: "sp-stair",
+    category: SAFETY_CATEGORY,
+    name: "Weighted Stair Climb",
+    noun: "weighted stair climb",
+    proof: "none",
+    equipment: EQ.vest,
+    safetyNote: LOADED_SAFETY_NOTE,
+    formats: [{ key: "3min", kind: "paced", seconds: 180, label: "3 minutes", short: "3 min" }],
+  },
+  { key: "sp-drag", category: SAFETY_CATEGORY, name: "Dummy Drag", noun: "dummy drag", proof: "none", equipment: EQ.dummy, safetyNote: LOADED_SAFETY_NOTE, formats: [{ key: "time", kind: "for-time", label: "For time", short: "Time" }] },
+  {
+    key: "sp-carry",
+    category: SAFETY_CATEGORY,
+    name: "Equipment Carry",
+    noun: "equipment carry",
+    proof: "none",
+    equipment: EQ.carry,
+    safetyNote: LOADED_SAFETY_NOTE,
+    formats: [{ key: "time", kind: "for-time", label: "For time", short: "Time" }],
   },
 
   // Olympic Weightlifting: personal PR tracking (app/lib/liftLog.js), no month. Behind its launch
@@ -312,7 +395,7 @@ function displayDay(day) {
 }
 
 // The effort's length in seconds, when it has a fixed one (for the rule).
-const effortSeconds = (f) => (f.kind === "reps" || f.kind === "cal" || f.kind === "meters" ? f.seconds : null);
+const effortSeconds = (f) => (f.kind === "reps" || f.kind === "cal" || f.kind === "meters" ? f.seconds : f.kind === "unbroken" && f.capSeconds ? f.capSeconds : null);
 
 export const modeOf = (movement, format) => competitionMode({ proof: movement.proof, effortSeconds: effortSeconds(format) });
 
@@ -333,6 +416,8 @@ function formatLabel(movement, f) {
       return `${f.reps}RM`;
     case "hold":
       return "Longest hold";
+    case "unbroken":
+      return "Max unbroken";
     default:
       return f.key;
   }
@@ -353,6 +438,8 @@ function formatOrder(f, i) {
   if (f.kind === "for-cal") return 1000 + f.cal * 10;
   if (f.kind === "for-m") return 1000 + f.meters + i;
   if (f.kind === "rm") return f.reps;
+  if (f.kind === "paced") return f.seconds;
+  if (f.kind === "unbroken") return 5000 + i;
   return i;
 }
 
@@ -388,6 +475,8 @@ function base(movement, f, i, month) {
     settingsGroup: movement.key,
     movementStandard: settings.movements[movement.key]?.movementStandard || "",
     equipment: equipmentFor(movement),
+    ...(movement.safetyNote ? { safetyNote: movement.safetyNote } : {}),
+    ...(movement.stepTimer ? { stepTimer: { seconds: f.seconds } } : {}),
     // Sorting (challengeLayout.js difficultyOf): seconds for timed maxes, meters for distances.
     seconds: f.seconds ?? null,
     distanceMeters: f.meters ?? null,
@@ -472,6 +561,24 @@ function competitive(movement, f, i, month) {
     };
   }
 
+  // Max unbroken, on video (one set that fits the video: strict pull-ups).
+  if (f.kind === "unbroken") {
+    const goal = `Most ${movement.noun} unbroken`;
+    return {
+      ...common,
+      summary: `As many ${movement.noun} as you can in one unbroken set, on video.`,
+      description: `Do one unbroken set of ${movement.noun}: no rest at the bottom, no dropping off. Film the full set and your one-time code, and submit your rep count.`,
+      goal,
+      unit: "reps",
+      lowerIsBetter: false,
+      minScore: 1,
+      maxScore: f.maxReps,
+      videoMaxSeconds: f.capSeconds,
+      catalogMaxReps: true,
+      badgeDetail: `${movement.category} · ${goal} · ${b.startDate} – ${b.endDate}`,
+    };
+  }
+
   // Max reps in a fixed time, on video.
   const goal = `Most ${movement.noun} in ${span}`;
   return {
@@ -491,6 +598,7 @@ function competitive(movement, f, i, month) {
 }
 
 function personal(movement, f, i, month) {
+  if (f.kind === "reps" || f.kind === "level" || f.kind === "paced" || f.kind === "for-time") return personalExtra(movement, f, i, month);
   const b = base(movement, f, i, month);
   const label = b.formatGroup.label;
   const hold = f.kind === "hold";
@@ -617,6 +725,92 @@ function challengeFor(movement, f, i, month) {
 const ID = /^t-([a-z0-9-]+)-(\d{4})-(\d{2})$/;
 
 // The catalog challenge for an id (any month), or null.
+// Personal: max reps in a longer time (2 minutes), a beep-test level, a paced test (step test,
+// stair climb: how long you kept the cadence) and a drag / carry for time.
+function personalExtra(movement, f, i, month) {
+  const b = base(movement, f, i, month);
+  const span = f.seconds ? secondsLabel(f.seconds) : null;
+  const k = f.kind;
+  const what = {
+    reps: {
+      goal: `Most ${movement.noun} in ${span}`,
+      summary: `As many ${movement.noun} as you can in ${span}.`,
+      description: `Set a ${span} timer and do as many ${movement.noun} as you can with good form. Log your count; your best counts.`,
+      log: "reps",
+      prompt: `${movement.name} in ${span}`,
+      target: { kind: "best", better: "higher", milestones: [] },
+      max: f.maxReps,
+      howTo: [`Set a ${span} timer.`, `Do as many ${movement.noun} as you can with full range of motion.`, "Tap Log Progress and type your count. Log again any time this month to beat it."],
+    },
+    level: {
+      goal: "Your highest beep-test level",
+      summary: "Run the 20m shuttle beep test and log the highest level and shuttle you reach.",
+      description: "Mark out 20 meters, play a 20m beep test recording, and run until you miss the beep twice in a row. Log the level and shuttle you reached (9.4 = level 9, shuttle 4).",
+      log: "level",
+      prompt: "Highest level and shuttle (e.g. 9.4)",
+      placeholder: "e.g. 9.4 for level 9, shuttle 4",
+      target: { kind: "best", better: "higher", milestones: [] },
+      max: 2116,
+      howTo: ["Mark two lines 20 meters apart on a flat surface.", "Play a 20m beep test recording and reach the far line before each beep.", "Stop when you miss two beeps in a row. Log the level and shuttle you reached."],
+    },
+    paced: {
+      goal: `Keep the pace for ${span}`,
+      summary: `Keep the cadence for the full ${span}. Log how long you kept it.`,
+      description: movement.stepTimer
+        ? `Step up and down in time with the metronome for ${span}. Use the built-in countdown and metronome on this page. Log how long you kept the cadence (${formatDurationShort(f.seconds)} is the full test).`
+        : `Climb at a steady pace for ${span}${movement.equipment ? ` wearing the weight below` : ""}. Log how long you kept going without stopping (${formatDurationShort(f.seconds)} is the full test).`,
+      log: "time",
+      prompt: "How long you kept the pace",
+      placeholder: `m:ss, up to ${formatDurationShort(f.seconds)}`,
+      target: { kind: "best", better: "higher", milestones: [f.seconds] },
+      max: f.seconds,
+      howTo: movement.stepTimer
+        ? ["Set up your step (the height is in the instructions below).", "Start the countdown: step up, up, down, down on each beat of the metronome.", "Stop if you can't keep the beat. Log how long you kept it."]
+        : ["Warm up first. Build up the weight gradually over several sessions.", `Climb at a steady pace for ${span} without stopping or holding the rails.`, "Log how long you kept going."],
+    },
+    "for-time": {
+      goal: `Fastest ${movement.noun}`,
+      summary: `Your fastest ${movement.noun} over the set distance.`,
+      description: `${movement.equipment ? "Use the weight and distance below. " : ""}Time yourself from start to finish and log it. Your best (fastest) counts.`,
+      log: "time",
+      prompt: "Your time",
+      placeholder: "m:ss, e.g. 0:48",
+      target: { kind: "best", better: "lower", milestones: [] },
+      max: 1800,
+      howTo: ["Warm up first. Build up the weight gradually over several sessions.", "Set out the distance, start a timer and go.", "Tap Log Progress and type your time (m:ss)."],
+    },
+  }[k];
+  return {
+    ...b,
+    kind: TRAINING_KIND,
+    type: "training",
+    personalTest: true,
+    summary: what.summary,
+    description: what.description,
+    goal: what.goal,
+    log: what.log,
+    logUnit: what.log === "reps" ? "reps" : undefined,
+    logPromptText: what.prompt,
+    timePlaceholder: what.placeholder,
+    unit: what.log === "reps" ? "reps" : what.log === "level" ? "level" : "time",
+    target: what.target,
+    maxLogValue: what.max,
+    photoOptional: true,
+    personalReason:
+      k === "reps"
+        ? "It runs longer than a 60-second video, so it's personal (the competitive rule is in Admin > Challenges)."
+        : "There's no video or monitor proof for it, so it's personal (the competitive rule is in Admin > Challenges).",
+    prize: "Completion badge",
+    accent: "from-slate-600 to-slate-800",
+    badgeTitle: `${movement.name} — Completed`,
+    badgeDetail: `${movement.category} · ${what.goal} · ${b.startDate} – ${b.endDate}`,
+    rules: PERSONAL_RULES,
+    howTo: what.howTo,
+  };
+}
+
+const formatDurationShort = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
 const LIFT_ID = /^t-(owl-[a-z0-9-]+)$/;
 
 export function getCatalogChallenge(id) {
