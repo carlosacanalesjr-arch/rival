@@ -133,3 +133,10 @@ export const MEDIA_FINGERPRINTS_KEY = "rival:media-fingerprints";
 export const VIDEO_RETENTION_DAYS_KEY = "rival:video-retention-days";
 // The last run of the retention job: { at, noticed, deleted, held, errors }.
 export const VIDEO_RETENTION_LAST_RUN_KEY = "rival:video-retention-last-run";
+
+// --- Olympic Weightlifting PR tracking (see app/lib/server/liftStore.js)
+// Per member: "YYYY-MM" -> { points, awardedAt, challengeId, logId }, the monthly PR points paid,
+// and "badges" -> [badge keys] already announced.
+export const liftAwardsKey = (userId) => `rival:lift-pr-awards:${userId}`;
+// id -> a dispute of one PR video: { id, challengeId, userId, logId, requesterId, reason, status, ... }
+export const LIFT_DISPUTES_KEY = "rival:lift-pr-disputes";

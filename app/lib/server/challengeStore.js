@@ -198,8 +198,6 @@ export function publicParticipation(p) {
     disqualified: Boolean(p.disqualified),
     pointsEarned: earnedPoints(p),
     placement: p.placementRank ?? null,
-    // Olympic Weightlifting: the weight and bodyweight behind the Sinclair score.
-    ...(p.liftKg ? { lift: { liftKg: p.liftKg, bodyweightKg: p.bodyweightKg, sex: p.liftSex, entered: p.liftEntered || null } } : {}),
     // Running goals only: every logged run (most recent run day first) and when the goal was reached.
     ...(Array.isArray(p.runs)
       ? {
@@ -227,8 +225,27 @@ export function publicParticipation(p) {
               date: l.date,
               at: l.at,
               // The 100-day daily challenges take no photo, except an optional one on the mile a day.
-              photoUrl: p.rollingStart && !l.hasPhoto ? null : logPhotoPath(p.challengeId, p.userId, l.id),
+              photoUrl: (p.rollingStart && !l.hasPhoto) || l.lift ? null : logPhotoPath(p.challengeId, p.userId, l.id),
               ...(l.fromRun ? { fromRun: true } : {}),
+              // Olympic Weightlifting (liftLog.js): what was typed, the bodyweight, and the PR video's
+              // state (never its path).
+              ...(l.lift
+                ? {
+                    lift: {
+                      entered: l.lift.entered || null,
+                      bodyweightKg: l.lift.bodyweightKg ?? null,
+                      rejected: Boolean(l.lift.rejected),
+                      video: l.lift.video
+                        ? {
+                            seconds: l.lift.video.seconds ?? null,
+                            reviewStatus: l.lift.video.reviewStatus ?? null,
+                            expired: Boolean(l.lift.video.expiredAt),
+                            deleteAfter: l.lift.video.deleteAfter ?? null,
+                          }
+                        : null,
+                    },
+                  }
+                : {}),
             })),
           completedAt: p.completedAt ?? null,
         }
@@ -483,8 +500,6 @@ export function buildLeaderboard(challenge, participants, removedSeedKeys) {
         division: { sex: p.division?.sex || null, ageGroup: p.division?.ageGroup || null },
         // Open / Pro (HYROX Wall Balls): a leaderboard of its own.
         competitionDivision: p.competitionDivision || null,
-        // Olympic Weightlifting: the raw weight next to the Sinclair score.
-        lift: hasResult && p.liftKg ? { liftKg: p.liftKg, bodyweightKg: p.bodyweightKg } : null,
         proof: hasResult
           ? p.videoPath
             ? {

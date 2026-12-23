@@ -59,6 +59,7 @@ export const POINTS_COPY = {
     program_week: "Finished a week of {program}",
     program_complete: "Finished {program}",
     judged_dispute: "Judged a result in {challenge}",
+    lift_pr_month: "A PR on video: {challenge}",
     other: "Points earned",
   },
 

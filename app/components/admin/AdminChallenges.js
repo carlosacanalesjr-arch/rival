@@ -312,7 +312,7 @@ function Builder({ editing, now, onSaved, onCancel }) {
                 type="radio"
                 name="cc-type"
                 checked={def.type === t.id}
-                disabled={Boolean(editing.id && editing.participants > 0 && editing.original?.type !== t.id)}
+                disabled={Boolean(t.comingSoon || (editing.id && editing.participants > 0 && editing.original?.type !== t.id))}
                 onChange={() => {
                   const allowed = proofOptions(t.id);
                   set({ type: t.id, proof: { ...def.proof, type: allowed.includes(def.proof?.type) ? def.proof.type : allowed[0] } });
@@ -1302,7 +1302,7 @@ function CatalogSettings({ catalog, settings, onSaved }) {
       <section className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3" data-testid="owl-complexes">
         <p className="text-sm font-bold text-foreground">Olympic Weightlifting · Complexes</p>
         <p className="text-[11px] text-muted-2">
-          A name and its movements, joined with + (e.g. Clean + Front Squat + Jerk). Each runs monthly, ranked by Sinclair. Write its movement standard
+          A name and its movements, joined with + (e.g. Clean + Front Squat + Jerk). Each gets a personal lift log (1RM and/or 3RM) with PR tracking. Write its movement standard
           above once saved.
         </p>
         {complexes.map((c, i) => (

@@ -5,7 +5,7 @@
 // A challenge is COMPETITIVE (points, a leaderboard, top-3 placement points, the top-3 review,
 // disputes, attempts) only when its proof can be checked fairly:
 //   - video   the whole effort fits a video of MAX_EFFORT_SECONDS or less (max reps in 30 s or
-//             1 min, a lift). The video may run a little longer than the effort for the one-time
+//             1 min). The video may run a little longer than the effort for the one-time
 //             code and the equipment shot (VIDEO_EXTRA_SECONDS), never past MAX_VIDEO_SECONDS.
 //   - monitor a machine with a monitor (rower, SkiErg, air bike), proven with a photo of the final
 //             screen and a MONITOR_CLIP finish clip, however long the effort is.
@@ -13,6 +13,8 @@
 //             screenshot rules as every photo result (app/lib/challengeProof.js).
 // Anything that can run longer than that on video (holds, carries, sleds, unbroken sets) is
 // PERSONAL: no points, no leaderboard, a badge only, a typed result and an optional photo.
+// Olympic Weightlifting is personal PR tracking (proof "liftlog", app/lib/liftLog.js): no
+// leaderboard, badges, plus monthly PR points for a PR on video.
 
 export const MAX_EFFORT_SECONDS = 60;
 export const VIDEO_EXTRA_SECONDS = 20;
@@ -21,16 +23,12 @@ export const VIDEO_EXTRA_SECONDS = 20;
 export const MAX_COMPETITIVE_VIDEO_SECONDS = MAX_EFFORT_SECONDS + VIDEO_EXTRA_SECONDS;
 // Machine tests: the finish clip.
 export const MONITOR_CLIP = { min: 15, max: 30 };
-// Lifts (Olympic Weightlifting): plates, the lift(s), then the code, in one video of at most this.
-export const LIFT_VIDEO_SECONDS = 60;
+export const PROOF_KINDS = ["video", "monitor", "app"];
 
-export const PROOF_KINDS = ["video", "monitor", "app", "lift"];
-
-// "competitive" | "personal" for a test: `proof` (video | monitor | app | lift | none) and
+// "competitive" | "personal" for a test: `proof` (video | monitor | app | liftlog | none) and
 // `effortSeconds` (how long the effort itself lasts; null when it has no fixed end).
 export function competitionMode({ proof, effortSeconds = null }) {
   if (proof === "monitor" || proof === "app") return "competitive";
-  if (proof === "lift") return "competitive";
   if (proof === "video") return Number.isFinite(effortSeconds) && effortSeconds > 0 && effortSeconds <= MAX_EFFORT_SECONDS ? "competitive" : "personal";
   return "personal";
 }

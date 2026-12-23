@@ -7,6 +7,7 @@ import { resetStrengthPlan, saveStrengthPlan, useAllStrengthPlans, useStrengthRe
 import { isChallengeCategoryLaunched } from "@/app/lib/challengeCategories";
 import { formatTenths } from "@/app/lib/hyroxTests";
 import { DIVISION_AWARDS, ageGroupLabel, divisionLabel } from "@/app/lib/leaderboardDivisions";
+import AdminLiftReviews from "@/app/components/admin/AdminLiftReviews";
 
 // /admin/strength: the review queue for competitive Strength challenges (top 3 per challenge,
 // approve before placement points are paid) and the plan editor for training challenges.
@@ -57,11 +58,6 @@ function ReviewCard({ item, onDecide }) {
         {item.challengeTitle} · {item.finalized ? `ended ${item.endDate}` : `ends ${item.endDate}`}
         {item.videoSeconds ? ` · ${Math.round(item.videoSeconds)} sec video` : ""}
       </p>
-      {item.lift && (
-        <p className="mt-1 text-xs text-muted" data-testid="review-lift">
-          Lifted {item.lift.liftKg} kg at {item.lift.bodyweightKg} kg bodyweight ({item.lift.sex === "women" ? "women's" : "men's"} Sinclair). Check the plates in the video.
-        </p>
-      )}
       {item.photoOnly ? null : item.videoUrl ? (
         <video src={item.videoUrl} controls playsInline preload="metadata" className="mt-3 max-h-72 w-full rounded-lg border border-border-subtle bg-black" />
       ) : (
@@ -295,6 +291,7 @@ export default function AdminStrength() {
         </p>
       </div>
       <ReviewQueue />
+      <AdminLiftReviews />
       <PlanEditors />
     </div>
   );

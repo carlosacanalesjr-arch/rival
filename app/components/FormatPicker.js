@@ -41,7 +41,9 @@ export default function FormatPicker({ challenge }) {
           );
         })}
       </div>
-      <p className="mt-1.5 text-meta text-muted-2">Each format has its own leaderboard and points. Join any or all of them.</p>
+      <p className="mt-1.5 text-meta text-muted-2">
+        {challenge.liftLog ? "Each rep max has its own log and PR history. Join any or all of them." : "Each format has its own leaderboard and points. Join any or all of them."}
+      </p>
     </div>
   );
 }

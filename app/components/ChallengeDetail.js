@@ -25,6 +25,7 @@ import PhotoLightbox from "@/app/components/PhotoLightbox";
 import { ChallengeStartLine, CompletionBanner } from "@/app/components/KairosChallengeLines";
 import TrainingChallengeDetail from "@/app/components/strength/TrainingChallengeDetail";
 import HundredDaysDetail from "@/app/components/strength/HundredDaysDetail";
+import LiftLogDetail from "@/app/components/strength/LiftLogDetail";
 import CompetitiveSubmitModal, { VideoLightbox, VideoRules } from "@/app/components/strength/CompetitiveSubmitModal";
 import { isCompetitiveStrength, isTrainingChallenge } from "@/app/lib/strengthChallenges";
 import HyroxSubmitModal from "@/app/components/strength/HyroxSubmitModal";
@@ -1037,6 +1038,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
 
   // Strength training challenges: personal, logged progress, no points or leaderboard.
   if (challenge.hundredDays) return <HundredDaysDetail challenge={challenge} openLog={openSubmit} preview={Boolean(preview)} />;
+  if (challenge.liftLog) return <LiftLogDetail challenge={challenge} openLog={openSubmit} preview={Boolean(preview)} />;
   if (isTrainingChallenge(challenge)) return <TrainingChallengeDetail challenge={challenge} openLog={openSubmit} preview={Boolean(preview)} />;
 
   // Strength competitive challenges: video results, top 3 reviewed before placement points.
@@ -1403,8 +1405,6 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                     }`
                   : hyrox
                     ? `Ranked by ${challenge.lowerIsBetter ? "fastest time" : `most ${monitorWord}`}. ${ATTEMPTS_RULE} You can take any number of different tests.`
-                    : challenge.liftTest
-                      ? `Ranked by Sinclair score (your lift adjusted for bodyweight); the weight shows next to it. ${ATTEMPTS_RULE}`
                     : challenge.photoTimeTrial
                       ? `Ranked by fastest time. ${ATTEMPTS_RULE}`
                     : competitive
@@ -1630,12 +1630,6 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
                         <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-label text-amber-400">Under review</span>
                       )}
                     </span>
-                    {/* Olympic Weightlifting: the raw weight behind the Sinclair score. */}
-                    {entry.lift && (
-                      <span className="block truncate text-meta text-muted-2" data-testid="entry-lift">
-                        {entry.lift.liftKg} kg lifted · {entry.lift.bodyweightKg} kg bodyweight
-                      </span>
-                    )}
                     {entry.proof && "reviewStatus" in entry.proof ? (
                       <span className="mt-1 flex items-center gap-2">
                         {entry.proof.videoUrl ? (

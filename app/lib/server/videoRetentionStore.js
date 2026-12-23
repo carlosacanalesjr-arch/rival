@@ -9,6 +9,8 @@
 //      than DELETE_NOTICE_DAYS after the notice;
 //   3. once that date passes, the file is removed from storage and the result is marked
 //      `videoExpiredAt`. The result itself (score, rank, points, badge, photo) stays.
+// Olympic Weightlifting lift log videos (liftStore.js) follow the same steps, counted from when the
+// video was reviewed (or logged, if it needs no review); one waiting for review or disputed is held.
 // A video that's part of an open dispute or appeal, an open flag, or a top-3 review still waiting
 // for the admin is left alone (no notice, no deletion) until that's resolved.
 import { getRedis, FINALIZED_KEY, CHALLENGE_FLAGS_KEY, VIDEO_RETENTION_DAYS_KEY, VIDEO_RETENTION_LAST_RUN_KEY } from "@/app/lib/kv";
@@ -16,6 +18,7 @@ import { getAllParticipants, getChallenge, getParticipant, notify, saveParticipa
 import { getDisputes } from "@/app/lib/server/disputeStore";
 import { getReviewQueue } from "@/app/lib/server/strengthStore";
 import { withUserLock } from "@/app/lib/server/locks";
+import { liftVideosForRetention, updateLiftVideo } from "@/app/lib/server/liftStore";
 import { OPEN_STATUSES } from "@/app/lib/challengeDisputes";
 import { VIDEO_BUCKET } from "@/app/lib/strengthChallenges";
 import { DEFAULT_VIDEO_RETENTION_DAYS, DELETE_NOTICE_DAYS, cleanRetentionDays } from "@/app/lib/videoRetention";
@@ -138,6 +141,56 @@ export async function runVideoRetention(supabase, now = Date.now()) {
     } catch (err) {
       summary.errors += 1;
       console.error("Video retention failed for", p.challengeId, p.userId, err);
+    }
+  }
+  // Olympic Weightlifting lift log videos.
+  let liftVideos = [];
+  try {
+    liftVideos = await liftVideosForRetention();
+  } catch (err) {
+    summary.errors += 1;
+    console.error("Couldn't read the lift log videos", err);
+  }
+  for (const { p, log, finalAt, held: holdReason } of liftVideos) {
+    if (!Number.isFinite(finalAt)) continue;
+    summary.checked += 1;
+    if (holdReason) {
+      summary.held += 1;
+      continue;
+    }
+    const video = log.lift.video;
+    const due = finalAt + days * DAY_MS;
+    try {
+      if (!video.noticeAt) {
+        if (now < due - DELETE_NOTICE_DAYS * DAY_MS) continue;
+        const deleteAfter = Math.max(due, now + DELETE_NOTICE_DAYS * DAY_MS);
+        const title = getChallenge(p.challengeId)?.title || "a lift";
+        const send = await wantsNotice(supabase, p.userId);
+        const saved = await withUserLock(p.userId, () =>
+          updateLiftVideo(p.challengeId, p.userId, log.id, video.path, {
+            noticeAt: new Date(now).toISOString(),
+            deleteAfter: new Date(deleteAfter).toISOString(),
+          })
+        );
+        if (saved && send) {
+          await notify(p.userId, {
+            title: "Your lift video will be deleted soon",
+            body: `Your ${title} video from ${formatDay(Date.parse(log.date + "T12:00:00Z"))} will be deleted on ${formatDay(deleteAfter)}. Your log, PR and points stay. Open the lift to download it.`,
+            action: { type: "open_challenge", challengeId: p.challengeId },
+          });
+        }
+        if (saved) summary.noticed += 1;
+        continue;
+      }
+      const deleteAfter = Math.max(Date.parse(video.deleteAfter) || 0, due);
+      if (now < deleteAfter) continue;
+      const { error } = await supabase.storage.from(VIDEO_BUCKET).remove([video.path]);
+      if (error) throw error;
+      const saved = await withUserLock(p.userId, () => updateLiftVideo(p.challengeId, p.userId, log.id, video.path, { expiredAt: new Date(now).toISOString() }));
+      if (saved) summary.deleted += 1;
+    } catch (err) {
+      summary.errors += 1;
+      console.error("Video retention failed for a lift log", p.challengeId, p.userId, log.id, err);
     }
   }
   await getRedis().set(VIDEO_RETENTION_LAST_RUN_KEY, summary);

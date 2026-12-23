@@ -7,14 +7,16 @@
 // 25 cal for time | max cal in 60 s). Each format is its own monthly challenge underneath, with its
 // own leaderboard, points and attempts (app/lib/challengeFormats.js). Ids:
 //   t-<movement>-<format>-YYYY-MM          e.g. t-deka-airbike-25cal-2027-01
-//   t-owl-cx-<complex key>-<format>-YYYY-MM   Olympic Weightlifting complexes the admin defines
+// Olympic Weightlifting is personal PR tracking with no month (app/lib/liftLog.js):
+//   t-owl-<lift>-<n>rm                     e.g. t-owl-snatch-1rm
+//   t-owl-cx-<complex key>-<n>rm           complexes the admin defines
 //
 // Competitive or Personal is never set by hand: it comes from the proof and the effort's length,
 // by the one rule in app/lib/challengeRules.js.
 //   proof: "video"    max reps in a fixed time, filmed (competitive when the time is ≤ 60 s)
 //          "monitor"  a machine with a monitor: a photo of the final screen + a 15–30 s finish clip
 //          "app"      a GPS app screenshot or a treadmill photo (the running time trials)
-//          "lift"     a lift on video: plates first, the lift(s), then the code (≤ 60 s)
+//          "liftlog"  Olympic Weightlifting: a personal lift log with PRs (liftLog.js)
 //          "none"     personal: a typed result, a photo optional
 //
 // Format kinds:
@@ -25,7 +27,7 @@
 //   for-m     { meters }                      `meters` for time (monitor, app run, or a personal carry/sled)
 //   hold      {}                              longest hold (personal), badges at `milestones`
 //   unbroken  { maxReps }                     most reps unbroken (personal)
-//   rm        { reps }                        heaviest `reps`-rep max (lift)
+//   rm        { reps }                        heaviest `reps`-rep max (lift log)
 //
 // Movement standards and equipment (weights / heights) are written by the admin in Admin >
 // Challenges > Templates or right on the challenge page, saved in challenge_templates
@@ -33,7 +35,8 @@
 // switched off, and the Olympic Weightlifting complexes.
 import { COMPETITIVE_KIND, TRAINING_KIND } from "@/app/lib/strengthChallenges";
 import { zonedDate } from "@/app/lib/challengeTimeZone";
-import { competitionMode, LIFT_VIDEO_SECONDS, MONITOR_CLIP, PERSONAL_RULES, videoLimitFor } from "@/app/lib/challengeRules";
+import { competitionMode, MONITOR_CLIP, PERSONAL_RULES, videoLimitFor } from "@/app/lib/challengeRules";
+import { COMPLEX_RMS, LIFT_CATEGORY, LIFTS, MIN_PR_KG, PR_POINTS, SAFETY_NOTE, VIDEO_MAX_SECONDS } from "@/app/lib/liftLog";
 import { applyFormatsOff, formatGroupFor, metersLabel, monthName, secondsLabel, secondsShort } from "@/app/lib/challengeFormats";
 
 // The first month the catalog's tests run (YYYY-MM).
@@ -44,7 +47,6 @@ const EQUIPMENT_MAX = 40;
 
 // Personal hold badges (seconds): 1, 2, 3 and 5 minutes.
 export const HOLD_MILESTONES = [60, 120, 180, 300];
-export const LIFT_SAFETY_NOTE = "Lift with a spotter or safety arms on squats, and bail safely.";
 
 // Equipment the admin fills in (men / women), shown on the test and in the submit form.
 const EQ = {
@@ -178,53 +180,18 @@ export const CATALOG = [
     ],
   },
 
-  // Olympic Weightlifting (competitive, lift videos, ranked by Sinclair). Behind its launch switch
-  // (challengeCategories.js). Complexes are added by the admin (owlComplexes below).
-  ...[
-    ["snatch", "Snatch", [1, 3]],
-    ["clean-jerk", "Clean & Jerk", [1, 3]],
-    ["clean", "Clean", [1]],
-    ["jerk", "Jerk", [1]],
-    ["back-squat", "Back Squat", [1, 3, 5, 10]],
-    ["front-squat", "Front Squat", [1, 3, 5, 10]],
-    ["push-press", "Push Press", [1, 3, 5]],
-    ["strict-press", "Strict Press", [1, 3, 5]],
-  ].map(([key, name, rms]) => ({
-    key: `owl-${key}`,
-    category: "Olympic Weightlifting",
-    name,
-    proof: "lift",
-    formats: rms.map((r) => ({ key: `${r}rm`, kind: "rm", reps: r })),
+  // Olympic Weightlifting: personal PR tracking (app/lib/liftLog.js), no month. Behind its launch
+  // switch (challengeCategories.js). Complexes are added by the admin (complexMovement below).
+  ...LIFTS.map((l, i) => ({
+    key: `owl-${l.key}`,
+    order: i,
+    category: LIFT_CATEGORY,
+    name: l.name,
+    proof: "liftlog",
+    lift: l.key,
+    formats: l.rms.map((r) => ({ key: `${r}rm`, kind: "rm", reps: r })),
   })),
 ];
-
-// ---------------------------------------------------------------------------------------------
-// SINCLAIR (Olympic Weightlifting): the lift scaled to bodyweight, so lifters of any size compare.
-// Coefficients for the 2021–2024 cycle (IWF); update them here when the IWF publishes new ones.
-//   score = lift × 10^(A × log10(bodyweight / b)²)   when bodyweight < b, else the lift itself.
-// ---------------------------------------------------------------------------------------------
-export const SINCLAIR = {
-  men: { A: 0.722762521, b: 193.609 },
-  women: { A: 0.787004341, b: 153.757 },
-};
-
-export function sinclairCoefficient(bodyweightKg, sex) {
-  const c = SINCLAIR[sex === "women" ? "women" : "men"];
-  const bw = Number(bodyweightKg);
-  if (!Number.isFinite(bw) || bw <= 0) return null;
-  if (bw >= c.b) return 1;
-  return Math.pow(10, c.A * Math.pow(Math.log10(bw / c.b), 2));
-}
-
-export const sinclairScore = (liftKg, bodyweightKg, sex) => {
-  const coef = sinclairCoefficient(bodyweightKg, sex);
-  return coef == null ? null : Math.round(liftKg * coef * 100) / 100;
-};
-
-export const LB_PER_KG = 2.20462262;
-export const toKg = (value, unit) => (unit === "lb" ? Number(value) / LB_PER_KG : Number(value));
-export const roundKg = (kg) => Math.round(kg * 10) / 10;
-export const LIFT_LIMITS = { minKg: 1, maxKg: 500, minBodyweightKg: 30, maxBodyweightKg: 250 };
 
 // ---------------------------------------------------------------------------------------------
 // Admin settings (challenge_templates "challenge_tests").
@@ -238,7 +205,6 @@ const slug = (s) =>
     .slice(0, 40);
 
 export const MAX_COMPLEXES = 20;
-export const COMPLEX_RMS = [1, 3];
 
 // A complex: { key, name, movements: ["Clean", "Front Squat", "Jerk"], rms: [1] }.
 function cleanComplex(raw) {
@@ -325,10 +291,11 @@ const complexMovementKey = (key) => `owl-cx-${key}`;
 function complexMovement(c) {
   return {
     key: complexMovementKey(c.key),
-    category: "Olympic Weightlifting",
+    category: LIFT_CATEGORY,
     name: c.name,
     complex: c.movements,
-    proof: "lift",
+    proof: "liftlog",
+    lift: `cx-${c.key}`,
     formats: c.rms.map((r) => ({ key: `${r}rm`, kind: "rm", reps: r })),
   };
 }
@@ -505,39 +472,6 @@ function competitive(movement, f, i, month) {
     };
   }
 
-  if (movement.proof === "lift") {
-    const rm = f.reps === 1 ? "1-rep max" : `${f.reps}-rep max`;
-    const what = movement.complex ? `${movement.name} (${movement.complex.join(" + ")})` : movement.name;
-    const goal = `Heaviest ${movement.name} ${f.reps}RM, Sinclair-adjusted`;
-    return {
-      ...common,
-      liftTest: { reps: f.reps, complex: movement.complex || null },
-      summary: `Your heaviest ${what} ${rm} this month, scored by Sinclair (adjusted for bodyweight).`,
-      description: `Work up to your heaviest ${what} ${rm}. Film the plates loaded on the bar first, then the full lift${f.reps > 1 ? "s" : ""}, then your one-time code, in one video of at most ${LIFT_VIDEO_SECONDS} seconds. Enter the weight and your bodyweight.`,
-      goal,
-      unit: "Sinclair",
-      scoreFormat: "lift",
-      lowerIsBetter: false,
-      minScore: 1,
-      maxScore: 800,
-      videoMaxSeconds: LIFT_VIDEO_SECONDS,
-      safetyNote: LIFT_SAFETY_NOTE,
-      standard: [
-        "Start the video on the bar so every plate loaded (and the collars) can be read.",
-        f.reps > 1 ? `Film all ${f.reps} reps${movement.complex ? " of the complex" : ""}, start to finish, with your whole body and the bar in frame.` : `Film the full lift${movement.complex ? " (every movement of the complex)" : ""}, start to finish, with your whole body and the bar in frame.`,
-        "End by showing or saying your one-time code.",
-        `At most ${LIFT_VIDEO_SECONDS} seconds in all.`,
-      ],
-      howTo: [
-        "Read the movement standard below before you record.",
-        "Tap Submit Results to get your one-time code (valid 30 minutes).",
-        "Start filming on the bar so the plates loaded are readable, then film the full lift" + (f.reps > 1 ? `s (all ${f.reps} reps)` : "") + ", then show or say your code.",
-        `Keep it to ${LIFT_VIDEO_SECONDS} seconds. Enter the weight (kg or lb) and your bodyweight, and attach the video.`,
-      ],
-      badgeDetail: `Olympic Weightlifting · ${movement.name} ${f.reps}RM · ${b.startDate} – ${b.endDate}`,
-    };
-  }
-
   // Max reps in a fixed time, on video.
   const goal = `Most ${movement.noun} in ${span}`;
   return {
@@ -604,6 +538,78 @@ function personal(movement, f, i, month) {
   };
 }
 
+// Olympic Weightlifting: one lift + rep max, a personal PR log open from the first month on.
+export const LIFT_LOG_START = `${CATALOG_FIRST_MONTH}-01`;
+export const LIFT_LOG_END = "2099-12-31";
+
+function liftLogChallenge(movement, f, i) {
+  const rm = `${f.reps}RM`;
+  const what = movement.complex ? `${movement.name} (${movement.complex.join(" + ")})` : movement.name;
+  const base = `t-${movement.key}`;
+  return {
+    id: `${base}-${f.key}`,
+    title: `${movement.name} – ${rm}`,
+    category: movement.category,
+    catalogTest: { movement: movement.key, format: f.key, kind: f.kind, proof: movement.proof },
+    // No month: one format picker for good ("Snatch" → 1RM | 3RM).
+    formatGroup: { key: base, base, name: movement.name, movementName: movement.name, formatKey: f.key, label: rm, short: rm, order: formatOrder(f, i) },
+    kind: TRAINING_KIND,
+    type: "training",
+    personalTest: true,
+    // `order`: easiest lift first, then the rep max (challengeLayout.js difficultyOf).
+    liftLog: { lift: movement.lift, reps: f.reps, complex: movement.complex || null, order: (movement.order ?? 50) * 100 + f.reps },
+    period: "ongoing",
+    startDay: LIFT_LOG_START,
+    endDay: LIFT_LOG_END,
+    startDate: displayDay(LIFT_LOG_START),
+    endDate: "No end date",
+    startLabel: displayDay(LIFT_LOG_START).replace(/, \d{4}$/, ""),
+    duration: "Ongoing",
+    participants: 0,
+    progress: 0,
+    leaderboard: [],
+    settingsKey: CATALOG_SETTINGS_KEY,
+    settingsGroup: movement.key,
+    movementStandard: settings.movements[movement.key]?.movementStandard || "",
+    equipment: null,
+    seconds: null,
+    distanceMeters: null,
+    summary: `Log your ${what} ${rm} and track your PRs. A PR on video earns ${PR_POINTS} points a month.`,
+    description: `Log every ${what} ${rm} you hit: the weight, the day, and your bodyweight if you like. Your first log is your baseline; after that, anything at least ${MIN_PR_KG} kg heavier than your best is a PR. Hit a PR on video in a month and earn ${PR_POINTS} points (once a month, across all your lifts).`,
+    goal: `Your heaviest ${movement.name} ${rm}`,
+    log: "weight",
+    logUnit: "kg",
+    logPromptText: "Weight lifted",
+    target: { kind: "lift" },
+    videoMaxSeconds: VIDEO_MAX_SECONDS,
+    safetyNote: SAFETY_NOTE,
+    prize: "PR badges",
+    accent: "from-slate-600 to-slate-800",
+    badgeTitle: `${movement.name} ${rm} — Logged`,
+    badgeDetail: `${movement.category} · ${movement.name} ${rm}`,
+    rules: [
+      "Personal: no leaderboard. Your PR history and chart are yours.",
+      `Your first log of a lift and rep max is your baseline (no PR, no points). After that, a PR beats your best by at least ${MIN_PR_KG} kg.`,
+      `${PR_POINTS} points once per calendar month (Central time) for at least one PR that month with a video. PRs without a video are saved but earn no points.`,
+      `PR videos: at most ${VIDEO_MAX_SECONDS} seconds, the plates loaded at the start, the full lift${f.reps > 1 ? "s" : ""}, then your one-time code at the end.`,
+      "Videos used before (by anyone) are flagged for review, and PR videos can be reviewed or disputed. A rejected video's PR stops counting.",
+    ],
+    standard: [
+      "Start the video on the bar so every plate loaded (and the collars) can be read.",
+      f.reps > 1
+        ? `Film all ${f.reps} reps${movement.complex ? " of the complex" : ""}, start to finish, with your whole body and the bar in frame.`
+        : `Film the full lift${movement.complex ? " (every movement of the complex)" : ""}, start to finish, with your whole body and the bar in frame.`,
+      "End by showing or saying your one-time code.",
+      `At most ${VIDEO_MAX_SECONDS} seconds in all.`,
+    ],
+    howTo: [
+      "Tap Log Lift and enter the weight (kg or lb), the day, and your bodyweight (optional).",
+      `Going for a PR? Get your one-time code first (valid 30 minutes), film the plates, the lift${f.reps > 1 ? "s" : ""} and the code, and attach the video.`,
+      "Your history and chart show every log and PR.",
+    ],
+  };
+}
+
 function challengeFor(movement, f, i, month) {
   return modeOf(movement, f) === "competitive" ? competitive(movement, f, i, month) : personal(movement, f, i, month);
 }
@@ -611,7 +617,18 @@ function challengeFor(movement, f, i, month) {
 const ID = /^t-([a-z0-9-]+)-(\d{4})-(\d{2})$/;
 
 // The catalog challenge for an id (any month), or null.
+const LIFT_ID = /^t-(owl-[a-z0-9-]+)$/;
+
 export function getCatalogChallenge(id) {
+  const lift = typeof id === "string" && id.match(LIFT_ID);
+  if (lift) {
+    for (const movement of allMovements()) {
+      if (movement.proof !== "liftlog") continue;
+      const i = movement.formats.findIndex((f) => `${movement.key}-${f.key}` === lift[1]);
+      if (i >= 0) return liftLogChallenge(movement, movement.formats[i], i);
+    }
+    return null;
+  }
   const match = typeof id === "string" && id.match(ID);
   if (!match) return null;
   const [, rest, y, m] = match;
@@ -627,7 +644,6 @@ export function getCatalogChallenge(id) {
 
 export const isCatalogId = (id) => typeof id === "string" && id.startsWith("t-") && Boolean(getCatalogChallenge(id));
 export const isCatalogTest = (c) => Boolean(c?.catalogTest);
-export const isLiftTest = (c) => Boolean(c?.liftTest);
 export const isMonitorTest = (c) => Boolean(c?.monitorTest);
 
 // This month's and next month's (Central), none before the first month. Formats the admin switched
@@ -635,15 +651,17 @@ export const isMonitorTest = (c) => Boolean(c?.monitorTest);
 export function currentCatalogChallenges(now = Date.now()) {
   const { y, m } = zonedDate(now);
   const months = [`${y}-${pad2(m)}`, m === 12 ? `${y + 1}-01` : `${y}-${pad2(m + 1)}`].filter((mo) => mo >= CATALOG_FIRST_MONTH);
-  return months.flatMap((month) => allMovements().flatMap((mv) => mv.formats.map((f, i) => challengeFor(mv, f, i, month))));
+  const all = allMovements();
+  // Lift logs have no month: listed once.
+  const lifts = all.filter((mv) => mv.proof === "liftlog").flatMap((mv) => mv.formats.map((f, i) => liftLogChallenge(mv, f, i)));
+  return [...lifts, ...months.flatMap((month) => all.filter((mv) => mv.proof !== "liftlog").flatMap((mv) => mv.formats.map((f, i) => challengeFor(mv, f, i, month))))];
 }
 
 // A valid result for a catalog test: whole reps / meters / calories, tenths of a second for
-// monitor times, whole seconds for run times; Sinclair to 2 decimals for lifts.
+// monitor times, whole seconds for run times.
 export function isValidCatalogScore(challenge, score) {
   if (!Number.isFinite(score) || score < challenge.minScore || score > challenge.maxScore) return false;
   if (challenge.scoreFormat === "time-tenths") return Math.abs(score * 10 - Math.round(score * 10)) < 1e-6;
-  if (challenge.scoreFormat === "lift") return true;
   return Number.isInteger(score);
 }
 
