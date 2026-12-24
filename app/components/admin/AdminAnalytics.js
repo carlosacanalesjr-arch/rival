@@ -1,5 +1,6 @@
 "use client";
 
+import { EVENT_SHARES_MIGRATION, SHARE_METHODS, SHARE_METHOD_LABELS } from "@/app/lib/eventShare";
 import { useEffect, useMemo, useState } from "react";
 import { authFetch } from "@/app/lib/authFetch";
 import { CHALLENGE_CATEGORIES } from "@/app/lib/challengeCategories";
@@ -99,6 +100,13 @@ function ViewToggle({ view, setView }) {
     </div>
   );
 }
+
+// Event shares (app/lib/eventShare.js), per event and method.
+const SHARE_COLUMNS = [
+  { key: "title", label: "Event" },
+  { key: "total", label: "Shares", align: "right" },
+  ...SHARE_METHODS.map((m) => ({ key: m, label: SHARE_METHOD_LABELS[m], align: "right", render: (r) => r.byMethod?.[m] || 0, csv: (r) => r.byMethod?.[m] || 0, sortValue: (r) => r.byMethod?.[m] || 0 })),
+];
 
 function Stat({ label, value, sub }) {
   return (
@@ -612,6 +620,25 @@ export default function AdminAnalytics() {
               initialSort={{ key: "disputes", dir: "desc" }}
               emptyText="No disputes or flagged results in this range."
             />
+          </Card>
+
+          <Card
+            title="Event shares"
+            subtitle={
+              data.eventShares?.ready
+                ? `Explore events shared by members: ${data.eventShares.total.toLocaleString()} in this range`
+                : `Counting starts once supabase/migrations/${EVENT_SHARES_MIGRATION} has run in Supabase.`
+            }
+            actions={csvButton("event_shares", SHARE_COLUMNS, data.eventShares?.events || [])}
+          >
+            {data.eventShares?.ready && (
+              <div className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-6" data-testid="event-share-methods">
+                {SHARE_METHODS.map((m) => (
+                  <Stat key={m} label={SHARE_METHOD_LABELS[m]} value={(data.eventShares.byMethod[m] || 0).toLocaleString()} />
+                ))}
+              </div>
+            )}
+            <DataTable columns={SHARE_COLUMNS} rows={data.eventShares?.events || []} initialSort={{ key: "total", dir: "desc" }} emptyText="No event shares in this range." />
           </Card>
 
           <details className="rounded-2xl border border-border-subtle bg-surface p-4 text-xs text-muted">

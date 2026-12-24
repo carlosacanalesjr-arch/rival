@@ -14,6 +14,7 @@ import { avatarUrl } from "@/app/lib/avatar";
 import { ACTIVITY_KINDS, DEFAULT_SOCIAL_SETTINGS, PRIVACY_LEVELS, shareKey } from "@/app/lib/social";
 
 export class SocialUnavailable extends Error {}
+const EVENT_KIND = "event";
 export class SocialError extends Error {
   constructor(message, status = 400) {
     super(message);
@@ -271,11 +272,13 @@ async function visibleAuthors(viewerId) {
   const [{ out }, blocked] = await Promise.all([followRows(viewerId), blockedWith(viewerId)]);
   const followed = out.filter((r) => r.status === "accepted" && !blocked.has(r.followee_id)).map((r) => r.followee_id);
   const settings = await settingsFor(followed);
-  const kinds = { [viewerId]: ACTIVITY_KINDS };
+  // Shared events ("Post to my feed") are posted on purpose, so they show to every follower the
+  // member's privacy allows (no per-kind switch).
+  const kinds = { [viewerId]: [...ACTIVITY_KINDS, EVENT_KIND] };
   for (const id of followed) {
     const s = settings[id];
     if (s.privacy === "private") continue;
-    kinds[id] = ACTIVITY_KINDS.filter((k) => s.share[k]);
+    kinds[id] = [...ACTIVITY_KINDS.filter((k) => s.share[k]), EVENT_KIND];
   }
   return { kinds, blocked };
 }
@@ -310,6 +313,8 @@ export async function feed(viewerId, { limit = 30 } = {}) {
       mine: a.user_id === viewerId,
       author: people[a.user_id] || { id: a.user_id, name: "Athlete" },
       // An Olympic Weightlifting PR with a video (liftStore.js): it can be watched and disputed.
+      // A shared Explore event ("Post to my feed"): links to the event in the app.
+      ...(a.kind === EVENT_KIND && typeof a.ref === "string" && a.ref.startsWith("event:") ? { event: { id: a.ref.split(":")[1] } } : {}),
       ...(typeof a.ref === "string" && a.ref.startsWith("liftpr:")
         ? { liftPr: { challengeId: a.ref.split(":")[1], logId: a.ref.split(":")[2], userId: a.user_id } }
         : {}),
@@ -385,4 +390,49 @@ export async function connections(userId) {
     following: out.filter((r) => r.status === "accepted").length,
     requested: out.filter((r) => r.status === "pending").length,
   };
+}
+
+// --- sharing events (app/lib/eventShare.js) -------------------------------------------------
+
+// The people a member can send an event to: everyone they follow (accepted), minus blocks either
+// way, A–Z.
+export async function shareRecipients(userId) {
+  const [{ out }, blocked] = await Promise.all([followRows(userId), blockedWith(userId)]);
+  const ids = out.filter((r) => r.status === "accepted" && !blocked.has(r.followee_id)).map((r) => r.followee_id);
+  const people = await profilesFor(ids);
+  return ids
+    .map((id) => people[id])
+    .filter(Boolean)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Checks `toIds` against shareRecipients: returns the ids that may receive it.
+export async function allowedRecipients(userId, toIds) {
+  const wanted = [...new Set((Array.isArray(toIds) ? toIds : []).filter((x) => typeof x === "string"))];
+  if (!wanted.length) throw new SocialError("Pick someone to send it to.");
+  if (wanted.length > 20) throw new SocialError("Send it to 20 people at most at once.");
+  const allowed = new Set((await shareRecipients(userId)).map((p) => p.id));
+  const ok = wanted.filter((id) => allowed.has(id));
+  if (!ok.length) throw new SocialError("You can only send events to people you follow.", 403);
+  return ok;
+}
+
+export async function senderName(userId) {
+  return (await profilesFor([userId]))[userId]?.name || "A friend";
+}
+
+// "Post to my feed": a feed post linking to the event, with an optional note. Followers see it
+// unless the member's account is private (then only they do). Throws SocialUnavailable until
+// 20270112000000_event_sharing.sql adds the "event" kind.
+export async function postEventToFeed(userId, event, note) {
+  const text = String(note || "").trim().slice(0, 300);
+  const { error } = await db()
+    .from("activity_events")
+    .insert({ user_id: userId, kind: EVENT_KIND, title: `Shared an event: ${event.title}`.slice(0, 200), detail: text || null, ref: `event:${event.id}:${Date.now()}` });
+  if (error) {
+    if (error.code === "23514" || isMissing(error)) throw new SocialUnavailable(error.message);
+    throw error;
+  }
+  const { privacy } = await getSettings(userId);
+  return { privacy };
 }

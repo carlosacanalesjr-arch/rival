@@ -67,7 +67,7 @@ export default function AthleteSignupScreen({ initialCode = "", next = "" }) {
     // screen uses it then (and AgreementGate keeps them there until a valid code is used).
     savePendingInvite(invite.metadata.inviteCode || "");
     try {
-      await logInWithProvider("google");
+      await logInWithProvider("google", safeNext(next));
     } catch (err) {
       setError(err.message || "Couldn't start sign-in. Please try again.");
     }

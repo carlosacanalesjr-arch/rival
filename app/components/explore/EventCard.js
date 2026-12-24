@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import ReportModal from "@/app/components/explore/ReportModal";
+import ShareEventButton from "@/app/components/explore/ShareEvent";
 import { eventTypeLabel } from "@/app/lib/eventTypes";
 import EventTypeArt from "@/app/components/explore/EventTypeArt";
 import { formatEventLocation, formatEventPrice, formatEventWhen } from "@/app/lib/eventDisplay";
@@ -108,7 +109,7 @@ export default function EventCard({ event, onOpen, onReport, distance = null }) 
       </div>
 
       <div className="p-3 pr-3">
-        <div className="flex items-start gap-2 pr-8">
+        <div className="flex items-start gap-2 pr-20">
           <span className="shrink-0 rounded-full bg-rival-red/15 px-2 py-0.5 text-[10px] font-bold text-rival-red">
             {eventTypeLabel(event.type)}
           </span>
@@ -148,12 +149,10 @@ export default function EventCard({ event, onOpen, onReport, distance = null }) 
         </div>
       </div>
 
-      {!official && (
-        <div
-          className="absolute right-1 top-[9.25rem]"
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
+      <div className="absolute right-1 top-[9.25rem] flex" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        <ShareEventButton event={event} compact />
+        {!official && (
+        <div className="relative">
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
@@ -180,7 +179,8 @@ export default function EventCard({ event, onOpen, onReport, distance = null }) 
             </div>
           )}
         </div>
-      )}
+        )}
+      </div>
 
       {showReport && (
         // stopPropagation here too — ReportModal is a JSX child of this card's clickable

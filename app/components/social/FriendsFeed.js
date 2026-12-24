@@ -189,7 +189,7 @@ function ActivityCard({ activity: a, now, onUpdate, onDrop, onReload, flash }) {
   // { target: "activity" | "comment", comment?, step: "menu" | "report" | "block" | "delete" }
   const [sheet, setSheet] = useState(null);
   const [busy, setBusy] = useState(false);
-  const label = ACTIVITY_LABELS[a.kind];
+  const label = a.kind === "event" ? { icon: "📣" } : ACTIVITY_LABELS[a.kind];
 
   const fire = async () => {
     onUpdate(a.id, (x) => ({ ...x, fired: !x.fired, fires: x.fires + (x.fired ? -1 : 1) }));
@@ -268,7 +268,18 @@ function ActivityCard({ activity: a, now, onUpdate, onDrop, onReload, flash }) {
             <span aria-hidden="true">{label?.icon} </span>
             {a.title}
           </p>
-          {a.detail && <p className="truncate text-meta text-muted-2">{a.detail}</p>}
+          {a.detail && (
+            <p className={a.event ? "mt-1 whitespace-pre-line text-sm text-foreground-secondary" : "truncate text-meta text-muted-2"}>{a.event ? `“${a.detail}”` : a.detail}</p>
+          )}
+          {a.event && (
+            <Link
+              href={`/explore/events/${a.event.id}`}
+              className="mt-2 inline-flex min-h-9 items-center rounded-full border border-border-subtle px-3 text-xs font-bold text-foreground"
+              data-testid="feed-event-link"
+            >
+              View event
+            </Link>
+          )}
         </div>
         <button
           type="button"

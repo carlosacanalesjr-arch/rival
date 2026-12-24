@@ -14,6 +14,9 @@ export const PUBLIC_PATHS = [
   "/terms",
   "/waiver",
   "/guidelines",
+  // A shared event's preview (/e/<id>) and its images: only the event's name, date, place, image,
+  // short description and official link (app/e/[id], app/lib/server/eventShareStore.js).
+  "/e",
 ];
 
 export function isPublicPath(pathname) {
