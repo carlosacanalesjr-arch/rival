@@ -19,6 +19,7 @@ import { setPreviewSport } from "@/app/lib/challengeRegistry";
 import { centralInputToMs } from "@/app/lib/challengeTimeZone";
 import { MAX_REP_MOVEMENTS, MAX_VIDEO_SECONDS, trainingProgress, TRAINING_KIND } from "@/app/lib/strengthChallenges";
 import { MAX_PINS, pinKey } from "@/app/lib/challengeLayout";
+import { guideKey } from "@/app/lib/guideVideos";
 import { uploadChallengeImage } from "@/app/lib/challengeImages";
 import ImageCropper from "@/app/components/shop/ImageCropper";
 import ChallengeDetail from "@/app/components/ChallengeDetail";
@@ -606,8 +607,45 @@ function CodesPanel({ id }) {
 // ---------------------------------------------------------------------------------------------
 // Manage list
 // ---------------------------------------------------------------------------------------------
-function Row({ item, onEdit, onDuplicate, onAction, busy, pinned, onPin }) {
+// A challenge's guide video (app/lib/guideVideos.js): a YouTube link members watch on its page.
+// Saved for the challenge without its month, so a monthly challenge keeps it every month.
+function GuideVideoField({ item, url, onSaved }) {
+  const [value, setValue] = useState(url || "");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
+  const save = async (next) => {
+    setBusy(true);
+    setMessage(null);
+    const r = await api({ action: "guide-video", id: item.id, url: next });
+    setBusy(false);
+    if (!r.ok) return setMessage({ error: r.data.error || "Couldn't save." });
+    const saved = r.data.guideVideos?.[guideKey(item.id)] || "";
+    setValue(saved);
+    onSaved(guideKey(item.id), saved);
+    setMessage({ ok: saved ? "Saved. Members see it on the challenge page." : "Removed." });
+  };
+  return (
+    <div className="mt-2 space-y-1.5 rounded-xl border border-border-subtle bg-background p-2" data-testid="guide-video-field">
+      <p className="text-[11px] text-muted-2">Guide video (YouTube link, optional). It plays in YouTube&apos;s own player on the challenge page{guideKey(item.id) !== item.id ? ", every month" : ""}.</p>
+      <div className="flex gap-1.5">
+        <input className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" aria-label="Guide video link" />
+        <button type="button" className={smallBtn} disabled={busy || !value.trim() || value.trim() === url} onClick={() => save(value.trim())}>
+          Save
+        </button>
+        {url && (
+          <button type="button" className={smallBtn} disabled={busy} onClick={() => save("")}>
+            Remove
+          </button>
+        )}
+      </div>
+      {message && <p className={`text-[11px] ${message.error ? "text-rival-red" : "text-emerald-400"}`}>{message.error || message.ok}</p>}
+    </div>
+  );
+}
+
+function Row({ item, onEdit, onDuplicate, onAction, busy, pinned, onPin, guideVideo, onGuideSaved }) {
   const [showCodes, setShowCodes] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const ended = item.status === "ended";
   const started = Number.isFinite(item.startsAt) && item.status !== "upcoming" && item.status !== "draft" && item.status !== "scheduled";
   return (
@@ -668,6 +706,9 @@ function Row({ item, onEdit, onDuplicate, onAction, busy, pinned, onPin }) {
             End early
           </button>
         )}
+        <button type="button" className={smallBtn} onClick={() => setShowGuide((v) => !v)} data-testid={`guide-${item.id}`}>
+          {guideVideo ? "▶ Guide video" : "Guide video"}
+        </button>
         {item.custom && item.def?.access === "code" && (
           <button type="button" className={smallBtn} onClick={() => setShowCodes((v) => !v)}>
             Codes
@@ -685,6 +726,7 @@ function Row({ item, onEdit, onDuplicate, onAction, busy, pinned, onPin }) {
         )}
       </div>
       {showCodes && <CodesPanel id={item.id} />}
+      {showGuide && <GuideVideoField item={item} url={guideVideo} onSaved={onGuideSaved} />}
     </li>
   );
 }
@@ -700,6 +742,7 @@ function Manage({ data, onEdit, onDuplicate, onChanged }) {
   // Pinned challenges (app/lib/challengeLayout.js): shown first in their section on the
   // Challenges page and Home. Saved as the id without its month, so a monthly test stays pinned.
   const [pins, setPins] = useState(() => data.templates?.pins || []);
+  const [guides, setGuides] = useState(() => data.templates?.guideVideos || {});
   const titles = useMemo(() => {
     const out = {};
     for (const c of [...data.custom, ...data.auto]) if (!out[pinKey(c.id)]) out[pinKey(c.id)] = c.title.replace(/ · [A-Z][a-z]+$/, "");
@@ -826,6 +869,8 @@ function Manage({ data, onEdit, onDuplicate, onChanged }) {
             busy={busy}
             pinned={pins.includes(pinKey(item.id))}
             onPin={togglePin}
+            guideVideo={guides[guideKey(item.id)] || ""}
+            onGuideSaved={(key, url) => setGuides((g) => ({ ...g, [key]: url }))}
           />
         ))}
       </ul>

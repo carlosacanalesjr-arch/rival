@@ -9,6 +9,8 @@ import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
 import { ChallengeStartLine } from "@/app/components/KairosChallengeLines";
 import { ProofCodeCard, codeReady, useProofCode } from "@/app/components/ProofCode";
 import { VideoLightbox } from "@/app/components/strength/CompetitiveSubmitModal";
+import GuideVideo from "@/app/components/GuideVideo";
+import { guideVideoFor } from "@/app/lib/guideVideos";
 import { BackIcon, Fact, LeaveModal, PersonalChallengeLabel, Section } from "@/app/components/strength/TrainingChallengeDetail";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useChallenges } from "@/app/lib/ChallengesContext";
@@ -208,6 +210,7 @@ export default function LiftLogDetail({ challenge, openLog = false, preview = fa
         </div>
 
         <div className="mt-10 space-y-10 px-4">
+          <GuideVideo url={guideVideoFor(challenge)} />
           <Section title="Safety">
             <p className="flex items-start gap-2 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-amber-200" data-testid="safety-note">
               <AlertIcon size={14} className="mt-1 text-amber-400" />

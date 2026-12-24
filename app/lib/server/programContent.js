@@ -3,6 +3,7 @@
 // through apply_program_sheet_sync (20261226000000_program_sheet_sync.sql), so every change is in
 // the same log and the latest one can be undone from Admin > Upload.
 
+import { cleanYouTubeUrl } from "@/app/lib/guideVideos";
 import {
   FLAT_LEVEL_KEY,
   editableLevelKeys,
@@ -80,6 +81,10 @@ function cleanDay(day, raw, existing) {
   const out = { day };
   const label = text(raw?.label, 120);
   if (label) out.label = label;
+  // Guide video (YouTube only, app/lib/guideVideos.js).
+  if (raw?.guideVideoUrl && !cleanYouTubeUrl(raw.guideVideoUrl)) throw new EditError("The guide video has to be a YouTube video link.");
+  const guide = cleanYouTubeUrl(raw?.guideVideoUrl);
+  if (guide) out.guideVideoUrl = guide;
   // The editor doesn't edit equipment (the CSV does): keep what the day had.
   if (Array.isArray(existing?.equipment) && existing.equipment.length) out.equipment = existing.equipment;
   for (const section of SECTIONS) {

@@ -14,6 +14,8 @@
 // points tables, time limits, cadences, weights) from the agency's official source.
 // No agency logos, patches or seals anywhere: plain names and our own icons.
 
+import { cleanYouTubeUrl } from "@/app/lib/guideVideos";
+
 export const SAFETY_CATEGORY = "Safety Prep";
 export const SAFETY_SLUG = "safety-prep";
 export const SAFETY_HEADER = "Train with purpose. Prepare for your next career.";
@@ -269,6 +271,8 @@ function cleanAssessment(raw, i) {
     sourceName: text(raw?.sourceName, 80),
     lastVerified: DAY.test(raw?.lastVerified || "") ? raw.lastVerified : "",
     notes: text(raw?.notes, 1000),
+    // Guide video (YouTube only, app/lib/guideVideos.js).
+    guideVideoUrl: cleanYouTubeUrl(raw?.guideVideoUrl),
     events,
   };
 }

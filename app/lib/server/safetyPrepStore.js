@@ -127,17 +127,24 @@ export async function changeSafety(userId, profileGroup, change) {
 // ---------------------------------------------------------------------------------------------
 const VALUE_LIMITS = { time: [0.1, 7200], reps: [0, 2000], meters: [0, 100000], level: [100, 2116], pass: [0, 1] };
 
+// A typed result in an event's measure, checked: the value to keep, or null if it isn't one.
+export function cleanMeasureValue(measure, v) {
+  const n = Number(v);
+  const [min, max] = VALUE_LIMITS[measure] || [0, 100000];
+  const whole = measure !== "time";
+  if (!Number.isFinite(n) || n < min || n > max || (whole && !Number.isInteger(n))) return null;
+  if (measure === "level" && n % 100 > 16) return null;
+  return measure === "time" ? Math.round(n * 10) / 10 : n;
+}
+
 export function cleanResults(assessment, raw) {
   const out = {};
   for (const e of assessment.events) {
     const v = raw?.[e.key];
     if (v == null || v === "") continue;
-    const n = Number(v);
-    const [min, max] = VALUE_LIMITS[e.measure] || [0, 100000];
-    const whole = e.measure !== "time";
-    if (!Number.isFinite(n) || n < min || n > max || (whole && !Number.isInteger(n))) throw new SafetyError(`Check your result for ${e.label}.`);
-    if (e.measure === "level" && n % 100 > 16) throw new SafetyError(`Check the shuttle for ${e.label}.`);
-    out[e.key] = e.measure === "time" ? Math.round(n * 10) / 10 : n;
+    const clean = cleanMeasureValue(e.measure, v);
+    if (clean == null) throw new SafetyError(e.measure === "level" && Number(v) % 100 > 16 ? `Check the shuttle for ${e.label}.` : `Check your result for ${e.label}.`);
+    out[e.key] = clean;
   }
   if (!Object.keys(out).length) throw new SafetyError("Enter at least one result.");
   return out;
