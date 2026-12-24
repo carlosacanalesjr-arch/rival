@@ -11,6 +11,7 @@ import { siteName } from "@/app/lib/officialEvents";
 import { eventTypeLabel } from "@/app/lib/eventTypes";
 import { formatEventLocation, formatEventPrice, formatEventWhen, isEventLive } from "@/app/lib/eventDisplay";
 import CompetingButton from "@/app/components/taper/CompetingButton";
+import ShareEventButton from "@/app/components/explore/ShareEvent";
 
 function BackIcon() {
   return (
@@ -151,7 +152,10 @@ export default function EventDetailScreen({ id }) {
               </span>
             )}
           </div>
-          <h2 className="mt-3 text-2xl font-extrabold text-foreground">{event.title}</h2>
+          <div className="mt-3 flex items-start justify-between gap-3">
+            <h2 className="text-2xl font-extrabold text-foreground">{event.title}</h2>
+            {!ended && <ShareEventButton event={event} className="shrink-0" />}
+          </div>
           {event.description && <p className="mt-3 text-sm leading-relaxed text-muted">{event.description}</p>}
 
           <div className="mt-4 grid grid-cols-2 gap-2">

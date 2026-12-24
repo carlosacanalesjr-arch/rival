@@ -2,6 +2,7 @@ import { getVerifiedUser, getUserSupabase } from "@/app/lib/server/auth";
 import { buildAnalytics } from "@/app/lib/server/challengeAnalytics";
 import { challengeToday } from "@/app/lib/runningGoals";
 import { loadChallengeDefinitions } from "@/app/lib/server/customChallengeStore";
+import { shareCounts } from "@/app/lib/server/eventShareStore";
 
 export const dynamic = "force-dynamic";
 
@@ -19,5 +20,14 @@ export async function GET(request) {
   const from = DAY.test(params.get("from") || "") ? params.get("from") : defaultFrom;
   if (from > to) return Response.json({ error: "The start date must be before the end date." }, { status: 400 });
   const granularity = params.get("granularity") === "month" ? "month" : "week";
-  return Response.json(await buildAnalytics({ supabase: getUserSupabase(request), from, to, granularity }));
+  const [analytics, eventShares] = await Promise.all([
+    buildAnalytics({ supabase: getUserSupabase(request), from, to, granularity }),
+    // Explore event shares by method (app/lib/server/eventShareStore.js); not ready until its
+    // migration runs.
+    shareCounts({ from, to }).catch((err) => {
+      console.error("Couldn't count event shares", err);
+      return { ready: false, total: 0, byMethod: {}, events: [] };
+    }),
+  ]);
+  return Response.json({ ...analytics, eventShares });
 }
