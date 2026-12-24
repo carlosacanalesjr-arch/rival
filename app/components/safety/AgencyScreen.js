@@ -6,6 +6,7 @@ import TopBar from "@/app/components/TopBar";
 import BottomNav from "@/app/components/BottomNav";
 import CategoryIcon, { AlertIcon } from "@/app/components/CategoryIcon";
 import StepTestTimer from "@/app/components/safety/StepTestTimer";
+import GuideVideo from "@/app/components/GuideVideo";
 import { Disclaimer } from "@/app/components/safety/SafetyPrepHub";
 import { useSafetyPrep } from "@/app/lib/safetyClient";
 import { challengeToday, formatRunDay } from "@/app/lib/runningGoals";
@@ -50,7 +51,7 @@ function dayLabel(day) {
   return formatRunDay(day);
 }
 
-function GroupPicker({ me, act }) {
+export function GroupPicker({ me, act }) {
   const [open, setOpen] = useState(false);
   const [sex, setSex] = useState(me.group?.sex || "male");
   const [age, setAge] = useState(me.group?.age ? String(me.group.age) : "");
@@ -168,6 +169,7 @@ function AssessmentCard({ agency, assessment, me, onLog, onDelete }) {
         </p>
         {assessment.notes && <p className="mt-2 whitespace-pre-line text-meta text-foreground-secondary">{assessment.notes}</p>}
       </div>
+      <GuideVideo url={assessment.guideVideoUrl} />
 
       {!hasEvents ? (
         <p className="rounded-xl border border-dashed border-border-subtle px-3 py-4 text-center text-meta text-muted-2">Standards coming soon.</p>

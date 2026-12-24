@@ -9,6 +9,8 @@ import { useChallenges } from "@/app/lib/ChallengesContext";
 import { useAuth } from "@/app/lib/AuthContext";
 import CategoryIcon, { AlertIcon, CheckIcon } from "@/app/components/CategoryIcon";
 import PhotoLightbox from "@/app/components/PhotoLightbox";
+import GuideVideo from "@/app/components/GuideVideo";
+import { guideVideoFor } from "@/app/lib/guideVideos";
 import { ChallengeStartLine, CompletionBanner } from "@/app/components/KairosChallengeLines";
 import { MAX_PHOTO_BYTES, readPhoto } from "@/app/lib/readPhoto";
 import { endsInLabel } from "@/app/lib/challengeDates";
@@ -483,6 +485,7 @@ export default function TrainingChallengeDetail({ challenge, openLog = false, pr
         </div>
 
         <div className="mt-10 space-y-10 px-4">
+          <GuideVideo url={guideVideoFor(challenge)} />
           {custom || challenge.target?.kind === "best" ? (
             <Section title="The Challenge">
               <p>{challenge.description}</p>

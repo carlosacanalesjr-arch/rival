@@ -34,6 +34,9 @@ import { supabase } from "@/app/lib/supabase";
 import { applyChallengePins } from "@/app/lib/challengeLayout";
 import { applyCatalogOverrides, currentCatalogChallenges, getCatalogChallenge } from "@/app/lib/testCatalog";
 import { applySafetyConfig } from "@/app/lib/safetyPrep";
+import { applyGuideVideos } from "@/app/lib/guideVideos";
+import { applyReadyConfig } from "@/app/lib/readyTest";
+import { applySimsConfig } from "@/app/lib/hyroxSims";
 import { isFormatOff } from "@/app/lib/challengeFormats";
 import { applyHomeSportMap } from "@/app/lib/homeSports";
 
@@ -64,6 +67,9 @@ async function loadChallengeData() {
     applyChallengePins(byKey.challenge_pins || {});
     applyCatalogOverrides(byKey.challenge_tests || {});
     applySafetyConfig(byKey.safety_prep || {});
+    applyGuideVideos(byKey.guide_videos || {});
+    applyReadyConfig(byKey.kairos_ready || {});
+    applySimsConfig(byKey.hyrox_sims || {});
     applyHomeSportMap(byKey.home_sport_map || null);
   }
   // The trainer's account also reads drafts; they're filtered out below (isPublished).

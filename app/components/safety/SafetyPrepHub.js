@@ -1,5 +1,6 @@
 "use client";
 
+import ReadyTestCard from "@/app/components/ready/ReadyTestCard";
 import Link from "next/link";
 import CategoryIcon from "@/app/components/CategoryIcon";
 import { useSafetyPrep } from "@/app/lib/safetyClient";
@@ -100,6 +101,7 @@ export default function SafetyPrepHub() {
   const agencies = [...config.agencies].sort((a, b) => Number(me?.following.includes(b.key)) - Number(me?.following.includes(a.key)));
   return (
     <div className="mt-10 space-y-10 px-4">
+      <ReadyTestCard />
       <section aria-labelledby="sp-assessments" data-testid="agency-assessments">
         <SectionTitle id="sp-assessments">Agency Assessments</SectionTitle>
         <p className="mt-1 text-meta text-muted">Practice tests by agency. Follow yours, log a practice test, and see your results against each standard.</p>

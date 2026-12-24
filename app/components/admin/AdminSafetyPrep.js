@@ -26,11 +26,11 @@ import {
 // metronome, instructions and demo video. Nothing is filled in by Kairos: every number is entered
 // and verified here. Saved as one value (challenge_templates key "safety_prep").
 
-const inputCls =
+export const inputCls =
   "w-full rounded-lg border border-border-subtle bg-background px-2 py-1.5 text-sm text-foreground focus:border-rival-red focus:outline-none";
-const labelCls = "text-[10px] font-bold uppercase tracking-wide text-muted-2";
-const smallBtn = "min-h-8 rounded-full border border-border-subtle px-2.5 text-[11px] font-semibold text-muted hover:text-foreground";
-const removeBtn = "min-h-8 px-2 text-[11px] font-semibold text-muted-2 hover:text-rival-red";
+export const labelCls = "text-[10px] font-bold uppercase tracking-wide text-muted-2";
+export const smallBtn = "min-h-8 rounded-full border border-border-subtle px-2.5 text-[11px] font-semibold text-muted hover:text-foreground";
+export const removeBtn = "min-h-8 px-2 text-[11px] font-semibold text-muted-2 hover:text-rival-red";
 
 const slug = (s) =>
   String(s || "")
@@ -40,7 +40,7 @@ const slug = (s) =>
     .slice(0, 40);
 const numOr = (v) => (v === "" || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
 
-function Field({ label, children, className = "" }) {
+export function Field({ label, children, className = "" }) {
   return (
     <label className={`block ${className}`}>
       <span className={labelCls}>{label}</span>
@@ -49,16 +49,16 @@ function Field({ label, children, className = "" }) {
   );
 }
 
-function Text({ value, onChange, ...rest }) {
+export function Text({ value, onChange, ...rest }) {
   return <input className={inputCls} value={value ?? ""} onChange={(e) => onChange(e.target.value)} {...rest} />;
 }
 
-function Num({ value, onChange, ...rest }) {
+export function Num({ value, onChange, ...rest }) {
   return <input className={inputCls} inputMode="numeric" value={value ?? ""} onChange={(e) => onChange(numOr(e.target.value))} {...rest} />;
 }
 
 // A value in an event's measure: m:ss for time, 9.4 for a beep level, a number otherwise.
-function MeasureInput({ measure, value, onChange, ...rest }) {
+export function MeasureInput({ measure, value, onChange, ...rest }) {
   const shown = value == null ? "" : measure === "level" ? `${Math.floor(value / 100)}.${value % 100}` : measure === "time" ? formatMeasure("time", value) : String(value);
   const [draft, setDraft] = useState(shown);
   const [prev, setPrev] = useState(shown);
@@ -84,7 +84,7 @@ function MeasureInput({ measure, value, onChange, ...rest }) {
   );
 }
 
-function GroupFields({ row, onChange }) {
+export function GroupFields({ row, onChange }) {
   return (
     <>
       <select className={inputCls} value={row.sex} onChange={(e) => onChange({ sex: e.target.value })} aria-label="Gender">
@@ -98,9 +98,9 @@ function GroupFields({ row, onChange }) {
   );
 }
 
-const list = (arr, i, patch) => arr.map((x, j) => (j === i ? { ...x, ...patch } : x));
-const without = (arr, i) => arr.filter((_, j) => j !== i);
-const move = (arr, i, d) => {
+export const list = (arr, i, patch) => arr.map((x, j) => (j === i ? { ...x, ...patch } : x));
+export const without = (arr, i) => arr.filter((_, j) => j !== i);
+export const move = (arr, i, d) => {
   const j = i + d;
   if (j < 0 || j >= arr.length) return arr;
   const out = [...arr];
@@ -322,6 +322,9 @@ function AssessmentEditor({ assessment, onChange, onRemove }) {
           Practice only
         </label>
       </div>
+      <Field label="Guide video (YouTube link, optional)">
+        <Text value={assessment.guideVideoUrl} onChange={(v) => onChange({ guideVideoUrl: v })} maxLength={300} placeholder="https://www.youtube.com/watch?v=…" data-testid="assessment-guide-video" />
+      </Field>
       <Field label="Notes for members">
         <textarea className={`${inputCls} min-h-14`} value={assessment.notes || ""} onChange={(e) => onChange({ notes: e.target.value })} maxLength={1000} />
       </Field>

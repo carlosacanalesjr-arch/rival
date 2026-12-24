@@ -76,6 +76,18 @@ export default function AdminLayout({ children }) {
             Safety Prep
           </Link>
           <Link
+            href="/admin/kairos-ready"
+            className={`text-xs font-semibold ${pathname === "/admin/kairos-ready" ? "text-foreground" : "text-muted hover:text-foreground"}`}
+          >
+            Kairos Ready
+          </Link>
+          <Link
+            href="/admin/hyrox-sims"
+            className={`text-xs font-semibold ${pathname === "/admin/hyrox-sims" ? "text-foreground" : "text-muted hover:text-foreground"}`}
+          >
+            HYROX Sims
+          </Link>
+          <Link
             href="/admin/codes"
             className={`text-xs font-semibold ${pathname === "/admin/codes" ? "text-foreground" : "text-muted hover:text-foreground"}`}
           >

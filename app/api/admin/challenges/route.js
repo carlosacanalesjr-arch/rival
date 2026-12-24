@@ -1,4 +1,7 @@
 import { cleanSafetyConfig, SAFETY_MIGRATION } from "@/app/lib/safetyPrep";
+import { cleanReadyConfig, saveableReadyConfig } from "@/app/lib/readyTest";
+import { cleanSimsConfig } from "@/app/lib/hyroxSims";
+import { cleanGuideVideos, cleanYouTubeUrl, GUIDE_VIDEOS_MIGRATION, guideKey } from "@/app/lib/guideVideos";
 import { catalogForAdmin, cleanCatalogSettings, currentCatalogChallenges, mergeCatalogSettings } from "@/app/lib/testCatalog";
 import { cleanHomeSportMap, DEFAULT_HOME_SPORT_MAP } from "@/app/lib/homeSports";
 import { randomBytes } from "node:crypto";
@@ -183,6 +186,9 @@ function templatesPayload(saved) {
       challenge_tests: cleanCatalogSettings(saved?.challenge_tests || {}),
       // Safety Prep agencies, assessments, badge thresholds and the step test (safetyPrep.js).
       safety_prep: cleanSafetyConfig(saved?.safety_prep || {}),
+      // The Kairos Ready Test (readyTest.js) and the HYROX sims (hyroxSims.js).
+      kairos_ready: cleanReadyConfig(saved?.kairos_ready || {}),
+      hyrox_sims: cleanSimsConfig(saved?.hyrox_sims || {}),
     },
     // The format picker (app/lib/challengeFormats.js): every movement with formats, the
     // competitive / personal mode each gets by the rule (challengeRules.js), and which are off.
@@ -190,6 +196,8 @@ function templatesPayload(saved) {
     // The new tests' movements (standards, equipment) and Olympic Weightlifting complexes.
     catalog: catalogForAdmin(),
     pins: cleanPins(saved?.challenge_pins || {}).ids,
+    // Guide videos (app/lib/guideVideos.js): { <challenge id without its month>: YouTube link }.
+    guideVideos: cleanGuideVideos(saved?.guide_videos || {}).videos,
     // Home by sport (app/lib/homeSports.js): saved with the "home-sports" action.
     homeSports: { defaults: DEFAULT_HOME_SPORT_MAP, current: cleanHomeSportMap(saved?.home_sport_map || null) },
   };
@@ -487,6 +495,9 @@ const TEST_SETTINGS = {
   challenge_tests: { merge: (current, body) => mergeCatalogSettings(current, body.group, body.patch), migration: "20270109000000_challenge_tests.sql" },
   // Safety Prep: the whole setup at once ({ patch: { config } }), Admin > Safety Prep.
   safety_prep: { merge: (current, body) => cleanSafetyConfig(body.patch.config ?? current), migration: SAFETY_MIGRATION },
+  // Admin > Kairos Ready and Admin > HYROX Sims: the whole setup at once ({ patch: { config } }).
+  kairos_ready: { merge: (current, body) => saveableReadyConfig(body.patch.config ?? current), migration: GUIDE_VIDEOS_MIGRATION },
+  hyrox_sims: { merge: (current, body) => cleanSimsConfig(body.patch.config ?? current), migration: GUIDE_VIDEOS_MIGRATION },
 };
 
 // Every movement that has formats, for the format switches: the older families (their formats are
@@ -522,6 +533,26 @@ async function savePins(supabase, body) {
   if (error?.code === "23514") return bad(`Run supabase/migrations/${MAX_TESTS_MIGRATION} in Supabase first.`, { ready: false }, 503);
   if (error) throw error;
   return Response.json({ ok: true, pins: data.ids });
+}
+
+// One challenge's guide video: { id, url } (url "" removes it). Only YouTube links.
+async function saveGuideVideo(supabase, body) {
+  const key = guideKey(body.id);
+  if (!key || key.length > 120) return bad("Pick a challenge.");
+  const url = body.url ? cleanYouTubeUrl(body.url) : "";
+  if (body.url && !url) return bad("Paste a YouTube video link (youtube.com/watch?v=… or youtu.be/…).");
+  const { data: row, error: readError } = await supabase.from("challenge_templates").select("data").eq("key", "guide_videos").maybeSingle();
+  if (readError && !isMissingTable(readError)) throw readError;
+  const videos = { ...cleanGuideVideos(row?.data || {}).videos };
+  if (url) videos[key] = url;
+  else delete videos[key];
+  const data = { videos };
+  const { error } = await supabase
+    .from("challenge_templates")
+    .upsert({ key: "guide_videos", data, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error?.code === "23514") return bad(`Run supabase/migrations/${GUIDE_VIDEOS_MIGRATION} in Supabase first.`, { ready: false }, 503);
+  if (error) throw error;
+  return Response.json({ ok: true, guideVideos: videos });
 }
 
 // Which challenge categories Home shows for each sport (app/lib/homeSports.js). Needs
@@ -608,6 +639,9 @@ export async function POST(request) {
         break;
       case "pins":
         response = await savePins(supabase, body);
+        break;
+      case "guide-video":
+        response = await saveGuideVideo(supabase, body);
         break;
       case "home-sports":
         response = await saveHomeSports(supabase, body);

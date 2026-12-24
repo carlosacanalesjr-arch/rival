@@ -8,6 +8,8 @@ import { useRouter } from "next/navigation";
 import { useChallenges, useChallengeLeaderboard } from "@/app/lib/ChallengesContext";
 import { analyzePhoto, valuesMatch } from "@/app/lib/photoVerification";
 import { formatCompactDistance } from "@/app/lib/formatDistance";
+import GuideVideo from "@/app/components/GuideVideo";
+import { guideVideoFor } from "@/app/lib/guideVideos";
 import CategoryIcon, { CheckIcon, AlertIcon, FlagIcon } from "@/app/components/CategoryIcon";
 import { endsInLabel, isDayInChallenge } from "@/app/lib/challengeDates";
 import { ProofCodeCard, ProofKindPicker, codeReady, photoMedia, useProofCode } from "@/app/components/ProofCode";
@@ -1282,6 +1284,7 @@ export default function ChallengeDetail({ id, openSubmit = false, preview = null
         </div>
 
         <div className="mt-10 space-y-10 px-4">
+          <GuideVideo url={guideVideoFor(challenge)} />
           <DetailSection title="The Workout">
             <p>{challenge.description}</p>
             {challenge.components && (

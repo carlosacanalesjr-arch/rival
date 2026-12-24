@@ -143,3 +143,7 @@ export const LIFT_DISPUTES_KEY = "rival:lift-pr-disputes";
 // Safety Prep (app/lib/safetyPrep.js): a member's followed agencies, standards group, practice
 // assessment attempts and readiness badges, as one JSON value.
 export const safetyPrepKey = (userId) => `rival:safety-prep:${userId}`;
+// The Kairos Ready Test (app/lib/readyTest.js) and HYROX sims (app/lib/hyroxSims.js): a member's
+// tests / sim logs, as one JSON value each.
+export const readyTestKey = (userId) => `rival:ready-test:${userId}`;
+export const hyroxSimsKey = (userId) => `rival:hyrox-sims:${userId}`;

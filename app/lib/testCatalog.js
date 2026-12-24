@@ -70,6 +70,9 @@ const EQ = {
 // ---------------------------------------------------------------------------------------------
 // THE CATALOG. Formats are listed easiest / shortest first: that's the order of the picker.
 // ---------------------------------------------------------------------------------------------
+// Safety Prep pull-ups: the monthly volume tiers (one format each, personal).
+export const PULLUP_VOLUME_TIERS = [200, 300, 500];
+
 const reps = (seconds, maxReps) => ({ key: seconds === 60 ? "1min" : `${seconds}s`, kind: "reps", seconds, maxReps });
 
 export const CATALOG = [
@@ -228,7 +231,15 @@ export const CATALOG = [
     name: "Strict Pull-Ups",
     noun: "strict pull-ups",
     proof: "video",
-    formats: [{ key: "unbroken", kind: "unbroken", maxReps: 60, capSeconds: 60, label: "Max unbroken", short: "Unbroken" }],
+    formats: [
+      // Competitive: on video with the one-time code.
+      { key: "1min", kind: "reps", seconds: 60, maxReps: 80, label: "Max in 1 minute", short: "1 min" },
+      { key: "unbroken", kind: "unbroken", maxReps: 60, capSeconds: 60, label: "Max unbroken", short: "Unbroken" },
+      // Personal: the fastest set of a rep count, and the month's volume (logged like miles).
+      { key: "fastest-20", kind: "for-reps", reps: 20, label: "Fastest 20", short: "Fastest 20" },
+      { key: "fastest-30", kind: "for-reps", reps: 30, label: "Fastest 30", short: "Fastest 30" },
+      ...PULLUP_VOLUME_TIERS.map((total) => ({ key: `${total}-month`, kind: "volume", total, maxLog: 200, label: `${total} this month`, short: String(total) })),
+    ],
   },
   { key: "sp-plank", category: SAFETY_CATEGORY, name: "Plank Hold", noun: "plank", proof: "none", formats: [{ key: "hold", kind: "hold" }] },
   { key: "sp-beep", category: SAFETY_CATEGORY, name: "20m Beep Test", noun: "beep test", proof: "none", formats: [{ key: "level", kind: "level", label: "Highest level", short: "Level" }] },
@@ -440,6 +451,8 @@ function formatOrder(f, i) {
   if (f.kind === "rm") return f.reps;
   if (f.kind === "paced") return f.seconds;
   if (f.kind === "unbroken") return 5000 + i;
+  if (f.kind === "for-reps") return 6000 + f.reps;
+  if (f.kind === "volume") return 7000 + f.total;
   return i;
 }
 
@@ -598,7 +611,7 @@ function competitive(movement, f, i, month) {
 }
 
 function personal(movement, f, i, month) {
-  if (f.kind === "reps" || f.kind === "level" || f.kind === "paced" || f.kind === "for-time") return personalExtra(movement, f, i, month);
+  if (["reps", "level", "paced", "for-time", "for-reps", "volume"].includes(f.kind)) return personalExtra(movement, f, i, month);
   const b = base(movement, f, i, month);
   const label = b.formatGroup.label;
   const hold = f.kind === "hold";
@@ -768,6 +781,29 @@ function personalExtra(movement, f, i, month) {
         ? ["Set up your step (the height is in the instructions below).", "Start the countdown: step up, up, down, down on each beat of the metronome.", "Stop if you can't keep the beat. Log how long you kept it."]
         : ["Warm up first. Build up the weight gradually over several sessions.", `Climb at a steady pace for ${span} without stopping or holding the rails.`, "Log how long you kept going."],
     },
+    // The fastest set of a rep count (Fastest 20 pull-ups).
+    "for-reps": {
+      goal: `Fastest ${f.reps} ${movement.noun}`,
+      summary: `Your fastest time for ${f.reps} ${movement.noun}. Rest as needed; the clock keeps running.`,
+      description: `Start a timer and do ${f.reps} ${movement.noun} with good form, resting whenever you need to (the clock keeps running). Log your time; your best (fastest) counts.`,
+      log: "time",
+      prompt: `Your time for ${f.reps}`,
+      placeholder: "m:ss, e.g. 2:30",
+      target: { kind: "best", better: "lower", milestones: [] },
+      max: 3600,
+      howTo: ["Start a timer.", `Do ${f.reps} ${movement.noun} with full range of motion, resting when you need to.`, "Stop the timer on the last rep and log your time (m:ss)."],
+    },
+    // The month's volume: every set adds up (logged like miles).
+    volume: {
+      goal: `${f.total} ${movement.noun} this month`,
+      summary: `Add up ${f.total} ${movement.noun} this month, a set at a time.`,
+      description: `Log every set of ${movement.noun} you do this month. They add up; reach ${f.total} before the month ends to earn the badge.`,
+      log: "reps",
+      prompt: `${movement.name} in this set or session`,
+      target: { kind: "total", total: f.total },
+      max: f.maxLog,
+      howTo: ["Do your sets whenever you train.", "Tap Log Progress after a set or a session and type how many you did.", `Your logs add up. Reach ${f.total} this month for the badge.`],
+    },
     "for-time": {
       goal: `Fastest ${movement.noun}`,
       summary: `Your fastest ${movement.noun} over the set distance.`,
@@ -789,7 +825,7 @@ function personalExtra(movement, f, i, month) {
     description: what.description,
     goal: what.goal,
     log: what.log,
-    logUnit: what.log === "reps" ? "reps" : undefined,
+    logUnit: what.log === "reps" ? (k === "volume" ? movement.noun : "reps") : undefined,
     logPromptText: what.prompt,
     timePlaceholder: what.placeholder,
     unit: what.log === "reps" ? "reps" : what.log === "level" ? "level" : "time",
@@ -799,6 +835,8 @@ function personalExtra(movement, f, i, month) {
     personalReason:
       k === "reps"
         ? "It runs longer than a 60-second video, so it's personal (the competitive rule is in Admin > Challenges)."
+        : k === "for-reps" || k === "volume"
+          ? "It's a personal goal: logged by you, for a badge."
         : "There's no video or monitor proof for it, so it's personal (the competitive rule is in Admin > Challenges).",
     prize: "Completion badge",
     accent: "from-slate-600 to-slate-800",

@@ -1,5 +1,6 @@
 "use client";
 
+import GuideVideo from "@/app/components/GuideVideo";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePrograms } from "@/app/lib/ProgramsContext";
@@ -86,7 +87,7 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExer
   const { content: written } = useDayContent(program, week.week, day.day, day.source);
   const adjustment = !isComplete ? session?.adjustment || null : null;
   const content = adjustment ? adjustDay(written, adjustment) : written;
-  const hasBreakdown = Boolean(content.warmup?.length || content.exercises?.length || content.cooldown?.length);
+  const hasBreakdown = Boolean(content.warmup?.length || content.exercises?.length || content.cooldown?.length || content.guideVideoUrl);
   // Includes level so different levels of the same leveled program never share an
   // image/video for the "same" week/day/exercise position once they have distinct content.
   const exerciseKeyPrefix = `${program.id}:${resolveLevelKey(program)}:${week.week}:${day.day}`;
@@ -188,6 +189,7 @@ function DayRow({ program, week, day, isComplete, onToggle, mediaKey, onSwapExer
       {hasBreakdown && expanded && (
         <div className="space-y-2 border-t border-border-subtle p-3">
           {adjustment && <p className="text-[11px] font-semibold text-amber-400">{adjustmentDetail(adjustment)}</p>}
+          <GuideVideo url={content.guideVideoUrl} className="pb-1" />
           <DayEquipment equipment={content.equipment} />
           {[
             ["Warm-Up", content.warmup],

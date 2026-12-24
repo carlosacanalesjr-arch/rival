@@ -8,6 +8,8 @@ import { authFetch } from "@/app/lib/authFetch";
 import CategoryIcon, { CheckIcon } from "@/app/components/CategoryIcon";
 import JoinWelcomeSheet from "@/app/components/JoinWelcomeSheet";
 import { ChallengeStartLine } from "@/app/components/KairosChallengeLines";
+import GuideVideo from "@/app/components/GuideVideo";
+import { guideVideoFor } from "@/app/lib/guideVideos";
 import { BackIcon, CloseIcon, Fact, LeaveModal, PersonalChallengeLabel, Section } from "@/app/components/strength/TrainingChallengeDetail";
 import { formatRunDay } from "@/app/lib/runningGoals";
 import { MAX_PHOTO_BYTES, readPhoto } from "@/app/lib/readPhoto";
@@ -454,6 +456,7 @@ export default function HundredDaysDetail({ challenge, openLog = false, preview 
         </div>
 
         <div className="mt-10 space-y-10 px-4">
+          <GuideVideo url={guideVideoFor(challenge)} />
           <Section title="Versions">
             <ul className="space-y-2">
               {versionsFor(challenge).map((v) => (

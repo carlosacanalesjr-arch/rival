@@ -266,6 +266,13 @@ export default function AdminDayEditor({ programId, levelKey: rawKey, week, day 
         placeholder="Optional, e.g. Sled & Run Technique"
         onSave={(next) => save({ ...content, label: next.trim() })}
       />
+      <DayLabelField
+        key={`guide|${levelKey}|${content.guideVideoUrl || ""}`}
+        label={content.guideVideoUrl}
+        title="Guide video (YouTube link, optional)"
+        placeholder="https://www.youtube.com/watch?v=…"
+        onSave={(next) => save({ ...content, guideVideoUrl: next.trim() })}
+      />
 
       {SECTIONS.map(({ key, title }) => (
         <ExerciseSectionEditor

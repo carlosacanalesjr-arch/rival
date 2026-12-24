@@ -12,6 +12,9 @@ import CategoryIcon from "@/app/components/CategoryIcon";
 import ChallengeJoinButton from "@/app/components/ChallengeJoinButton";
 import ChallengesIntroCard from "@/app/components/ChallengesIntroCard";
 import SafetyPrepHub from "@/app/components/safety/SafetyPrepHub";
+import ReadyTestCard from "@/app/components/ready/ReadyTestCard";
+import HyroxSimsSection from "@/app/components/hyrox/HyroxSimsSection";
+import { SIMS_CATEGORY } from "@/app/lib/hyroxSims";
 import { SAFETY_CATEGORY, SAFETY_HEADER } from "@/app/lib/safetyPrep";
 import OverallRankings from "@/app/components/OverallRankings";
 import { formatGoalProgress } from "@/app/lib/runningGoals";
@@ -293,6 +296,10 @@ export default function ChallengesScreen() {
         </div>
 
         {mine.length > 0 && <ListSection name="mine" title="My Challenges" items={mine} progress onOpen={openChallenge} testId="section-mine" />}
+        {/* The Kairos Ready Test: personal, for every member (app/lib/readyTest.js). */}
+        <div className="px-4 pt-8">
+          <ReadyTestCard />
+        </div>
         {categories.map((cat) => (
           <ListSection key={cat.name} {...cat} title={cat.name} onOpen={openChallenge} testId={`category-${categorySlug(cat.name)}`} />
         ))}
@@ -467,6 +474,7 @@ export function ChallengeCategoryScreen({ slug }) {
           )}
         </div>
         {cat?.name === SAFETY_CATEGORY && !cat.locked && <SafetyPrepHub />}
+        {cat?.name === SIMS_CATEGORY && !cat.locked && <HyroxSimsSection />}
       </main>
       <BottomNav wide />
     </div>
