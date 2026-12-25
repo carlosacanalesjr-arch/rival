@@ -3,8 +3,7 @@
 import { useState } from "react";
 import { useAuth } from "@/app/lib/AuthContext";
 import { submitReport } from "@/app/lib/ReportsContext";
-
-const MAX_BYTES = 4 * 1024 * 1024;
+import { readPhoto } from "@/app/lib/readPhoto";
 
 // General "something's wrong with the app" entry point — distinct from ReportModal, which is
 // scoped to a single event/deal. Submissions land in the same admin Reports list, tagged
@@ -20,18 +19,11 @@ export default function ReportIssueModal({ onClose }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setImageError("Choose an image file.");
-      return;
-    }
-    if (file.size > MAX_BYTES) {
-      setImageError("Image is too large (max 4MB).");
-      return;
-    }
     setImageError(null);
-    const reader = new FileReader();
-    reader.onload = () => setScreenshotUrl(reader.result);
-    reader.readAsDataURL(file);
+    // Converted (HEIC) and shrunk to a small JPEG first, so any screenshot or photo works.
+    readPhoto(file)
+      .then(setScreenshotUrl)
+      .catch((err) => setImageError(err.message || "Couldn't read that image. Try another one."));
   };
 
   const handleSubmit = (e) => {
@@ -86,7 +78,7 @@ export default function ReportIssueModal({ onClose }) {
             <div className="mt-3">
               <label className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-dashed border-border-subtle bg-background text-xs font-semibold text-muted hover:border-border-strong">
                 {screenshotUrl ? "Screenshot attached — tap to replace" : "Attach a screenshot (optional)"}
-                <input type="file" accept="image/*" className="hidden" onChange={handleFile} />
+                <input type="file" accept="image/*,.heic,.heif" className="hidden" onChange={handleFile} />
               </label>
               {imageError && <p className="mt-1 text-xs text-rival-red">{imageError}</p>}
             </div>

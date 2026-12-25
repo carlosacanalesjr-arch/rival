@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { uploadToStorage } from "@/app/lib/imageUpload";
 import { supabase } from "@/app/lib/supabase";
 import { useAuth } from "@/app/lib/AuthContext";
 import { ImageCropError, readCrop } from "@/app/lib/imageCrop";
@@ -221,8 +222,11 @@ async function uploadFile(key, blob, suffix = "") {
   const ext = EXTENSIONS[blob.type];
   if (!ext) throw new ImageCropError("Use a JPG, PNG, WebP, GIF, or AVIF image.");
   const path = `${key.replace(/[^a-z0-9-]+/gi, "_")}/${Date.now()}${suffix}.${ext}`;
-  const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: blob.type, upsert: false });
-  if (error) throw error;
+  try {
+    await uploadToStorage(BUCKET, path, blob, { label: suffix ? "Saving original" : "Uploading image", denied: "Only the trainer account can upload Pilates images." });
+  } catch (error) {
+    throw new ImageCropError(error.message);
+  }
   return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }
 

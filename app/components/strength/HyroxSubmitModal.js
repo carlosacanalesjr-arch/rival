@@ -62,15 +62,14 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!file.type.startsWith("image/")) return setPhotoError("Choose an image file.");
-    if (file.size > MAX_PHOTO_BYTES) return setPhotoError("Image is too large (max 15MB).");
+        if (file.size > MAX_PHOTO_BYTES) return setPhotoError("Photo too large (over 50 MB). Choose a smaller photo.");
     setPhotoError(null);
     try {
       const url = await readPhoto(file);
       const [hash, dhash] = await Promise.all([fileHash(file), imageDHash(url)]);
       setPhoto({ url, fileHash: hash, dHash: dhash });
-    } catch {
-      setPhotoError("Couldn't read that image. Try another one.");
+    } catch (err) {
+      setPhotoError(err.message || "Couldn't read that image. Try another one.");
     }
   };
 
@@ -207,7 +206,7 @@ export default function HyroxSubmitModal({ challenge, onClose, onSubmit }) {
           <p className="text-xs font-medium text-muted">
             Photo of the final monitor screen <span className="text-muted-3">(required)</span>
           </p>
-          <input type="file" accept="image/*" id="hyrox-photo" className="hidden" onChange={handlePhoto} />
+          <input type="file" accept="image/*,.heic,.heif" id="hyrox-photo" className="hidden" onChange={handlePhoto} />
           {photo ? (
             <div className="mt-2">
               {/* eslint-disable-next-line @next/next/no-img-element -- local data URL preview */}

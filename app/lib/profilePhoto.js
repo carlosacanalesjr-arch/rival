@@ -2,6 +2,7 @@
 
 import { supabase } from "@/app/lib/supabase";
 import { AVATAR_BUCKET } from "@/app/lib/avatar";
+import { uploadToStorage } from "@/app/lib/imageUpload";
 
 // Uploading and removing the signed-in member's profile photo (Settings). The database only
 // lets a member write inside their own `<user id>/` folder and point avatar_path there.
@@ -38,29 +39,30 @@ async function setAvatarSource(value) {
 // crop of the saved original changed. Returns the new avatar path.
 export async function saveProfilePhoto(userId, { blob, original, crop }, { oldPath, source }) {
   const path = `${userId}/${randomName()}`;
-  const { error: uploadError } = await supabase.storage
-    .from(AVATAR_BUCKET)
-    .upload(path, blob, { contentType: "image/jpeg", upsert: false });
-  if (uploadError) throw uploadError;
+  await uploadToStorage(AVATAR_BUCKET, path, blob, { label: "Uploading profile photo", denied: "Your account can't upload photos here. Sign out and back in, then try again." });
 
   let originalPath = source?.path || null;
   if (original) {
     originalPath = `${userId}/${randomName("original-")}`;
-    const { error } = await supabase.storage
-      .from(AVATAR_BUCKET)
-      .upload(originalPath, original, { contentType: "image/jpeg", upsert: false });
-    if (error) {
+    try {
+      await uploadToStorage(AVATAR_BUCKET, originalPath, original, { label: "Saving original" });
+    } catch (error) {
       // The photo still works without it; it just can't be re-cropped from the full original.
       console.error("Couldn't keep the original photo", error);
       originalPath = null;
     }
   }
 
-  const { error: updateError } = await supabase.from("profiles").update({ avatar_path: path }).eq("id", userId);
-  if (updateError) {
+  // .select() so an update that matched no row (or was filtered out by a policy) isn't taken
+  // for a save: the photo has to be on the profile to show after a refresh.
+  const { data: saved, error: updateError } = await supabase.from("profiles").update({ avatar_path: path }).eq("id", userId).select("avatar_path");
+  if (updateError || saved?.[0]?.avatar_path !== path) {
     const cleanup = [path, ...(original && originalPath ? [originalPath] : [])];
     supabase.storage.from(AVATAR_BUCKET).remove(cleanup).catch(() => {});
-    throw updateError;
+    console.error("Couldn't save the profile photo", updateError || "no profile row updated");
+    throw new ProfilePhotoError(
+      isMissingAvatarColumn(updateError) ? "Profile photos aren't set up yet. Run the profile photos migration in Supabase." : "Uploaded, but couldn't save it to your profile. Try again."
+    );
   }
 
   await setAvatarSource(originalPath ? { path: originalPath, crop } : null);

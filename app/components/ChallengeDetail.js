@@ -280,12 +280,8 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setPhotoError("Choose an image file.");
-      return;
-    }
     if (file.size > MAX_BYTES) {
-      setPhotoError("Image is too large (max 15MB).");
+      setPhotoError("Photo too large (over 50 MB). Choose a smaller photo.");
       return;
     }
     setPhotoError(null);
@@ -295,7 +291,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
         setPhotoUrl(url);
         return photoMedia(file, url).then(setMedia);
       })
-      .catch(() => setPhotoError("Couldn't read that image. Try another one."));
+      .catch((err) => setPhotoError(err.message || "Couldn't read that image. Try another one."));
   };
 
   const parsed = timeMode ? (parseTime(value) ?? NaN) : parseFloat(value);
@@ -484,7 +480,7 @@ function SubmitResultModal({ challenge, onClose, onSubmit, countsToward }) {
                   : "A photo or screenshot of your app, watch, or machine display showing your result."}{" "}
                 Photos used before (by anyone) are flagged for review.
               </p>
-              <input type="file" accept="image/*" id="proof-photo" className="hidden" onChange={handleFile} />
+              <input type="file" accept="image/*,.heic,.heif" id="proof-photo" className="hidden" onChange={handleFile} />
               {photoUrl ? (
                 <label
                   htmlFor="proof-photo"

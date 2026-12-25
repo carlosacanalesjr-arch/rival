@@ -67,9 +67,9 @@ function ItemForm({ kind, initial, onDone, onCancel }) {
     if (image?.blob) {
       try {
         imageUrl = await uploadShopImage(user.id, image.blob);
-      } catch {
+      } catch (err) {
         setBusy(false);
-        return setError("Couldn't upload the image. Try again.");
+        return setError(err.message || "Couldn't upload the image. Try again.");
       }
     }
     const r = await bizCall("/api/business/promos", { method: "POST", body: { kind, id: initial?.id, ...f, imageUrl } });

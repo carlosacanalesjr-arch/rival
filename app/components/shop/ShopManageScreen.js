@@ -7,7 +7,8 @@ import BottomNav from "@/app/components/BottomNav";
 import SegmentedControl from "@/app/components/explore/SegmentedControl";
 import ImageCropper from "@/app/components/shop/ImageCropper";
 import PhotoCropEditor from "@/app/components/PhotoCropEditor";
-import { isAcceptedImage, readCrop } from "@/app/lib/imageCrop";
+import { readCrop } from "@/app/lib/imageCrop";
+import { IMAGE_ACCEPT, checkImageFile, reportUploadError } from "@/app/lib/imageUpload";
 import { useAuth } from "@/app/lib/AuthContext";
 import { authFetch } from "@/app/lib/authFetch";
 import {
@@ -156,7 +157,12 @@ function AdImageButton({ ad, user, onSaved }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!isAcceptedImage(file) || file.size > 25 * 1024 * 1024) return setError("Use a JPG, PNG, or WebP under 25MB.");
+    try {
+      checkImageFile(file);
+    } catch (err) {
+      reportUploadError(err.message);
+      return setError(err.message);
+    }
     setError(null);
     setEditing({ id: Date.now(), source: file, crop: null });
   };
@@ -178,7 +184,7 @@ function AdImageButton({ ad, user, onSaved }) {
       >
         {ad.image_url ? "Crop" : "Add image"}
       </button>
-      <input ref={inputRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} onChange={pickFile} aria-label="Banner image" />
+      <input ref={inputRef} type="file" accept={IMAGE_ACCEPT} className="sr-only" tabIndex={-1} onChange={pickFile} aria-label="Banner image" />
       {editing && (
         <PhotoCropEditor
           key={editing.id}

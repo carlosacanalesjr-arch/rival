@@ -3,6 +3,7 @@
 import { supabase } from "@/app/lib/supabase";
 import { authFetch } from "@/app/lib/authFetch";
 import { getInitials } from "@/app/lib/initials";
+import { IMAGE_FORMATS_TEXT, isImageFile, prepareImage, uploadToStorage, withPreparing } from "@/app/lib/imageUpload";
 
 // Client side of 24-hour Stories. Reads and writes go straight to Supabase under the RLS policies
 // in supabase/migrations/20261203000000_stories.sql (expiry and blocks are enforced there, not
@@ -12,9 +13,9 @@ export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 export const VIDEO_MAX_SECONDS = 30;
 export const CAPTION_MAX = 300;
-const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"];
-export const ACCEPTED_MEDIA = [...IMAGE_TYPES, ...VIDEO_TYPES].join(",");
+// Photos of any kind a phone gives (HEIC included) are converted and shrunk before posting.
+export const ACCEPTED_MEDIA = ["image/*", ".heic", ".heif", ...VIDEO_TYPES].join(",");
 const SIGNED_URL_SECONDS = 60 * 60;
 
 export function displayName(profile) {
@@ -38,12 +39,15 @@ function videoDuration(file) {
   });
 }
 
-// Returns { mediaType } or throws with a message fit to show the user. The size limits are also
-// enforced by the database; video length can only be checked here.
+// Returns { mediaType, file } or throws with a message fit to show the user. A photo comes back
+// ready to post: a JPEG (or the original when already small), at most 2000px and under 2 MB,
+// so HEIC photos and 48 MP originals work; small GIFs stay GIFs. The size limits are also
+// enforced by the bucket; video length can only be checked here.
 export async function validateMedia(file) {
-  if (IMAGE_TYPES.includes(file.type)) {
-    if (file.size > IMAGE_MAX_BYTES) throw new Error("Photos must be 10MB or smaller.");
-    return { mediaType: "image" };
+  if (!VIDEO_TYPES.includes(file.type) && isImageFile(file)) {
+    const prepared = await withPreparing("Preparing photo", () => prepareImage(file, { keepGif: true }));
+    if (prepared.size > IMAGE_MAX_BYTES) throw new Error("Photo too large. Choose a smaller photo.");
+    return { mediaType: "image", file: prepared };
   }
   if (VIDEO_TYPES.includes(file.type)) {
     if (file.size > VIDEO_MAX_BYTES) throw new Error("Videos must be 50MB or smaller.");
@@ -52,9 +56,9 @@ export async function validateMedia(file) {
     if (!Number.isFinite(seconds) || seconds > VIDEO_MAX_SECONDS + 0.5) {
       throw new Error("Videos must be 30 seconds or shorter.");
     }
-    return { mediaType: "video" };
+    return { mediaType: "video", file };
   }
-  throw new Error("Use a JPG, PNG, WebP or GIF photo, or an MP4, MOV or WebM video.");
+  throw new Error(`Use a ${IMAGE_FORMATS_TEXT} photo, or an MP4, MOV or WebM video.`);
 }
 
 async function profilesById(ids) {
@@ -144,10 +148,11 @@ const extFor = (file) =>
 // location: { name, type, placeId } | null. tags: [{ userId }].
 export async function createStory({ userId, file, mediaType, caption, location, tags }) {
   const path = `${userId}/${crypto.randomUUID()}.${extFor(file)}`;
-  const { error: uploadError } = await supabase.storage
-    .from("stories")
-    .upload(path, file, { contentType: file.type, cacheControl: "3600", upsert: false });
-  if (uploadError) throw uploadError;
+  await uploadToStorage("stories", path, file, {
+    label: mediaType === "video" ? "Uploading video" : "Uploading photo",
+    what: mediaType === "video" ? "video" : "photo",
+    denied: "Couldn't post your story: your account isn't allowed to upload here. Sign out and back in, then try again.",
+  });
 
   const { data: story, error } = await supabase
     .from("stories")
@@ -164,7 +169,8 @@ export async function createStory({ userId, file, mediaType, caption, location, 
     .single();
   if (error) {
     await supabase.storage.from("stories").remove([path]);
-    throw error;
+    console.error("Couldn't create the story", error);
+    throw new Error("Uploaded, but couldn't post your story. Try again.");
   }
 
   if (tags.length) {

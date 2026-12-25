@@ -9,17 +9,17 @@
 // It doesn't depend on screen or output size, so it can be saved next to the original and the
 // editor reopened on it later (see each spot's save code).
 
+import { decodeImage, isImageFile } from "@/app/lib/imageUpload";
+
 export const MAX_ZOOM = 4;
 export const DEFAULT_CROP = { x: 0.5, y: 0.5, zoom: 1 };
 const ORIGINAL_EDGE = 2048; // originals kept for re-cropping are scaled down to this
 const ORIGINAL_MAX_BYTES = 1.9 * 1024 * 1024; // under the smallest bucket limit (avatars, 2 MB)
-const ACCEPTED = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/heic", "image/heif"];
 
 export class ImageCropError extends Error {}
 
-export function isAcceptedImage(file) {
-  return Boolean(file) && (ACCEPTED.includes(file.type) || (!file.type && /\.(jpe?g|png|webp|gif|avif|heic|heif)$/i.test(file.name || "")));
-}
+// JPG, PNG, WebP, HEIC/HEIF (iPhone), GIF, AVIF; see app/lib/imageUpload.js.
+export const isAcceptedImage = isImageFile;
 
 // The crop rectangle in image pixels for a shape of `aspect` (width / height).
 export function cropRect(natural, aspect, crop) {
@@ -71,10 +71,19 @@ export function previewImageStyle(natural, aspect, crop) {
   };
 }
 
-// Loads an image (a File/Blob, or a URL) for drawing on a canvas.
-export function loadImage(source) {
+// Loads an image (a File/Blob, or a URL) for drawing on a canvas. A picked HEIC photo the browser
+// can't show (Chrome, Android) is converted to JPEG first.
+export async function loadImage(source) {
+  if (typeof source !== "string") {
+    try {
+      const { img, url, natural } = await decodeImage(source);
+      return { img, natural, objectUrl: url, src: url };
+    } catch (err) {
+      throw new ImageCropError(err.message || "Couldn't open that image. Try a JPG or PNG.");
+    }
+  }
   return new Promise((resolve, reject) => {
-    const objectUrl = typeof source === "string" ? null : URL.createObjectURL(source);
+    const objectUrl = null;
     const img = new Image();
     // Saved images live in public Supabase buckets, which allow cross-origin reads; without
     // this the canvas would be "tainted" and couldn't be saved.

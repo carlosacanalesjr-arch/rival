@@ -131,10 +131,10 @@ function LogSetModal({ challenge, progress, onClose, onSave }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (file.size > MAX_PHOTO_BYTES) return setError("That photo is too large.");
+    if (file.size > MAX_PHOTO_BYTES) return setError("Photo too large (over 50 MB). Choose a smaller photo.");
     readPhoto(file)
       .then(setPhotoUrl)
-      .catch(() => setError("Couldn't read that photo."));
+      .catch((err) => setError(err.message || "Couldn't read that photo."));
   };
 
   const submit = async (e) => {
@@ -212,7 +212,7 @@ function LogSetModal({ challenge, progress, onClose, onSave }) {
                 // eslint-disable-next-line @next/next/no-img-element -- local preview of the picked photo
                 <img src={photoUrl} alt="Photo preview" className="h-14 w-14 rounded-lg object-cover" />
               ) : null}
-              <input type="file" accept="image/*" onChange={pickPhoto} className="text-meta text-muted-2 file:mr-3 file:rounded-full file:border-0 file:bg-surface-raised file:px-3 file:py-1.5 file:text-meta file:font-semibold file:text-foreground" data-testid="log-photo" />
+              <input type="file" accept="image/*,.heic,.heif" onChange={pickPhoto} className="text-meta text-muted-2 file:mr-3 file:rounded-full file:border-0 file:bg-surface-raised file:px-3 file:py-1.5 file:text-meta file:font-semibold file:text-foreground" data-testid="log-photo" />
             </span>
           </label>
         )}

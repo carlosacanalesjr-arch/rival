@@ -1,5 +1,6 @@
 "use client";
 
+import { uploadToStorage } from "@/app/lib/imageUpload";
 import { supabase } from "@/app/lib/supabase";
 
 // Reads and writes for Shop products and ad banners (Supabase tables from
@@ -66,8 +67,10 @@ export function canKeepOriginals() {
 // Uploads a cropped image into the caller's own folder and returns its public URL.
 export async function uploadShopImage(userId, blob) {
   const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
-  const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg", upsert: false });
-  if (error) throw error;
+  await uploadToStorage(BUCKET, path, blob, {
+    label: "Uploading image",
+    denied: "Your account can't upload shop or partner images right now. Check that your Kairos for business features are active.",
+  });
   return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
