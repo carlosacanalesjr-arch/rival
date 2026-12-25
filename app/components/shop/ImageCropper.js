@@ -2,9 +2,7 @@
 
 import { useRef, useState } from "react";
 import PhotoCropEditor from "@/app/components/PhotoCropEditor";
-import { isAcceptedImage } from "@/app/lib/imageCrop";
-
-const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
+import { IMAGE_ACCEPT, IMAGE_FORMATS_TEXT, checkImageFile } from "@/app/lib/imageUpload";
 
 // "Choose image" for a fixed-size spot (ad banners 1200x400, products 800x800, event images
 // 1200x630): opens PhotoCropEditor in that shape, then hands back a JPEG at that size.
@@ -23,8 +21,11 @@ export default function ImageCropper({ outputWidth, outputHeight, onCropped, lab
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!isAcceptedImage(file)) return setError("Use a JPG, PNG, or WebP image.");
-    if (file.size > MAX_SOURCE_BYTES) return setError("That image is too large. Try one under 25MB.");
+    try {
+      checkImageFile(file);
+    } catch (err) {
+      return setError(err.message);
+    }
     setError(null);
     setEditing({ id: Date.now(), source: file, crop: null });
   };
@@ -49,9 +50,9 @@ export default function ImageCropper({ outputWidth, outputHeight, onCropped, lab
           </button>
         )}
       </div>
-      <input ref={inputRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} onChange={pickFile} aria-label={label} />
+      <input ref={inputRef} type="file" accept={IMAGE_ACCEPT} className="sr-only" tabIndex={-1} onChange={pickFile} aria-label={label} />
       <p className="mt-1.5 text-[11px] text-muted-2">
-        Saved at {outputWidth}×{outputHeight}. JPG, PNG, or WebP. You can move and zoom it before saving.
+        Saved at {outputWidth}×{outputHeight}. {IMAGE_FORMATS_TEXT}. You can move and zoom it before saving.
       </p>
       {error && <p className="mt-1.5 text-xs text-rival-red">{error}</p>}
 

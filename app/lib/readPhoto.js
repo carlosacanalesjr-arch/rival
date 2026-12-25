@@ -1,32 +1,16 @@
 "use client";
 
-// Raw file guard before downsizing; the upload itself is re-encoded to a ≤1600px JPEG below so it
-// fits comfortably in server storage (the result API caps photos at ~1MB).
-export const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
-const MAX_PHOTO_EDGE = 1600;
+import { MAX_SOURCE_BYTES, blobToDataUrl, prepareImage, withPreparing } from "@/app/lib/imageUpload";
 
-// Downscales an image file to a JPEG data URL. Falls back to the original file's data URL if the
-// browser can't decode it into a canvas (the server then decides whether it's acceptable).
-export function readPhoto(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("read failed"));
-    reader.onload = () => {
-      const original = reader.result;
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, MAX_PHOTO_EDGE / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return resolve(original);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.82));
-      };
-      img.onerror = () => resolve(original);
-      img.src = original;
-    };
-    reader.readAsDataURL(file);
-  });
+// Proof photos for challenge results go to our API as data URLs (the result routes take a JPEG,
+// PNG, WebP or GIF data URL of at most ~1.4M characters). Any picked photo, an iPhone HEIC or a
+// 48 MP original included, is converted and shrunk to fit: a JPEG of at most 1600px and ~1 MB.
+// Throws an Error whose message can be shown as is (never sends the raw file).
+export const MAX_PHOTO_BYTES = MAX_SOURCE_BYTES;
+const PHOTO_EDGE = 1600;
+const PHOTO_MAX_BYTES = 1_000_000; // base64 adds a third: stays under the API's 1.4M characters
+
+export async function readPhoto(file) {
+  const blob = await withPreparing("Preparing photo", () => prepareImage(file, { maxEdge: PHOTO_EDGE, maxBytes: PHOTO_MAX_BYTES }));
+  return blobToDataUrl(blob);
 }

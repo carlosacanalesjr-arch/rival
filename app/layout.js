@@ -14,6 +14,7 @@ import PointsCelebration from "@/app/components/PointsCelebration";
 import DailyChallengeReminder from "@/app/components/DailyChallengeReminder";
 import PushPrompt from "@/app/components/PushPrompt";
 import { ViewAsMemberBanner } from "@/app/components/AdminPreviewBadge";
+import UploadStatus from "@/app/components/UploadStatus";
 import { AccessProvider } from "@/app/lib/AccessContext";
 import { CardioConversionsProvider } from "@/app/lib/CardioConversionsContext";
 import { CardioLogProvider } from "@/app/lib/CardioLogContext";
@@ -87,6 +88,7 @@ export default function RootLayout({ children }) {
                                   <DailyChallengeReminder />
                                   <PushPrompt />
                                 </AgreementGate>
+                                <UploadStatus />
                               </DealsProvider>
                             </EventsProvider>
                           </ExerciseContentProvider>

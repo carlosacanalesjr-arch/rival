@@ -148,8 +148,8 @@ export default function PostEventForm({ onPosted, host = null }) {
     if (image?.blob) {
       try {
         imageUrl = await uploadEventImage(user.id, image.blob);
-      } catch {
-        return { ok: false, error: "Couldn't upload the image. Try again." };
+      } catch (err) {
+        return { ok: false, error: err.message || "Couldn't upload the image. Try again." };
       }
     }
     return host.onSubmit({

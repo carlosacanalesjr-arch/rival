@@ -70,8 +70,8 @@ export default function StoriesRow() {
     e.target.value = "";
     if (!file) return;
     try {
-      const { mediaType } = await validateMedia(file);
-      setDraft({ file, mediaType, previewUrl: URL.createObjectURL(file) });
+      const ready = await validateMedia(file);
+      setDraft({ file: ready.file, mediaType: ready.mediaType, previewUrl: URL.createObjectURL(ready.file) });
     } catch (err) {
       setError(err.message);
     }

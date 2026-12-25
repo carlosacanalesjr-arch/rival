@@ -19,11 +19,12 @@ import {
   saveProgramImage,
   useProgramImagesState,
 } from "@/app/lib/programImages";
+import { isSiteImageKey, removeSiteImage, saveSiteImage, useSiteImagesState, watchSiteImages } from "@/app/lib/siteImages";
 
 // Program images (hero banners, week cards, day and exercise thumbnails) are stored in Supabase
-// (app/lib/programImages.js), and so is Pilates media (app/lib/pilates/pilatesStore.js). Everything
-// else here (exercise video links added inline, category and badge images) is still this
-// placeholder store, and program images fall back to it until the program_images migration is run.
+// (app/lib/programImages.js), and so are Pilates media (app/lib/pilates/pilatesStore.js) and badge
+// and category images (app/lib/siteImages.js). Exercise video links added inline are still this
+// placeholder store, and the images fall back to it until their migration is run.
 //
 // Placeholder media store for images and video links. Everything else in this app is either hardcoded seed data or
 // localStorage (see AuthContext), so this follows the same external-store pattern: a flat
@@ -91,6 +92,8 @@ export function MediaProvider({ children }) {
   useEffect(() => {
     loadProgramImages();
   }, []);
+  // Badge and category images: signed-in accounts only, so (re)loaded on sign-in.
+  useEffect(() => watchSiteImages(), []);
 
   const setEntryField = (key, field, value) => {
     writeMedia({ ...media, [key]: { ...media[key], [field]: value } });
@@ -157,6 +160,7 @@ export function useMedia(key, fallback, options = {}) {
   const ctx = useContext(MediaContext);
   const pilates = usePilatesStoreState();
   const programImages = useProgramImagesState();
+  const siteImages = useSiteImagesState();
   if (!ctx) {
     throw new Error("useMedia must be used within a MediaProvider");
   }
@@ -175,6 +179,24 @@ export function useMedia(key, fallback, options = {}) {
     };
   }
   const entry = ctx.getEntry(key);
+  // Badge and category images: Supabase once their migration is run (until then this browser).
+  // An image still saved only in this browser shows until it's uploaded (Admin home).
+  if (isSiteImageKey(key) && siteImages.status !== "missing") {
+    const saved = siteImages.images[key];
+    const shown = saved || (entry?.imageUrl ? entry : null);
+    return {
+      imageUrl: shown?.imageUrl || fallback?.imageUrl || null,
+      videoUrl: entry?.videoUrl || fallback?.videoUrl || null,
+      imageFromUpload: !shown && Boolean(fallback?.imageUrl),
+      videoFromUpload: !entry?.videoUrl && Boolean(fallback?.videoUrl),
+      originalUrl: shown?.originalUrl || null,
+      crop: shown?.crop || null,
+      saveCroppedImage: (result) => saveSiteImage(key, result),
+      removeImage: () => (saved ? removeSiteImage(key) : ctx.removeImage(key)),
+      setVideoUrl: (url) => ctx.setVideoUrl(key, url),
+      removeVideoUrl: () => ctx.removeVideoUrl(key),
+    };
+  }
   if (isProgramImageKey(key)) {
     if (programImages.status !== "missing") return programImageMedia(ctx, key, entry, fallback, programImages.images, options);
     // Before the migration: this browser's images, through the same level chain.

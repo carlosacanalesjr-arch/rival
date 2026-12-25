@@ -3,12 +3,12 @@
 import { useRef, useState } from "react";
 import { useMedia } from "@/app/lib/MediaContext";
 import { useAuth } from "@/app/lib/AuthContext";
-import { isAcceptedImage } from "@/app/lib/imageCrop";
+import { IMAGE_ACCEPT, checkImageFile, reportUploadError } from "@/app/lib/imageUpload";
 import PhotoCropEditor from "@/app/components/PhotoCropEditor";
 
 // Chosen files are cropped and re-encoded before saving (a JPEG at the spot's size, plus a
-// smaller copy of the original for re-cropping), so the file itself can be large.
-const MAX_BYTES = 25 * 1024 * 1024;
+// smaller copy of the original for re-cropping), so the file itself can be large (up to 50 MB,
+// HEIC included: app/lib/imageUpload.js).
 
 function ImageIcon({ size = 18 }) {
   return (
@@ -122,12 +122,12 @@ export default function ImageSlot({
     const file = e.target.files?.[0];
     e.target.value = ""; // allow re-selecting the same file later
     if (!file) return;
-    if (!isAcceptedImage(file)) {
-      setError(compact || cornerControlsOnly ? null : "Choose an image file.");
-      return;
-    }
-    if (file.size > MAX_BYTES) {
-      setError(compact || cornerControlsOnly ? null : "Image is too large (max 25MB).");
+    try {
+      checkImageFile(file);
+    } catch (err) {
+      // Small spots have no room for the message: it shows in the upload pill instead.
+      if (compact || cornerControlsOnly) reportUploadError(err.message);
+      else setError(err.message);
       return;
     }
     setError(null);
@@ -140,7 +140,7 @@ export default function ImageSlot({
         <input
           ref={inputRef}
           type="file"
-          accept="image/*"
+          accept={IMAGE_ACCEPT}
           className="hidden"
           onChange={handleFile}
           onClick={(e) => e.stopPropagation()}

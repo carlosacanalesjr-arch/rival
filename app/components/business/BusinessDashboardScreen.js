@@ -75,9 +75,9 @@ function ProfilePanel({ profile, onSaved }) {
     if (logo?.blob) {
       try {
         logoUrl = await uploadShopImage(user.id, logo.blob);
-      } catch {
+      } catch (err) {
         setBusy(false);
-        return setMsg({ error: "Couldn't upload the logo. Try again." });
+        return setMsg({ error: err.message || "Couldn't upload the logo. Try again." });
       }
     }
     const r = await bizCall("/api/business", { method: "POST", body: { action: "profile", ...f, ...(logoUrl ? { logoUrl } : {}) } });

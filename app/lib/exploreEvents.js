@@ -1,5 +1,6 @@
 "use client";
 
+import { uploadToStorage } from "@/app/lib/imageUpload";
 import { supabase } from "@/app/lib/supabase";
 import { LEGACY_EVENT_TYPES } from "@/app/lib/eventTypes";
 
@@ -132,8 +133,10 @@ export async function fetchEvent(id) {
 
 export async function uploadEventImage(userId, blob) {
   const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
-  const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg", upsert: false });
-  if (error) throw error;
+  await uploadToStorage(BUCKET, path, blob, {
+    label: "Uploading event photo",
+    denied: "Your account can't upload event photos right now. Only the admin and partners with Event Host can post events.",
+  });
   return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }
 

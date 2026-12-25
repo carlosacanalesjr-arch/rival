@@ -9,7 +9,7 @@ import {
   removeProfilePhoto,
   isMissingAvatarColumn,
 } from "@/app/lib/profilePhoto";
-import { isAcceptedImage } from "@/app/lib/imageCrop";
+import { IMAGE_ACCEPT, checkImageFile } from "@/app/lib/imageUpload";
 import PhotoCropEditor from "@/app/components/PhotoCropEditor";
 
 const initialsOf = (name) =>
@@ -20,7 +20,6 @@ const initialsOf = (name) =>
     .map((part) => part[0]?.toUpperCase() || "")
     .join("") || "?";
 
-const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 
 // Public URL of any file in the avatars bucket (the saved original, for re-cropping).
 function bucketUrl(path) {
@@ -87,8 +86,11 @@ export default function ProfilePhotoSection({ user }) {
     e.target.value = "";
     if (!file) return;
     setError("");
-    if (!isAcceptedImage(file)) return setError("Choose a photo (JPEG, PNG, or WebP).");
-    if (file.size > MAX_SOURCE_BYTES) return setError("That photo is too large. Try one under 25MB.");
+    try {
+      checkImageFile(file);
+    } catch (err) {
+      return setError(err.message);
+    }
     setEditing({ source: file, crop: null });
   };
 
@@ -165,7 +167,7 @@ export default function ProfilePhotoSection({ user }) {
             </button>
           )}
         </div>
-        <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+        <input ref={inputRef} type="file" accept={IMAGE_ACCEPT} className="hidden" onChange={handleFile} />
       </div>
       {error && <p className="mt-3 text-sm text-red-500">{error}</p>}
       {editing && (

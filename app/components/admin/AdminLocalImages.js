@@ -2,10 +2,12 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { findLocalProgramImages, uploadLocalProgramImages, useProgramImagesState } from "@/app/lib/programImages";
+import { findLocalSiteImages, siteImagesReady, uploadLocalSiteImages, useSiteImagesState } from "@/app/lib/siteImages";
 
 // How many program images are still saved only in this browser (from before they moved to
 // Supabase). A number, so useSyncExternalStore gets a stable snapshot.
-const readCount = () => findLocalProgramImages().length;
+// Badge and category images count once their table exists (siteImages.js).
+const readCount = () => findLocalProgramImages().length + (siteImagesReady() ? findLocalSiteImages().length : 0);
 function subscribeStorage(cb) {
   window.addEventListener("storage", cb);
   return () => window.removeEventListener("storage", cb);
@@ -15,6 +17,7 @@ function subscribeStorage(cb) {
 // images saved in this browser. Hidden when there's nothing to say.
 export default function AdminLocalImages() {
   const { status } = useProgramImagesState();
+  useSiteImagesState(); // re-count once the badge/category images have loaded
   const count = useSyncExternalStore(subscribeStorage, readCount, () => 0);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
@@ -53,7 +56,7 @@ export default function AdminLocalImages() {
   return (
     <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3" data-testid="local-images">
       <p className="text-xs font-bold text-amber-400">
-        {count} program image{count === 1 ? " is" : "s are"} saved only in this browser
+        {count} image{count === 1 ? " is" : "s are"} saved only in this browser
       </p>
       <p className="mt-1 text-xs text-muted">
         Banners and thumbnails you added before images moved to storage. Members can&apos;t see them until they&apos;re
@@ -63,7 +66,11 @@ export default function AdminLocalImages() {
         type="button"
         onClick={async () => {
           setBusy(true);
-          const out = await uploadLocalProgramImages((done, total) => setProgress(`${done + 1} of ${total}`));
+          const programCount = findLocalProgramImages().length;
+          const total = programCount + findLocalSiteImages().length;
+          const a = await uploadLocalProgramImages((done) => setProgress(`${done + 1} of ${total}`));
+          const b = await uploadLocalSiteImages((done) => setProgress(`${done + 1} of ${total}`), programCount, total);
+          const out = { uploaded: a.uploaded + b.uploaded, skipped: a.skipped + b.skipped, failed: a.failed + b.failed };
           setBusy(false);
           setProgress(null);
           setResult(out);

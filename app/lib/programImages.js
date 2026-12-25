@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { uploadToStorage } from "@/app/lib/imageUpload";
 import { supabase } from "@/app/lib/supabase";
 import { ImageCropError, readCrop } from "@/app/lib/imageCrop";
 import { FLAT_LEVEL_KEY, parentLevelKey } from "@/app/lib/programsData";
@@ -164,11 +165,10 @@ async function uploadFile(key, blob, suffix = "") {
     .join("/");
   const name = `${key.split(":").slice(3).join("-") || "image"}-${Date.now()}-${++uploadCount}${suffix}.${ext}`;
   const path = `${folder}/${name.replace(/[^A-Za-z0-9.-]+/g, "_")}`;
-  const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: blob.type, upsert: false });
-  if (error) {
-    if (/bucket not found/i.test(error.message || "")) throw new ImageCropError("Program images aren't set up yet. Run the program_images migration in Supabase.");
-    if (/row-level security|unauthorized|403/i.test(error.message || "")) throw new ImageCropError("Only the trainer account can upload program images.");
-    throw new ImageCropError("Couldn't upload the image. Please try again.");
+  try {
+    await uploadToStorage(BUCKET, path, blob, { label: suffix ? "Saving original" : "Uploading image", denied: "Only the trainer account can upload program images." });
+  } catch (error) {
+    throw new ImageCropError(error.message);
   }
   return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }

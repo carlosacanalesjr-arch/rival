@@ -156,8 +156,7 @@ function LogModal({ challenge, onClose, onSave }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!file.type.startsWith("image/")) return setPhotoError("Choose an image file.");
-    if (file.size > MAX_PHOTO_BYTES) return setPhotoError("Image is too large (max 15MB).");
+        if (file.size > MAX_PHOTO_BYTES) return setPhotoError("Photo too large (over 50 MB). Choose a smaller photo.");
     setPhotoError(null);
     setMedia(null);
     readPhoto(file)
@@ -165,7 +164,7 @@ function LogModal({ challenge, onClose, onSave }) {
         setPhotoUrl(url);
         return photoMedia(file, url).then(setMedia);
       })
-      .catch(() => setPhotoError("Couldn't read that image. Try another one."));
+      .catch((err) => setPhotoError(err.message || "Couldn't read that image. Try another one."));
   };
 
   const submit = async (e) => {
@@ -250,7 +249,7 @@ function LogModal({ challenge, onClose, onSave }) {
             {timed ? "A screenshot of your timer showing your finishing time." : "A photo of your counter or timer, or a quick selfie after the set."}{" "}
             Photos used before (by anyone) are flagged for review.
           </p>
-          <input type="file" accept="image/*" id="log-photo" className="hidden" onChange={handleFile} />
+          <input type="file" accept="image/*,.heic,.heif" id="log-photo" className="hidden" onChange={handleFile} />
           <label
             htmlFor="log-photo"
             className={`mt-2 block cursor-pointer overflow-hidden rounded-xl border ${
