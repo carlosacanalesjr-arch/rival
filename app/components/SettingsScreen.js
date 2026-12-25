@@ -188,6 +188,20 @@ export default function SettingsScreen() {
       <main className="mx-auto w-full max-w-md flex-1 px-6 py-6">
         <AppearanceSection />
 
+        {user && (
+          <Link
+            href="/business"
+            className="mt-8 flex items-center justify-between rounded-2xl border border-border-subtle bg-surface px-4 py-3 hover:border-border-strong"
+            data-testid="settings-business"
+          >
+            <span>
+              <span className="block text-sm font-bold text-foreground">Kairos for business</span>
+              <span className="block text-[11px] text-muted-2">Host events or advertise as a Kairos partner</span>
+            </span>
+            <span className="text-rival-red">→</span>
+          </Link>
+        )}
+
         {user && !user.isBusiness && (
           <div className="mt-8 empty:hidden">
             <ProfilePhotoSection user={user} />

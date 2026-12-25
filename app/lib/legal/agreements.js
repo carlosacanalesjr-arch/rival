@@ -12,6 +12,10 @@ export const AGREEMENT_VERSIONS = {
   // Business accounts only: the business is responsible for its listings, deals, and prizes
   // (Terms of Service, section 5).
   business: "1.0",
+  // Kairos partners (Event Host / Advertiser): accepted on the "Become a Kairos partner"
+  // application. Not part of signup or the re-accept screen: a partner whose acceptance is for an
+  // older version is asked to accept the new one in their partner area before they can submit.
+  sponsor: "1.0",
 };
 
 export const DOCUMENT_INFO = {
@@ -19,6 +23,7 @@ export const DOCUMENT_INFO = {
   guidelines: { title: "Community Guidelines", href: "/guidelines" },
   waiver: { title: "Liability Waiver", href: "/waiver" },
   business: { title: "Business account terms", href: "/terms#business-accounts" },
+  sponsor: { title: "Business & Sponsor Agreement", href: "/partner-agreement" },
 };
 
 // One checkbox per group. Ticking it accepts every document in the group.

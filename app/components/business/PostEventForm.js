@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useEvents } from "@/app/lib/EventsContext";
 import { EVENT_TYPES } from "@/app/lib/eventTypes";
+import { EVENT_FORMATS } from "@/app/lib/business";
+import { uploadEventImage } from "@/app/lib/exploreEvents";
 import { searchPlaces } from "@/app/lib/stories";
 import ImageCropper from "@/app/components/shop/ImageCropper";
 import ContentGuidelinesModal, { acknowledgeGuidelines, hasAcknowledgedGuidelines } from "@/app/components/explore/ContentGuidelinesModal";
@@ -22,6 +24,7 @@ const EMPTY = {
   cityText: "",
   city: null, // { label, lat, lng } once picked from the suggestions
   price: "",
+  priceInfo: "",
   hostName: "",
   description: "",
   linkUrl: "",
@@ -44,17 +47,53 @@ function toIso(date, time) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+// An ISO time -> { date: "2026-01-10", time: "07:30" } on this device's clock.
+function splitIso(iso) {
+  if (!iso) return { date: "", time: "" };
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, "0");
+  return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
+}
+
+// A partner's saved event -> the form's fields (for editing).
+function fromEvent(e) {
+  const start = splitIso(e.startsAt);
+  const end = splitIso(e.endsAt);
+  return {
+    ...EMPTY,
+    title: e.title || "",
+    type: e.format || "",
+    startDate: start.date,
+    startTime: start.time,
+    endDate: end.date,
+    endTime: end.time,
+    venue: e.venue || "",
+    cityText: e.city || "",
+    city: e.city ? { label: e.city, lat: e.lat ?? null, lng: e.lng ?? null } : null,
+    priceInfo: e.priceInfo || "",
+    description: e.description || "",
+    linkUrl: e.linkUrl || "",
+    linkLabel: e.linkLabel || "Register",
+  };
+}
+
 const addHours = (iso, hours) => (iso ? new Date(Date.parse(iso) + hours * 60 * 60 * 1000).toISOString() : null);
 const hasPassed = (iso) => Date.parse(iso) <= Date.now();
 
-// Business accounts and the admin post Explore events here. The admin can also mark one as
-// Sponsored (paid promotion). Posts go live right away; moderation is by report (Admin > Reports).
+// The admin posts Explore events here (live right away; the admin can also mark one as Sponsored).
 // `onPosted(event)` runs after a successful post.
-export default function PostEventForm({ onPosted }) {
+//
+// Host mode (`host`, a Kairos partner with Event Host): competition / race / fitness event, price
+// in words, no host name (it's the business), and the event goes to the admin's approval queue.
+// `host.onSubmit(fields)` sends it and returns { ok, error }; `host.initial` is an event to edit.
+export default function PostEventForm({ onPosted, host = null }) {
   const { user } = useAuth();
   const { addEvent } = useEvents();
-  const isAdmin = Boolean(user?.isTrainer);
-  const [form, setForm] = useState(() => ({ ...EMPTY, hostName: user?.businessName || (isAdmin ? "Kairos" : "") }));
+  const isHost = Boolean(host);
+  const isAdmin = Boolean(user?.isTrainer) && !isHost;
+  const [form, setForm] = useState(() =>
+    host?.initial ? fromEvent(host.initial) : { ...EMPTY, hostName: isHost ? host.businessName : isAdmin ? "Kairos" : user?.businessName || "" }
+  );
   const [image, setImage] = useState(null); // { blob, preview }
   const [cropperKey, setCropperKey] = useState(0);
   const [suggestions, setSuggestions] = useState([]);
@@ -100,13 +139,47 @@ export default function PostEventForm({ onPosted }) {
   if (fixedEnd && hasPassed(fixedEnd)) problems.push("a date that hasn't passed");
   if (!form.venue.trim() && !form.cityText.trim()) problems.push("a location");
   if (!Number.isFinite(price) || price < 0) problems.push("a valid price");
-  if (!form.hostName.trim()) problems.push("a host name");
+  if (!isHost && !form.hostName.trim()) problems.push("a host name");
   if (!/^https:\/\/[^\s]+\.[^\s]+/.test(link)) problems.push("a link starting with https://");
   const isValid = problems.length === 0;
+
+  const submitAsHost = async () => {
+    let imageUrl = host.initial?.imageUrl || null;
+    if (image?.blob) {
+      try {
+        imageUrl = await uploadEventImage(user.id, image.blob);
+      } catch {
+        return { ok: false, error: "Couldn't upload the image. Try again." };
+      }
+    }
+    return host.onSubmit({
+      title: form.title.trim(),
+      format: form.type,
+      description: form.description.trim(),
+      startsAt,
+      endsAt: fixedEnd,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      venue: form.venue.trim(),
+      city: form.city?.label || form.cityText.trim(),
+      lat: form.city?.lat ?? null,
+      lng: form.city?.lng ?? null,
+      priceInfo: form.priceInfo.trim(),
+      linkUrl: link,
+      linkLabel: form.linkLabel,
+      imageUrl,
+    });
+  };
 
   const doSubmit = async () => {
     setSaving(true);
     setError(null);
+    if (isHost) {
+      const r = await submitAsHost();
+      setSaving(false);
+      if (!r.ok) return setError(r.error);
+      onPosted?.(r.event);
+      return;
+    }
     const result = await addEvent(
       {
         title: form.title.trim(),
@@ -157,7 +230,7 @@ export default function PostEventForm({ onPosted }) {
       <div>
         <p className="text-xs font-medium text-muted">Type</p>
         <div className="mt-1.5 grid gap-2">
-          {EVENT_TYPES.map((t) => (
+          {(isHost ? EVENT_FORMATS : EVENT_TYPES).map((t) => (
             <button
               key={t.id}
               type="button"
@@ -235,6 +308,20 @@ export default function PostEventForm({ onPosted }) {
         <p className="mt-1 text-[11px] text-muted-2">Picking the city from the list lets members find it with the distance filter.</p>
       </div>
 
+      {isHost ? (
+        <div>
+          <Label htmlFor="ev-price-info">Price info</Label>
+          <input
+            id="ev-price-info"
+            value={form.priceInfo}
+            onChange={update("priceInfo")}
+            maxLength={120}
+            placeholder="e.g. $45 early bird, $60 after Mar 1. Blank = see link"
+            className={`${inputClass} mt-1`}
+          />
+          <p className="mt-1 text-[11px] text-muted-2">Registration and payment happen on your link. Kairos doesn&apos;t take payments.</p>
+        </div>
+      ) : (
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="ev-price">Price ($)</Label>
@@ -245,6 +332,7 @@ export default function PostEventForm({ onPosted }) {
           <input id="ev-host" value={form.hostName} onChange={update("hostName")} maxLength={120} className={`${inputClass} mt-1`} />
         </div>
       </div>
+      )}
 
       <div>
         <Label htmlFor="ev-desc">Description</Label>
@@ -272,8 +360,14 @@ export default function PostEventForm({ onPosted }) {
       </div>
 
       <div key={cropperKey}>
+        {isHost && host.initial?.imageUrl && !image && (
+          <div className="relative mb-3 overflow-hidden rounded-xl bg-surface-raised" style={{ aspectRatio: "1200 / 630" }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={host.initial.imageUrl} alt="Current event image" className="absolute inset-0 h-full w-full object-cover" />
+          </div>
+        )}
         <ImageCropper
-          label="Event image (optional)"
+          label={isHost && host.initial?.imageUrl ? "Replace the image (optional)" : "Event image (optional)"}
           outputWidth={1200}
           outputHeight={630}
           shape="rounded"
@@ -297,6 +391,11 @@ export default function PostEventForm({ onPosted }) {
         </label>
       )}
 
+      {isHost && (
+        <p className="text-[11px] text-muted-2">
+          Kairos reviews every event before it shows on Explore, labeled &ldquo;Hosted by {host.businessName}&rdquo;. Changes are reviewed again.
+        </p>
+      )}
       {!isValid && (form.title || form.type || form.startDate) && (
         <p className="text-xs text-muted-2">Still needed: {problems.join(", ")}.</p>
       )}
@@ -307,7 +406,7 @@ export default function PostEventForm({ onPosted }) {
         disabled={!isValid || saving}
         className="min-h-11 w-full rounded-full bg-rival-red text-sm font-extrabold tracking-wide text-white disabled:opacity-40"
       >
-        {saving ? "POSTING…" : "POST EVENT"}
+        {saving ? (isHost ? "SENDING…" : "POSTING…") : isHost ? "SEND FOR APPROVAL" : "POST EVENT"}
       </button>
 
       {posted && <p className="text-center text-xs font-semibold text-emerald-400">Event posted ✓</p>}

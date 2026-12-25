@@ -1,6 +1,8 @@
 "use client";
 
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+import { authFetch } from "@/app/lib/authFetch";
+import { useAuth } from "@/app/lib/AuthContext";
 
 // Mirrors EventsContext.js exactly — same persist-to-localStorage pattern, same
 // report/block shape, just for deals instead of events. Kept as a fully separate store (not
@@ -115,8 +117,42 @@ function writeHiddenMap(next) {
   hiddenListeners.forEach((listener) => listener());
 }
 
+// Deals from Kairos partners (Advertiser), approved by the admin: shared by everyone
+// (/api/deals, supabase/migrations/20270113000000_business_partners.sql). Deals saved on this
+// device by the old form are kept and listed after them.
+// Loaded the first time a screen that uses deals opens (useDeals), once per signed-in account.
+let shared = { userId: null, deals: NO_DEALS };
+let sharedLoading = null;
+const sharedListeners = new Set();
+const subscribeShared = (cb) => {
+  sharedListeners.add(cb);
+  return () => sharedListeners.delete(cb);
+};
+const getShared = () => shared;
+const getSharedServer = () => shared;
+
+function loadSharedDeals(userId) {
+  if (!userId || shared.userId === userId || sharedLoading === userId) return;
+  sharedLoading = userId;
+  authFetch("/api/deals", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((body) => {
+      shared = { userId, deals: Array.isArray(body?.deals) ? body.deals : NO_DEALS };
+      sharedListeners.forEach((l) => l());
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (sharedLoading === userId) sharedLoading = null;
+    });
+}
+
 export function DealsProvider({ children }) {
-  const deals = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const localDeals = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const { user } = useAuth();
+  const userId = user?.id || null;
+  const sharedState = useSyncExternalStore(subscribeShared, getShared, getSharedServer);
+  const sharedDeals = sharedState.userId === userId ? sharedState.deals : NO_DEALS;
+  const deals = useMemo(() => [...sharedDeals, ...localDeals], [sharedDeals, localDeals]);
   const hiddenMap = useSyncExternalStore(subscribeHidden, getHiddenSnapshot, getHiddenServerSnapshot);
 
   const addDeal = (data, postedByEmail) => {
@@ -128,13 +164,13 @@ export function DealsProvider({ children }) {
       postedByEmail,
       ...data,
     };
-    writeDeals([deal, ...deals]);
+    writeDeals([deal, ...localDeals]);
     return deal;
   };
 
   const reportDeal = (id, reason, note) => {
     writeDeals(
-      deals.map((d) =>
+      localDeals.map((d) =>
         d.id === id
           ? {
               ...d,
@@ -154,6 +190,9 @@ export function DealsProvider({ children }) {
   };
 
   const value = {
+    userId,
+    // Whether the shared (partner) deals have loaded for this account.
+    sharedLoaded: Boolean(userId) && sharedState.userId === userId,
     deals,
     addDeal,
     reportDeal,
@@ -170,5 +209,7 @@ export function useDeals() {
   if (!ctx) {
     throw new Error("useDeals must be used within a DealsProvider");
   }
+  const { userId } = ctx;
+  useEffect(() => loadSharedDeals(userId), [userId]);
   return ctx;
 }

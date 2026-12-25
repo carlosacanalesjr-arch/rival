@@ -1,123 +1,198 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useAuth } from "@/app/lib/AuthContext";
-import { useEvents } from "@/app/lib/EventsContext";
-import { useDeals } from "@/app/lib/DealsContext";
 import SegmentedControl from "@/app/components/explore/SegmentedControl";
-import PostEventForm from "@/app/components/business/PostEventForm";
-import PostDealForm from "@/app/components/business/PostDealForm";
-import { fetchMyEvents } from "@/app/lib/exploreEvents";
-import { formatEventWhen, isEventLive } from "@/app/lib/eventDisplay";
+import ImageCropper from "@/app/components/shop/ImageCropper";
+import HostEventsPanel from "@/app/components/business/HostEventsPanel";
+import AdvertiserPanel from "@/app/components/business/AdvertiserPanel";
+import { useAuth } from "@/app/lib/AuthContext";
+import { initials, bizCall, formatDay, usePartner } from "@/app/lib/businessClient";
+import { FEATURES, FEATURE_KEYS } from "@/app/lib/business";
+import { DOCUMENT_INFO } from "@/app/lib/legal/agreements";
+import { uploadShopImage } from "@/app/lib/shop/shopData";
 
-const SEGMENTS = ["Post an Event", "Post a Deal"];
+const inputClass =
+  "min-h-11 w-full rounded-xl border border-border-subtle bg-surface px-3 text-sm text-foreground placeholder:text-muted-3 focus:border-rival-red focus:outline-none";
 
-const STATUS_STYLE = {
-  approved: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400",
-  live: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400",
-  sponsored: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400",
-  ended: "border-border-subtle bg-surface-raised text-muted",
-  reported: "border-rival-red/40 bg-rival-red/10 text-rival-red",
-  removed: "border-rival-red/40 bg-rival-red/10 text-rival-red",
-};
-
-// Live / Sponsored / Ended / Removed for one of the business's own events.
-const eventStatus = (e) => (e.status === "removed" ? "removed" : e.status === "reported" ? "reported" : !isEventLive(e) ? "ended" : e.sponsored ? "sponsored" : "live");
-
-function MyEventsList({ items }) {
-  if (items.length === 0) return null;
+export function FeatureBadge({ feature }) {
+  if (feature.status === "off") return null;
+  const active = feature.status === "active";
   return (
-    <div className="mt-6">
-      <h3 className="text-sm font-bold text-foreground">Your events</h3>
-      <div className="mt-2 space-y-2">
-        {items.map((e) => (
-          <Link
-            key={e.id}
-            href={`/explore/events/${e.id}`}
-            className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface p-3 hover:border-border-strong"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm text-foreground-secondary">{e.title}</span>
-              <span className="block truncate text-[11px] text-muted-2">{formatEventWhen(e)}</span>
-            </span>
-            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${STATUS_STYLE[eventStatus(e)]}`}>
-              {eventStatus(e)}
-            </span>
-          </Link>
-        ))}
-      </div>
-    </div>
+    <span
+      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${active ? "bg-emerald-500/15 text-emerald-400" : "bg-rival-red/15 text-rival-red"}`}
+    >
+      {active ? (feature.endsOn ? `Active until ${formatDay(feature.endsOn)}` : "Active") : `Expired ${formatDay(feature.endsOn)}`}
+    </span>
   );
 }
 
-function MyPostsList({ title, items, labelKey }) {
-  if (items.length === 0) return null;
+function AgreementBanner({ onAccepted }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
   return (
-    <div className="mt-6">
-      <h3 className="text-sm font-bold text-foreground">{title}</h3>
-      <div className="mt-2 space-y-2">
-        {items.map((item) => (
-          <div key={item.id} className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface p-3">
-            <p className="min-w-0 flex-1 truncate text-sm text-foreground-secondary">{item[labelKey]}</p>
-            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${STATUS_STYLE[item.status] || STATUS_STYLE.approved}`}>
-              {item.status}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export default function BusinessDashboardScreen() {
-  const { user } = useAuth();
-  const { mode, localEvents, events } = useEvents();
-  // Every event this business posted, past and removed ones too (from the database).
-  const [mine, setMine] = useState(null);
-  const { deals } = useDeals();
-  const [segment, setSegment] = useState(SEGMENTS[0]);
-
-  // Reload after a post (the live list changes) so the new one shows here.
-  useEffect(() => {
-    if (mode !== "db") return;
-    let cancelled = false;
-    fetchMyEvents(user.id).then((r) => {
-      if (!cancelled && r.status === "ok") setMine(r.events);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [mode, user.id, events]);
-  const myEvents = useMemo(
-    () => (mode === "local" ? localEvents.filter((e) => e.postedByEmail === user.email) : mine || []),
-    [mode, localEvents, mine, user.email]
-  );
-  const myDeals = useMemo(() => deals.filter((d) => d.postedByEmail === user.email), [deals, user.email]);
-
-  return (
-    <div>
-      <h1 className="text-xl font-extrabold text-foreground">Business Dashboard</h1>
-      <p className="mt-1 text-sm text-muted">Post races, events, and deals for {user.businessName}.</p>
-      <Link
-        href="/shop/manage"
-        className="mt-3 flex items-center justify-between rounded-2xl border border-border-subtle bg-surface px-4 py-3 text-sm font-bold text-foreground hover:border-border-strong"
+    <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4" data-testid="agreement-banner">
+      <p className="text-sm font-bold text-foreground">The {DOCUMENT_INFO.sponsor.title} was updated</p>
+      <p className="mt-1 text-xs text-muted">
+        Read the{" "}
+        <Link href={DOCUMENT_INFO.sponsor.href} target="_blank" className="font-semibold text-rival-red underline">
+          new version
+        </Link>{" "}
+        and accept it to keep submitting events, ads and deals.
+      </p>
+      {error && <p className="mt-2 text-xs text-rival-red">{error}</p>}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          const r = await bizCall("/api/business", { method: "POST", body: { action: "accept_agreement" } });
+          setBusy(false);
+          if (r.ok) onAccepted();
+          else setError(r.error || "Couldn't save. Try again.");
+        }}
+        className="btn btn-primary btn-sm mt-3"
       >
-        <span>
-          Ad banners
-          <span className="block text-[11px] font-normal text-muted-2">Promote your business on the home screen.</span>
+        {busy ? "Saving…" : "I agree"}
+      </button>
+    </div>
+  );
+}
+
+function ProfilePanel({ profile, onSaved }) {
+  const { user } = useAuth();
+  const [f, setF] = useState({ businessName: profile.businessName, about: profile.about, website: profile.website, city: profile.city });
+  const [logo, setLogo] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    let logoUrl;
+    if (logo?.blob) {
+      try {
+        logoUrl = await uploadShopImage(user.id, logo.blob);
+      } catch {
+        setBusy(false);
+        return setMsg({ error: "Couldn't upload the logo. Try again." });
+      }
+    }
+    const r = await bizCall("/api/business", { method: "POST", body: { action: "profile", ...f, ...(logoUrl ? { logoUrl } : {}) } });
+    setBusy(false);
+    if (!r.ok) return setMsg({ error: r.error || "Couldn't save." });
+    setLogo(null);
+    setMsg({ ok: "Saved." });
+    onSaved();
+  };
+
+  const shownLogo = logo?.preview || profile.logoUrl;
+  return (
+    <form onSubmit={save} className="space-y-3" data-testid="profile-panel">
+      <div className="flex items-center gap-3">
+        <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-surface-raised text-lg font-extrabold text-muted">
+          {shownLogo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={shownLogo} alt="" className="h-full w-full object-cover" />
+          ) : (
+            initials(f.businessName)
+          )}
         </span>
-        <span className="text-rival-red">→</span>
-      </Link>
-
-      <div className="mt-4">
-        <SegmentedControl options={SEGMENTS} selected={segment} onSelect={setSegment} />
+        <div className="min-w-0 flex-1">
+          <ImageCropper label="Logo" outputWidth={400} outputHeight={400} shape="rounded" onCropped={(blob, preview) => setLogo({ blob, preview })} />
+        </div>
       </div>
+      <label className="block">
+        <span className="text-xs font-medium text-muted">Business name</span>
+        <input value={f.businessName} onChange={set("businessName")} maxLength={120} className={`${inputClass} mt-1`} />
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-muted">About</span>
+        <textarea value={f.about} onChange={set("about")} maxLength={2000} rows={4} className={`${inputClass} mt-1 py-2.5`} data-testid="profile-about" />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="text-xs font-medium text-muted">Website</span>
+          <input type="url" value={f.website} onChange={set("website")} maxLength={300} className={`${inputClass} mt-1`} />
+        </label>
+        <label className="block">
+          <span className="text-xs font-medium text-muted">City</span>
+          <input value={f.city} onChange={set("city")} maxLength={120} className={`${inputClass} mt-1`} />
+        </label>
+      </div>
+      {msg?.error && <p className="text-xs text-rival-red">{msg.error}</p>}
+      {msg?.ok && <p className="text-xs font-semibold text-emerald-400">{msg.ok}</p>}
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy} className="btn btn-primary flex-1" data-testid="profile-save">
+          {busy ? "Saving…" : "Save profile"}
+        </button>
+        <Link href={`/partners/${profile.id}`} className="btn btn-secondary flex-1" data-testid="profile-view">
+          View page
+        </Link>
+      </div>
+    </form>
+  );
+}
 
-      <div className="mt-4">{segment === "Post an Event" ? <PostEventForm /> : <PostDealForm />}</div>
+// The partner area (/business): where an application stands, and for approved partners their
+// features (each with its end date), My events (Event Host), Ads & deals (Advertiser) and profile.
+export default function BusinessDashboardScreen() {
+  const { loading, data, error, reload } = usePartner();
+  const [tab, setTab] = useState(null);
 
-      <MyEventsList items={myEvents} />
-      <MyPostsList title="Your deals" items={myDeals} labelKey="title" />
+  if (loading) return <p className="mt-10 text-center text-sm text-muted-2">Loading…</p>;
+  if (error) return <p className="mt-10 text-center text-sm text-rival-red">{error}</p>;
+  if (!data.available) return <p className="mt-10 text-center text-sm text-muted">Kairos partners are on the way. Check back soon.</p>;
+
+  const { profile, features, agreement, application } = data;
+  if (!profile) {
+    return (
+      <div className="mt-6 space-y-3 text-center" data-testid="business-not-partner">
+        <h1 className="text-xl font-extrabold text-foreground">Kairos for business</h1>
+        <p className="text-sm text-muted">
+          {application?.status === "pending"
+            ? "Your partner application is waiting for review. You'll get a notification."
+            : "Host events and advertise to athletes on Kairos. Every partner is approved by Kairos."}
+        </p>
+        <Link href="/partner" className="btn btn-primary inline-flex">
+          {application?.status === "pending" ? "View application" : "Become a Kairos partner"}
+        </Link>
+      </div>
+    );
+  }
+
+  const tabs = [
+    ...(features.event_host.status !== "off" ? ["My events"] : []),
+    ...(features.advertiser.status !== "off" ? ["Ads & deals"] : []),
+    "Profile",
+  ];
+  const current = tabs.includes(tab) ? tab : tabs[0];
+  const anyActive = FEATURE_KEYS.some((k) => features[k].status === "active");
+
+  return (
+    <div className="space-y-4" data-testid="business-dashboard">
+      <div>
+        <h1 className="text-xl font-extrabold text-foreground">{profile.businessName}</h1>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {FEATURE_KEYS.filter((k) => features[k].status !== "off").map((k) => (
+            <span key={k} className="flex items-center gap-1.5 text-xs font-semibold text-foreground-secondary" data-testid={`feature-${k}`}>
+              {FEATURES[k].label} <FeatureBadge feature={features[k]} />
+            </span>
+          ))}
+        </div>
+        {!anyActive && (
+          <p className="mt-2 rounded-xl border border-rival-red/30 bg-rival-red/10 p-3 text-xs text-foreground-secondary" data-testid="business-expired">
+            Your partner access has ended. Contact Kairos to renew. Payments in the app are coming soon.
+          </p>
+        )}
+      </div>
+      {anyActive && !agreement.current && <AgreementBanner onAccepted={reload} />}
+      <SegmentedControl options={tabs} selected={current} onSelect={setTab} />
+      {current === "My events" && <HostEventsPanel feature={features.event_host} businessName={profile.businessName} canSubmit={agreement.current} />}
+      {current === "Ads & deals" && <AdvertiserPanel feature={features.advertiser} canSubmit={agreement.current} />}
+      {current === "Profile" && <ProfilePanel key={profile.businessName + profile.about} profile={profile} onSaved={reload} />}
     </div>
   );
 }

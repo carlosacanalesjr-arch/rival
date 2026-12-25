@@ -5,6 +5,11 @@ import { publicEvent } from "@/app/lib/server/eventShareStore";
 import { verifyAccessToken } from "@/app/lib/server/auth";
 import { SESSION_COOKIE } from "@/app/lib/publicPaths";
 import { eventAppPath, eventPreviewPath } from "@/app/lib/eventShare";
+import { recordView } from "@/app/lib/server/businessStore";
+import { createHash } from "node:crypto";
+
+// Link-preview fetchers (texts, DMs, social apps) and crawlers aren't views.
+const BOT = /bot|crawl|spider|facebookexternalhit|whatsapp|slack|discord|telegram|preview|embed|curl|python|headless/i;
 
 // The public preview of a shared event: anyone with the link can open it, signed in or not (the
 // rest of Kairos stays members-only). It shows only the event's name, date, location, image, short
@@ -56,6 +61,14 @@ export default async function SharedEventPage({ params }) {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const signedIn = Boolean(token && (await verifyAccessToken(token)));
   const back = eventAppPath(id);
+  // One view per visitor per day for the host's numbers. The visitor key is a one-way hash kept
+  // only for the day (in Redis), never stored with the count.
+  const h = await headers();
+  const ua = h.get("user-agent") || "";
+  if (ua && !BOT.test(ua)) {
+    const ip = (h.get("x-real-ip") || (h.get("x-forwarded-for") || "").split(",")[0] || "").trim();
+    await recordView(id, "link", createHash("sha256").update(`${ip}|${ua}|${id}`).digest("hex").slice(0, 32));
+  }
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col bg-background px-4 pb-12 pt-6" data-testid="shared-event">

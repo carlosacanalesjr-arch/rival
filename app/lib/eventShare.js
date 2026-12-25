@@ -21,7 +21,10 @@ export const EVENT_SHARES_MIGRATION = "20270112000000_event_sharing.sql";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const ID_RE = new RegExp(`^(official-)?${UUID}$`);
 export const isShareableId = (id) => typeof id === "string" && ID_RE.test(id);
-export const canShareEvent = (event) => Boolean(event) && isShareableId(event.id) && event.status !== "removed" && event.officialStatus !== "rejected" && event.officialStatus !== "pending";
+export const canShareEvent = (event) =>
+  Boolean(event) &&
+  isShareableId(event.id) &&
+  !["removed", "pending", "rejected"].includes(event.status) && event.officialStatus !== "rejected" && event.officialStatus !== "pending";
 
 export const eventPreviewPath = (id) => `/e/${id}`;
 export const eventAppPath = (id) => `/explore/events/${id}`;

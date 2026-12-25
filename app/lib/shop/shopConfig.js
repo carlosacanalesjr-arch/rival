@@ -116,9 +116,10 @@ export function canManageProducts(user) {
   return Boolean(user) && Boolean(user.isTrainer);
 }
 
-// Who can upload home-screen ad banners: business accounts and trainer/admin accounts.
+// Who manages home-screen ad banners here: trainer/admin accounts. Partners with the Advertiser
+// feature submit theirs for approval in their partner area (/business), not here.
 export function canManageAds(user) {
-  return Boolean(user) && (Boolean(user.isTrainer) || Boolean(user.isBusiness));
+  return Boolean(user) && Boolean(user.isTrainer);
 }
 
 // Who can open /shop/manage at all.
