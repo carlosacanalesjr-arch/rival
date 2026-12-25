@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useEvents } from "@/app/lib/EventsContext";
@@ -13,12 +14,13 @@ function BackIcon() {
   );
 }
 
-// Explore > "Post an event": business accounts and the admin. Everyone else gets a note.
+// Explore > "Post an event": the admin only. Kairos partners post from their partner area
+// (/business), for the admin's approval; members suggest events from Explore.
 export default function PostEventScreen() {
   const router = useRouter();
   const { user, initializing } = useAuth();
   const { mode } = useEvents();
-  const canPost = Boolean(user?.isBusiness || user?.isTrainer);
+  const canPost = Boolean(user?.isTrainer);
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -30,7 +32,13 @@ export default function PostEventScreen() {
       </header>
       <main className="mx-auto w-full max-w-md flex-1 px-4 pb-16 pt-4">
         {initializing ? null : !canPost ? (
-          <p className="mt-10 text-center text-sm text-muted-2">Only business accounts can post events.</p>
+          <div className="mt-10 text-center text-sm text-muted-2">
+            <p>Events on Explore come from Kairos and approved partners.</p>
+            <p className="mt-2">
+              <Link href="/explore" className="font-semibold text-rival-red">Suggest an event</Link> or{" "}
+              <Link href="/partner" className="font-semibold text-rival-red">become a Kairos partner</Link>.
+            </p>
+          </div>
         ) : (
           <>
             {mode === "local" && (

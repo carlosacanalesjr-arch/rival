@@ -27,11 +27,14 @@ function InfoTile({ label, value }) {
 export default function DealDetailScreen({ id }) {
   const router = useRouter();
   const { user } = useAuth();
-  const { getDeal, reportDeal, hideDeal } = useDeals();
+  const { getDeal, reportDeal, hideDeal, sharedLoaded } = useDeals();
   const deal = getDeal(id);
   const [showReport, setShowReport] = useState(false);
   const [reported, setReported] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // A partner's deal (a database id) may still be loading.
+  if (!deal && !sharedLoaded && /^[0-9a-f-]{36}$/.test(id)) return <div className="min-h-screen bg-background" />;
 
   if (!deal) {
     return (
@@ -168,7 +171,8 @@ export default function DealDetailScreen({ id }) {
           targetLabel={deal.title}
           onClose={() => setShowReport(false)}
           onSubmit={(reason, note) => {
-            reportDeal(deal.id, reason, note);
+            if (deal.source === "db") hideDeal(deal.id, user?.email);
+            else reportDeal(deal.id, reason, note);
             submitReport({
               kind: "deal",
               itemId: deal.id,

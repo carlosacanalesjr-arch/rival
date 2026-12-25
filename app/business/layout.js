@@ -1,29 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/app/lib/AuthContext";
 
-// Mirrors app/admin/layout.js exactly (same hasMounted-delay guard against the
-// null-before-hydration flash, same redirect-away pattern) — just gated on isBusiness
-// instead of isTrainer.
+// The partner area. Any signed-in account can open it: it shows where their partner application
+// stands, and approved partners' features. What a partner can do is checked by the server
+// (app/lib/server/businessStore.js), never here.
 export default function BusinessLayout({ children }) {
-  const { user } = useAuth();
+  const { user, initializing } = useAuth();
   const router = useRouter();
-  const isBusiness = Boolean(user?.isBusiness);
-
-  const [hasMounted, setHasMounted] = useState(false);
-  useEffect(() => {
-    const id = setTimeout(() => setHasMounted(true), 0);
-    return () => clearTimeout(id);
-  }, []);
 
   useEffect(() => {
-    if (hasMounted && !isBusiness) router.replace("/");
-  }, [hasMounted, isBusiness, router]);
+    if (!initializing && !user) router.replace("/");
+  }, [initializing, user, router]);
 
-  if (!hasMounted || !isBusiness) {
+  if (initializing || !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <p className="text-sm text-muted-2">Checking access…</p>
@@ -35,7 +28,7 @@ export default function BusinessLayout({ children }) {
     <div className="flex min-h-screen flex-col bg-background">
       <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border-subtle bg-background/90 px-4 py-3 backdrop-blur">
         <Link href="/business" className="text-sm font-extrabold text-foreground">
-          Business <span className="text-rival-red">·</span> Kairos
+          Partner <span className="text-rival-red">·</span> Kairos
         </Link>
         <Link href="/" className="ml-auto text-xs font-semibold text-muted hover:text-foreground">
           Back to app

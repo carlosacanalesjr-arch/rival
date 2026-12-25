@@ -124,6 +124,15 @@ export default function NotificationsScreen() {
                   View event
                 </Link>
               )}
+              {n.action?.type === "open_business" && (
+                <Link
+                  href="/business"
+                  className="mt-2 inline-flex min-h-9 items-center rounded-full border border-border-subtle px-3 text-xs font-semibold text-foreground"
+                  data-testid="notification-open-business"
+                >
+                  Open partner area
+                </Link>
+              )}
               {n.action?.type === "open_shop" && (
                 <Link
                   href="/shop"

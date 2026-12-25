@@ -17,7 +17,7 @@ const CROP_FIELDS = ["image_original_url", "image_crop"];
 let cropColumns = true;
 
 function isMissingColumn(error) {
-  return ["42703", "PGRST204"].includes(error?.code) || /image_(original_url|crop)/.test(error?.message || "");
+  return ["42703", "PGRST204"].includes(error?.code) || /image_(original_url|crop)|review_status/.test(error?.message || "");
 }
 
 // Runs a query that reads or writes the crop columns, and again without them if they're missing.
@@ -113,13 +113,16 @@ export async function deleteProduct(product) {
 // --- ads ------------------------------------------------------------------------------------
 
 // Active ads, newest first. The banner picks one of them.
+// Approved ones only (partners' ads wait for the admin: supabase/migrations/
+// 20270113000000_business_partners.sql); before that migration has run every ad counts as approved.
+let adReview = true;
 export async function fetchActiveAds() {
-  const { data, error } = await supabase
-    .from("sponsored_ads")
-    .select(AD_COLUMNS)
-    .eq("active", true)
-    .order("created_at", { ascending: false })
-    .limit(20);
+  const query = () => supabase.from("sponsored_ads").select(AD_COLUMNS).eq("active", true).order("created_at", { ascending: false }).limit(20);
+  let { data, error } = adReview ? await query().eq("review_status", "approved") : await query();
+  if (adReview && error && isMissingColumn(error)) {
+    adReview = false;
+    ({ data, error } = await query());
+  }
   if (error) throw error;
   return data || [];
 }

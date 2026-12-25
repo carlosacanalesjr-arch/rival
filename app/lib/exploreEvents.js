@@ -5,7 +5,8 @@ import { LEGACY_EVENT_TYPES } from "@/app/lib/eventTypes";
 
 // Reads and writes Explore events in Supabase
 // (supabase/migrations/20261223000000_explore_events.sql). Row-level security decides who can do
-// what: business accounts and the admin post; posters and the admin change; anyone reads live ones.
+// what: the admin posts and changes events here; members read live ones. Kairos partners (Event
+// Host) submit theirs through /api/business/events for the admin's approval.
 // Every call reports { status: "unavailable" } while the table doesn't exist yet, so EventsContext
 // can fall back to the old on-device store.
 
@@ -15,7 +16,22 @@ const COLUMNS =
   "id, owner_id, event_type, title, description, starts_at, ends_at, time_zone, venue, city, latitude, longitude, " +
   "price_cents, host_name, link_url, link_label, image_url, sponsored, status, created_at";
 
+// Added by supabase/migrations/20270113000000_business_partners.sql (partners' events). Until that
+// has run they're left out of every query.
+const PARTNER_COLUMNS = ", event_format, price_info, host_business_id, review_note";
+let partnerColumns = true;
+const cols = () => (partnerColumns ? COLUMNS + PARTNER_COLUMNS : COLUMNS);
+
 const isMissing = (error) => ["PGRST205", "42P01"].includes(error?.code);
+const isMissingColumn = (error) => ["42703", "PGRST204"].includes(error?.code);
+
+// Runs a select built by `build(columns)`, again without the partner columns if they're missing.
+async function selectWith(build) {
+  const first = await build(cols());
+  if (!partnerColumns || !isMissingColumn(first.error)) return first;
+  partnerColumns = false;
+  return build(cols());
+}
 
 // A database row -> the shape the app uses.
 export function rowToEvent(row) {
@@ -41,6 +57,10 @@ export function rowToEvent(row) {
     sponsored: Boolean(row.sponsored),
     status: row.status,
     createdAt: row.created_at,
+    format: row.event_format || null,
+    priceInfo: row.price_info || "",
+    hostBusinessId: row.host_business_id || null,
+    reviewNote: row.review_note || "",
   };
 }
 
@@ -81,13 +101,10 @@ export function legacyToEvent(e) {
 
 // Live events (not ended, not removed), soonest first.
 export async function fetchLiveEvents() {
-  const { data, error } = await supabase
-    .from(TABLE)
-    .select(COLUMNS)
-    .eq("status", "active")
-    .gt("ends_at", new Date().toISOString())
-    .order("starts_at", { ascending: true })
-    .limit(500);
+  const now = new Date().toISOString();
+  const { data, error } = await selectWith((c) =>
+    supabase.from(TABLE).select(c).eq("status", "active").gt("ends_at", now).order("starts_at", { ascending: true }).limit(500)
+  );
   if (isMissing(error)) return { status: "unavailable" };
   if (error) {
     console.error("Couldn't load events", error);
@@ -98,7 +115,7 @@ export async function fetchLiveEvents() {
 
 // Everything this account posted, including past and removed ones (the business dashboard).
 export async function fetchMyEvents(userId) {
-  const { data, error } = await supabase.from(TABLE).select(COLUMNS).eq("owner_id", userId).order("starts_at", { ascending: false });
+  const { data, error } = await selectWith((c) => supabase.from(TABLE).select(c).eq("owner_id", userId).order("starts_at", { ascending: false }));
   if (isMissing(error)) return { status: "unavailable" };
   if (error) return { status: "error" };
   return { status: "ok", events: (data || []).map(rowToEvent) };
@@ -107,7 +124,7 @@ export async function fetchMyEvents(userId) {
 // One event, whatever its state (posters and the admin can open their past/removed ones).
 export async function fetchEvent(id) {
   if (!/^[0-9a-f-]{36}$/.test(id)) return { status: "ok", event: null };
-  const { data, error } = await supabase.from(TABLE).select(COLUMNS).eq("id", id).maybeSingle();
+  const { data, error } = await selectWith((c) => supabase.from(TABLE).select(c).eq("id", id).maybeSingle());
   if (isMissing(error)) return { status: "unavailable" };
   if (error) return { status: "error" };
   return { status: "ok", event: data ? rowToEvent(data) : null };

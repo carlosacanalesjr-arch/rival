@@ -48,6 +48,9 @@ function zoneAbbrev(date, timeZone) {
 // "Free", "$25", "$12.50"; null when an old event never had a price.
 export function formatEventPrice(event) {
   if (event.priceUnknown) return null;
+  // Kairos partners describe their price in words ("$45 early bird, $60 after Mar 1").
+  if (event.priceInfo) return event.priceInfo;
+  if (event.hostBusinessId) return null;
   if (!event.priceCents) return "Free";
   const dollars = event.priceCents / 100;
   return `$${Number.isInteger(dollars) ? dollars : dollars.toFixed(2)}`;

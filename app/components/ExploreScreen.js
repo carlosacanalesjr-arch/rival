@@ -14,6 +14,7 @@ import { useAuth } from "@/app/lib/AuthContext";
 import { useEvents } from "@/app/lib/EventsContext";
 import { useDeals } from "@/app/lib/DealsContext";
 import { submitReport } from "@/app/lib/ReportsContext";
+import SuggestEventSheet from "@/app/components/explore/SuggestEventSheet";
 
 const SEGMENTS = ["Races & Events", "Deals"];
 
@@ -21,13 +22,15 @@ export default function ExploreScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { events, loaded: eventsLoaded, reportEvent, isEventHidden } = useEvents();
-  const { deals, reportDeal, isDealHidden } = useDeals();
+  const { deals, reportDeal, isDealHidden, hideDeal } = useDeals();
 
   const [segment, setSegment] = useState(SEGMENTS[0]);
   // Remembered on this device, so Explore opens with the member's last filters.
   const [eventFilters, setEventFilters] = useSavedEventFilters();
-  // Business accounts and the admin post events.
-  const canPost = Boolean(user?.isBusiness || user?.isTrainer);
+  // Only the admin posts events here. Kairos partners (Event Host) post from their partner area,
+  // for the admin's approval; members suggest events (admin-only list).
+  const canPost = Boolean(user?.isTrainer);
+  const [suggesting, setSuggesting] = useState(false);
   const [dealFilters, setDealFilters] = useState({ category: "All", location: "" });
 
   // Excludes anything this member reported or marked "Not interested"; the filters do the rest
@@ -64,8 +67,8 @@ export default function ExploreScreen() {
 
         {segment === "Races & Events" ? (
           <>
-            {canPost && (
-              <div className="px-4 pt-4">
+            <div className="px-4 pt-4">
+              {canPost ? (
                 <button
                   type="button"
                   onClick={() => router.push("/explore/events/new")}
@@ -73,8 +76,19 @@ export default function ExploreScreen() {
                 >
                   + Post an event
                 </button>
-              </div>
-            )}
+              ) : (
+                user && (
+                  <button
+                    type="button"
+                    onClick={() => setSuggesting(true)}
+                    className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border border-border-subtle text-sm font-bold text-foreground-secondary hover:border-border-strong"
+                    data-testid="suggest-event"
+                  >
+                    💡 Suggest an event
+                  </button>
+                )
+              )}
+            </div>
             <div className="mt-4">
               <EventsFilterBar filters={eventFilters} onChange={setEventFilters} canSearchPlaces={Boolean(user)} countEvents={countEvents} />
             </div>
@@ -134,7 +148,8 @@ export default function ExploreScreen() {
                     deal={deal}
                     onOpen={(id) => router.push(`/explore/deals/${id}`)}
                     onReport={(id, reason, note) => {
-                      reportDeal(id, reason, note);
+                      if (deal.source === "db") hideDeal(id, user?.email);
+                      else reportDeal(id, reason, note);
                       submitReport({
                         kind: "deal",
                         itemId: id,
@@ -152,6 +167,7 @@ export default function ExploreScreen() {
         )}
       </main>
 
+      {suggesting && <SuggestEventSheet onClose={() => setSuggesting(false)} />}
       <BottomNav />
     </div>
   );

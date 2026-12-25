@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { authFetch } from "@/app/lib/authFetch";
+import { eventFormatLabel } from "@/app/lib/business";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/app/lib/AuthContext";
 import { useEvents } from "@/app/lib/EventsContext";
@@ -61,6 +64,14 @@ export default function EventDetailScreen({ id }) {
   const event = listed || (fetched?.id === id ? fetched.event : null);
   const isAdmin = Boolean(user?.isTrainer);
   const isPoster = Boolean(user && event && (event.ownerId ? event.ownerId === user.id : event.postedByEmail === user.email));
+
+  // One view per member per day, for the host's numbers (live, shared events only; not the
+  // host's own visits).
+  const countView = Boolean(event && event.source !== "local" && (event.status === "active" || event.official) && !isPoster);
+  useEffect(() => {
+    if (!countView) return;
+    authFetch(`/api/events/${id}/view`, { method: "POST" }).catch(() => {});
+  }, [countView, id]);
 
   if (!event && (!loaded || (canFetch && fetched?.id !== id))) {
     return <div className="min-h-screen bg-background" />;
@@ -131,8 +142,13 @@ export default function EventDetailScreen({ id }) {
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-rival-red to-orange-500" aria-hidden />
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-block rounded-full bg-rival-red/15 px-2.5 py-1 text-[11px] font-bold text-rival-red">
-              {eventTypeLabel(event.type)}
+              {eventFormatLabel(event.format) || eventTypeLabel(event.type)}
             </span>
+            {(event.status === "pending" || event.status === "rejected") && (
+              <span className="inline-block rounded-full bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-500" data-testid="event-review-status">
+                {event.status === "rejected" ? "Not approved" : "Waiting for approval"}
+              </span>
+            )}
             {official && (
               <span className="inline-block rounded-full bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-400">Official event</span>
             )}
@@ -212,7 +228,17 @@ export default function EventDetailScreen({ id }) {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold text-foreground">{event.hostName}</p>
+                  {event.hostBusinessId && <p className="text-[11px] text-muted-2">Kairos partner</p>}
                 </div>
+                {event.hostBusinessId && (
+                  <Link
+                    href={`/partners/${event.hostBusinessId}`}
+                    className="shrink-0 rounded-full border border-border-subtle px-3 py-2 text-xs font-bold text-foreground-secondary hover:border-border-strong"
+                    data-testid="event-host-profile"
+                  >
+                    View profile
+                  </Link>
+                )}
               </div>
             </>
           )}
